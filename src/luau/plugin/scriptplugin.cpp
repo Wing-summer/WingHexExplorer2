@@ -19,9 +19,7 @@
 
 #include <QMenu>
 #include <QPainter>
-#include <QThread>
 #include <QToolButton>
-#include <QVBoxLayout>
 
 #include "WingPlugin/hexeditorcontext.h"
 #include "WingPlugin/settingpage.h"
@@ -30,23 +28,15 @@
 
 #include "pluginpaintcontext.h"
 #include "qt_extensions.hpp"
+#include "scriptpluginadapters.h"
 
 namespace {
-template <class T>
-std::optional<T> decode(const luabridge::LuaRef &value) {
-    try {
-        return qtluau::qtFromLua<T>(value);
-    } catch (const std::exception &) {
-        return std::nullopt;
-    }
-}
-
 QString text(ScriptPluginRuntime &runtime, const char *method) {
     const auto result = runtime.call(method);
     if (result.isNil()) {
         return {};
     }
-    if (const auto value = decode<QString>(result)) {
+    if (const auto value = ScriptPluginValue::decodeString(result)) {
         return *value;
     }
     runtime.fail(QStringLiteral("Invalid string result: %1")
@@ -55,52 +45,7 @@ QString text(ScriptPluginRuntime &runtime, const char *method) {
 }
 
 QIcon icon(ScriptPluginRuntime &runtime, const char *method) {
-    const auto result = runtime.call(method);
-    if (result.isNil()) {
-        return {};
-    }
-    if (const auto path = decode<QString>(result)) {
-        return QIcon(*path);
-    }
-    if (const auto value = decode<QIcon>(result)) {
-        return *value;
-    }
-    runtime.fail(QStringLiteral("Invalid icon result"));
-    return {};
-}
-
-bool boolean(ScriptPluginRuntime &runtime, const luabridge::LuaRef &result,
-             bool fallback = false) {
-    if (result.isNil()) {
-        return fallback;
-    }
-    if (const auto value = result.cast<bool>()) {
-        return *value;
-    }
-    runtime.fail(QStringLiteral("Invalid boolean callback result"));
-    return false;
-}
-
-QWidget *widget(ScriptPluginRuntime &runtime, const luabridge::LuaRef &value) {
-    const auto result = value.cast<qtluau::QtWidgetRef>();
-    if (!result) {
-        throw std::runtime_error("Expected a Qt widget");
-    }
-    auto *object = result->get();
-    if (!object || object->thread() != QThread::currentThread()) {
-        throw std::runtime_error("Invalid plugin widget");
-    }
-    runtime.trackWidget(object);
-    return object;
-}
-
-QString stringField(ScriptPluginRuntime &runtime,
-                    const luabridge::LuaRef &object, const char *name) {
-    const auto value = decode<QString>(runtime.field(object, name));
-    if (!value) {
-        throw std::runtime_error("Missing plugin description string");
-    }
-    return *value;
+    return ScriptPluginValue::iconValue(runtime, runtime.call(method));
 }
 
 const QList<luabridge::LuaRef> entries(const luabridge::LuaRef &array) {
@@ -118,297 +63,15 @@ const QList<luabridge::LuaRef> entries(const luabridge::LuaRef &array) {
     return result;
 }
 
-class ScriptSettingPage final : public WingHex::SettingPage {
-public:
-    ScriptSettingPage(std::shared_ptr<ScriptPluginRuntime> runtime,
-                      luabridge::LuaRef description)
-        : m_runtime(std::move(runtime)), m_description(std::move(description)) {
-        m_id = stringField(*m_runtime, m_description, "id");
-        m_name = stringField(*m_runtime, m_description, "name");
-        auto *content =
-            widget(*m_runtime, m_runtime->field(m_description, "widget"));
-        auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->addWidget(content);
-        m_runtime->trackWidget(this);
-    }
-
-    QString name() const override { return m_name; }
-
-    QString id() const override { return m_id; }
-
-    QIcon categoryIcon() const override { return {}; }
-
-    void restore() override { m_runtime->callObject(m_description, "restore"); }
-
-    void discard() override { m_runtime->callObject(m_description, "discard"); }
-
-    bool containUnsavedChanges() const override {
-        return boolean(
-            *m_runtime,
-            m_runtime->callObject(m_description, "contain_unsaved_changes"));
-    }
-
-    void highlightUnsavedChange() override {
-        m_runtime->callObject(m_description, "highlight_unsaved_change");
-    }
-
-private:
-    std::shared_ptr<ScriptPluginRuntime> m_runtime;
-    luabridge::LuaRef m_description;
-    QString m_id, m_name;
-};
-class ScriptViewCreator;
-
-class ScriptView final : public WingHex::WingEditorViewWidget {
-public:
-    ScriptView(QSharedPointer<const ScriptViewCreator> creator,
-               std::shared_ptr<ScriptPluginRuntime> runtime,
-               luabridge::LuaRef object, QWidget *parent);
-    WingHex::WingEditorViewWidget *clone() override;
-
-    void toggled(bool visible) override {
-        m_runtime->callObject(m_object, "toggled", {m_runtime->value(visible)});
-    }
-
-    void loadState(const QByteArray &state) override {
-        m_runtime->callObject(m_object, "load_state",
-                              {qtluau::qtToLua(m_runtime->state(), state)});
-    }
-
-    QByteArray saveState() override {
-        const auto value =
-            decode<QByteArray>(m_runtime->callObject(m_object, "save_state"));
-        return value ? *value : QByteArray();
-    }
-
-    bool hasUnsavedState() override {
-        return boolean(*m_runtime,
-                       m_runtime->callObject(m_object, "has_unsaved_state"));
-    }
-
-    void setSaved() override { m_runtime->callObject(m_object, "set_saved"); }
-
-    bool onClosing() override {
-        return boolean(*m_runtime,
-                       m_runtime->callObject(m_object, "on_closing"), true);
-    }
-
-    void onWorkSpaceNotify(bool workspace) override {
-        m_runtime->callObject(m_object, "on_work_space_notify",
-                              {m_runtime->value(workspace)});
-    }
-
-private:
-    QSharedPointer<const ScriptViewCreator> m_creator;
-    std::shared_ptr<ScriptPluginRuntime> m_runtime;
-    luabridge::LuaRef m_object;
-};
-
-class ScriptViewCreator final
-    : public WingHex::WingEditorViewWidget::Creator,
-      public QEnableSharedFromThis<ScriptViewCreator> {
-public:
-    ScriptViewCreator(std::shared_ptr<ScriptPluginRuntime> runtime,
-                      luabridge::LuaRef description)
-        : m_runtime(std::move(runtime)), m_description(std::move(description)) {
-        m_id = stringField(*m_runtime, m_description, "id");
-        m_name = stringField(*m_runtime, m_description, "name");
-    }
-
-    QIcon icon() const override { return {}; }
-
-    QString name() const override { return m_name; }
-
-    QString id() const override { return m_id; }
-
-    WingHex::WingEditorViewWidget *create(QWidget *parent) const override {
-        const auto object = m_runtime->callObject(m_description, "create");
-        if (!object.isTable()) {
-            m_runtime->fail(QStringLiteral("View factory must return a table"));
-            return nullptr;
-        }
-        try {
-            return new ScriptView(sharedFromThis(), m_runtime, object, parent);
-        } catch (const std::exception &error) {
-            m_runtime->fail(QString::fromUtf8(error.what()));
-            return nullptr;
-        }
-    }
-
-private:
-    std::shared_ptr<ScriptPluginRuntime> m_runtime;
-    luabridge::LuaRef m_description;
-    QString m_id, m_name;
-};
-
-ScriptView::ScriptView(QSharedPointer<const ScriptViewCreator> creator,
-                       std::shared_ptr<ScriptPluginRuntime> runtime,
-                       luabridge::LuaRef object, QWidget *parent)
-    : WingEditorViewWidget(creator.data(), parent),
-      m_creator(std::move(creator)), m_runtime(std::move(runtime)),
-      m_object(std::move(object)) {
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(widget(*m_runtime, m_runtime->field(m_object, "widget")));
-}
-
-WingHex::WingEditorViewWidget *ScriptView::clone() {
-    return m_creator->create(parentWidget());
-}
-
-class ScriptDevice final : public WingHex::WingIODevice {
-public:
-    ScriptDevice(std::shared_ptr<ScriptPluginRuntime> runtime,
-                 luabridge::LuaRef object)
-        : m_runtime(std::move(runtime)), m_object(std::move(object)) {
-        const auto writable =
-            m_runtime->field(m_object, "writable").cast<bool>();
-        const auto sequential =
-            m_runtime->field(m_object, "sequential").cast<bool>();
-        m_sequential = sequential && *sequential;
-        for (const auto *name : {"read", "write", "seek", "size", "close"}) {
-            const auto method = m_runtime->field(m_object, name);
-            if (!method.isNil() && !method.isFunction()) {
-                throw std::runtime_error("Device callback is not a function");
-            }
-            if (method.isNil() &&
-                (QByteArray(name) == "read" || QByteArray(name) == "size" ||
-                 (QByteArray(name) == "write" && writable && *writable) ||
-                 (QByteArray(name) == "seek" && !m_sequential))) {
-                throw std::runtime_error("Missing device callback");
-            }
-            m_methods.insert(name, method);
-        }
-        open(writable && *writable ? QIODevice::ReadWrite
-                                   : QIODevice::ReadOnly);
-    }
-
-    luabridge::LuaRef object() const { return m_object; }
-
-    bool belongsTo(const std::shared_ptr<ScriptPluginRuntime> &runtime) const {
-        return runtime == m_runtime;
-    }
-
-    bool closeDevice() {
-        if (!m_runtime->active()) {
-            close();
-            return true;
-        }
-        const auto result = call("close");
-        const bool accepted = boolean(*m_runtime, result, true);
-        if (accepted) {
-            close();
-        }
-        return accepted;
-    }
-
-    bool isSequential() const override { return m_sequential; }
-
-    bool keepSize() const override {
-        return boolean(*m_runtime, m_runtime->field(m_object, "keep_size"));
-    }
-
-    bool defaultIsKeepSize() const override {
-        return boolean(*m_runtime, m_runtime->field(m_object, "keep_size"));
-    }
-
-    bool defaultIsLocked() const override {
-        return boolean(*m_runtime, m_runtime->field(m_object, "locked"));
-    }
-
-    bool defaultIsOverwrite() const override {
-        return boolean(*m_runtime, m_runtime->field(m_object, "overwrite"));
-    }
-
-    qint64 size() const override {
-        if (!m_runtime->active()) {
-            return 0;
-        }
-        const auto result = call("size");
-        const auto value = decode<qint64>(result);
-        if (!value || *value < 0) {
-            m_runtime->fail(QStringLiteral("Invalid device size"));
-            return 0;
-        }
-        return *value;
-    }
-
-    bool seek(qint64 position) override {
-        if (!m_runtime->active() || m_sequential || position < 0) {
-            return false;
-        }
-        const auto result =
-            call("seek", {qtluau::qtToLua(m_runtime->state(), position)});
-        return boolean(*m_runtime, result) && QIODevice::seek(position);
-    }
-
-protected:
-    qint64 readData(char *destination, qint64 maximum) override {
-        if (!m_runtime->active()) {
-            setErrorString(m_runtime->error());
-            return -1;
-        }
-        const auto result =
-            call("read", {qtluau::qtToLua(m_runtime->state(), maximum)});
-        if (result.isNil() && m_runtime->active()) {
-            const auto message =
-                decode<QString>(m_runtime->field(m_object, "error_string"));
-            setErrorString(message ? *message
-                                   : QStringLiteral("Device read failed"));
-            return -1;
-        }
-        const auto bytes = decode<QByteArray>(result);
-        if (!bytes || bytes->size() > maximum) {
-            m_runtime->fail(QStringLiteral("Invalid device read result"));
-            setErrorString(m_runtime->error());
-            return -1;
-        }
-        std::memcpy(destination, bytes->constData(), size_t(bytes->size()));
-        return bytes->size();
-    }
-
-    qint64 writeData(const char *source, qint64 length) override {
-        if (!m_runtime->active()) {
-            setErrorString(m_runtime->error());
-            return -1;
-        }
-        const auto result = call(
-            "write",
-            {qtluau::qtToLua(m_runtime->state(), QByteArray(source, length))});
-        const auto written = decode<qint64>(result);
-        if (!written || *written < -1 || *written > length) {
-            m_runtime->fail(QStringLiteral("Invalid device write result"));
-            setErrorString(m_runtime->error());
-            return -1;
-        }
-        return *written;
-    }
-
-private:
-    luabridge::LuaRef
-    call(const char *name,
-         const QList<luabridge::LuaRef> &arguments = {}) const {
-        return m_runtime->callFunction(
-            m_object,
-            m_methods.value(name, luabridge::LuaRef(m_runtime->state())),
-            arguments);
-    }
-
-    std::shared_ptr<ScriptPluginRuntime> m_runtime;
-    QHash<QByteArray, luabridge::LuaRef> m_methods;
-    luabridge::LuaRef m_object;
-    bool m_sequential = false;
-};
 } // namespace
 
 ScriptPlugin::ScriptPlugin(std::shared_ptr<ScriptPluginPackage> package)
     : m_runtime(
           std::make_shared<ScriptPluginRuntime>(std::move(package), this)) {}
 
-ScriptPluginResult ScriptPlugin::prepare() {
+ScriptPluginResult ScriptPlugin::prepare(LuauDebugger *debugger) {
     QString error;
-    const auto prepared = m_runtime->prepare();
+    const auto prepared = m_runtime->prepare(debugger);
     if (!prepared) {
         return prepared;
     }
@@ -416,7 +79,9 @@ ScriptPluginResult ScriptPlugin::prepare() {
     m_comment = text(*m_runtime, "plugin_comment");
     m_icon = icon(*m_runtime, "plugin_icon");
     if (!m_runtime->active() || m_name.trimmed().isEmpty()) {
-        error = QStringLiteral("Invalid plugin metadata");
+        error = m_runtime->error().isEmpty()
+                    ? QStringLiteral("Invalid plugin metadata")
+                    : m_runtime->error();
         return {ScriptPluginError::Initialization, error, {}};
     }
     return {};
@@ -452,7 +117,7 @@ QIcon ScriptPlugin::pluginIcon() const { return m_icon; }
 QString ScriptPlugin::retranslate(const QString &value) {
     const auto result = m_runtime->call(
         "retranslate", {qtluau::qtToLua(m_runtime->state(), value)});
-    const auto translated = decode<QString>(result);
+    const auto translated = ScriptPluginValue::decodeString(result);
     return translated ? *translated : value;
 }
 
@@ -472,7 +137,8 @@ ScriptPlugin::RegisteredEvents ScriptPlugin::registeredEvents() const {
 void ScriptPlugin::eventReady() { m_runtime->enqueueEvent("event_ready"); }
 
 bool ScriptPlugin::eventClosing() {
-    return boolean(*m_runtime, m_runtime->call("event_closing"), true);
+    return ScriptPluginValue::boolean(*m_runtime,
+                                      m_runtime->call("event_closing"), true);
 }
 
 void ScriptPlugin::eventSelectionChanged(const QByteArrayList &selections,
@@ -508,9 +174,9 @@ QMenu *ScriptPlugin::registeredHexContextMenu() const {
     if (result.isNil()) {
         return nullptr;
     }
-    const auto object = result.cast<qtluau::QtWidgetRef>();
-    if (object) {
-        return qobject_cast<QMenu *>(object->get());
+    if (auto *menu = qobject_cast<QMenu *>(
+            ScriptPluginValue::widget(*m_runtime, result))) {
+        return menu;
     }
     m_runtime->fail(QStringLiteral("Context menu must be a QMenu"));
     return nullptr;
@@ -525,15 +191,18 @@ ScriptPlugin::registeredRibbonTools() const {
     for (const auto &description :
          entries(m_runtime->call("registered_ribbon_tools"))) {
         WingHex::WingRibbonToolBoxInfo item;
-        item.catagory = stringField(*m_runtime, description, "category");
-        item.displayName = stringField(*m_runtime, description, "display_name");
+        item.catagory =
+            ScriptPluginValue::stringField(*m_runtime, description, "category");
+        item.displayName = ScriptPluginValue::stringField(
+            *m_runtime, description, "display_name");
         for (const auto &box :
              entries(m_runtime->field(description, "toolboxes"))) {
             WingHex::WingRibbonToolBoxInfo::Toolbox toolbox;
-            toolbox.name = stringField(*m_runtime, box, "name");
+            toolbox.name =
+                ScriptPluginValue::stringField(*m_runtime, box, "name");
             for (const auto &tool : entries(m_runtime->field(box, "tools"))) {
-                auto *button =
-                    qobject_cast<QToolButton *>(widget(*m_runtime, tool));
+                auto *button = qobject_cast<QToolButton *>(
+                    ScriptPluginValue::widget(*m_runtime, tool));
                 if (!button) {
                     throw std::runtime_error(
                         "Ribbon tool must be a QToolButton");
@@ -555,10 +224,12 @@ QList<WingHex::WingDockWidgetInfo> ScriptPlugin::registeredDockWidgets() const {
     for (const auto &description :
          entries(m_runtime->call("registered_dock_widgets"))) {
         WingHex::WingDockWidgetInfo item;
-        item.widgetName = stringField(*m_runtime, description, "id");
-        item.displayName = stringField(*m_runtime, description, "name");
-        item.widget =
-            widget(*m_runtime, m_runtime->field(description, "widget"));
+        item.widgetName =
+            ScriptPluginValue::stringField(*m_runtime, description, "id");
+        item.displayName =
+            ScriptPluginValue::stringField(*m_runtime, description, "name");
+        item.widget = ScriptPluginValue::widget(
+            *m_runtime, m_runtime->field(description, "widget"));
         const auto area = m_runtime->field(description, "area").cast<int>();
         item.area = area ? Qt::DockWidgetArea(*area) : Qt::NoDockWidgetArea;
         result.append(item);
@@ -594,7 +265,7 @@ ScriptPlugin::registeredEditorViewWidgets() const {
 
 void ScriptPlugin::onPaintHexEditorView(QPainter *painter, QWidget *target,
                                         WingHex::HexEditorContext *editor) {
-    if (!m_runtime->active()) {
+    if (!m_runtime->active() || m_runtime->isExecuting()) {
         return;
     }
     auto *context = new PluginPaintContext(painter, nullptr);
@@ -683,9 +354,9 @@ ScriptDevicePlugin::ScriptDevicePlugin(
     : m_runtime(
           std::make_shared<ScriptPluginRuntime>(std::move(package), this)) {}
 
-ScriptPluginResult ScriptDevicePlugin::prepare() {
+ScriptPluginResult ScriptDevicePlugin::prepare(LuauDebugger *debugger) {
     QString error;
-    const auto prepared = m_runtime->prepare();
+    const auto prepared = m_runtime->prepare(debugger);
     if (!prepared) {
         return prepared;
     }
@@ -693,7 +364,9 @@ ScriptPluginResult ScriptDevicePlugin::prepare() {
     m_comment = text(*m_runtime, "plugin_comment");
     m_icon = icon(*m_runtime, "plugin_icon");
     if (!m_runtime->active() || m_name.trimmed().isEmpty()) {
-        error = QStringLiteral("Invalid device plugin metadata");
+        error = m_runtime->error().isEmpty()
+                    ? QStringLiteral("Invalid device plugin metadata")
+                    : m_runtime->error();
         return {ScriptPluginError::Initialization, error, {}};
     }
     return {};
@@ -724,7 +397,7 @@ QIcon ScriptDevicePlugin::pluginIcon() const { return m_icon; }
 QString ScriptDevicePlugin::retranslate(const QString &value) {
     const auto result = m_runtime->call(
         "retranslate", {qtluau::qtToLua(m_runtime->state(), value)});
-    const auto translated = decode<QString>(result);
+    const auto translated = ScriptPluginValue::decodeString(result);
     return translated ? *translated : value;
 }
 
@@ -735,10 +408,16 @@ QString ScriptDevicePlugin::supportedFileExtDisplayName() const {
 QIcon ScriptDevicePlugin::supportedFileIcon() const { return m_deviceIcon; }
 
 QString ScriptDevicePlugin::onOpenFileBegin() {
+    if (m_runtime->isPaused()) {
+        return {};
+    }
     return text(*m_runtime, "on_open_file_begin");
 }
 
 WingHex::WingIODevice *ScriptDevicePlugin::onOpenFile(const QString &path) {
+    if (m_runtime->isPaused()) {
+        return nullptr;
+    }
     const auto result = m_runtime->call(
         "on_open_file", {qtluau::qtToLua(m_runtime->state(), path)});
     if (result.isNil()) {
@@ -757,13 +436,16 @@ WingHex::WingIODevice *ScriptDevicePlugin::onOpenFile(const QString &path) {
 }
 
 bool ScriptDevicePlugin::onCloseFile(WingHex::WingIODevice *device) {
+    if (m_runtime->isPaused()) {
+        return false;
+    }
     auto *script = dynamic_cast<ScriptDevice *>(device);
     if (!script || !script->belongsTo(m_runtime)) {
         return false;
     }
     if (m_runtime->active() &&
-        !boolean(*m_runtime,
-                 m_runtime->call("on_close_file", {script->object()}))) {
+        !ScriptPluginValue::boolean(
+            *m_runtime, m_runtime->call("on_close_file", {script->object()}))) {
         return false;
     }
     return script->closeDevice();

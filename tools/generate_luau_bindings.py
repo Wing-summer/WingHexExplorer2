@@ -13,6 +13,7 @@ import re
 from string import Template
 
 from hexdoc_codegen import generate_hexdoc
+from luaulib_codegen import generate_builtins
 from plugin_protocol import generate as generate_plugin_protocol
 from qtluau_codegen.extensions import identifier, write
 from qtluau_codegen.models import (
@@ -187,7 +188,23 @@ def emit_forwarders(manifest: JsonObject, forwarding: JsonObject, output: pathli
     for name in ("foreground", "background", "comment"):
         object_field(rules, "method_rules")[name] = object_field(object_field(forwarding, "method_rules"), name)
     emit_host_forwarders(plugin, rules, output)
-    generate_plugin_protocol(pathlib.Path(__file__).resolve().parents[1], output)
+
+
+def emit_host_module_definitions(host: pathlib.Path, output: pathlib.Path, manifest: JsonObject) -> None:
+    modules = generate_builtins(host, output / "definitions", text(manifest, "name"))
+    if "plugin" in modules:
+        raise ValueError("Duplicate host definition: plugin")
+    modules["plugin"] = generate_plugin_protocol(host, output)
+    names = set(object_field(manifest, "modules"))
+    if collisions := names.intersection(modules):
+        raise ValueError(f"Host definition conflicts with generated modules: {sorted(collisions)}")
+    lines = [
+        f'files.insert(QStringLiteral("{identifier(name)}"), directory.filePath(QStringLiteral("{filename}")));'
+        for name, filename in sorted(modules.items())
+    ]
+    write(output / "generated/host_module_definitions.inc", "\n".join(lines) + "\n")
+    manifest["host_modules"] = modules
+    write(output / "manifest.json", json.dumps(manifest, indent=2) + "\n")
 
 
 def main() -> int:
@@ -215,6 +232,7 @@ def main() -> int:
     def postprocess(manifest: JsonObject, staging: pathlib.Path) -> None:
         emit_forwarders(manifest, forwarding, staging)
         generate_hexdoc(manifest, config, staging)
+        emit_host_module_definitions(host, staging, manifest)
 
     manifest = export_project(config, output, host, postprocess=postprocess)
     print(f"Generated {manifest['name']} in {output}")

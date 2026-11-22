@@ -38,23 +38,23 @@ public:
     ~ReaderTestForm();
 
 private slots:
-    void on_btnReadInt8_clicked();
+    void showInt8();
 
-    void on_btnReadInt16_clicked();
+    void showInt16();
 
-    void on_btnReadInt32_clicked();
+    void showInt32();
 
-    void on_btnReadInt64_clicked();
+    void showInt64();
 
-    void on_btnReadFloat_clicked();
+    void showFloat();
 
-    void on_btnReadDouble_clicked();
+    void showDouble();
 
-    void on_btnReadString_clicked();
+    void showString();
 
-    void on_btnReadByteArray_clicked();
+    void readByteArray();
 
-    void on_btnStatus_clicked();
+    void showStatus();
 
 private:
     QString getPrintableHexPosition(const WingHex::HexPosition &pos);

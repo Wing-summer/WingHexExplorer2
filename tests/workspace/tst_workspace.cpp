@@ -190,6 +190,14 @@ private slots:
         QVERIFY(!WorkSpaceManager::saveWorkSpace(path, data));
         data.file = QUrl(QStringLiteral("wdrv://device"));
         QVERIFY(!WorkSpaceManager::saveWorkSpace(path, data));
+        data.file = QUrl(QStringLiteral("wdrv://device/"));
+        QVERIFY(!WorkSpaceManager::validateWorkSpace(data));
+        data.file = QUrl(QStringLiteral("wdrv:///path"));
+        QVERIFY(!WorkSpaceManager::validateWorkSpace(data));
+        data.file = QUrl(QStringLiteral("wdrv://device/a"));
+        QVERIFY(WorkSpaceManager::validateWorkSpace(data));
+        data.file.setPath(QStringLiteral("relative"));
+        QVERIFY(!WorkSpaceManager::validateWorkSpace(data));
     }
 
     void rejectsMalformed() {

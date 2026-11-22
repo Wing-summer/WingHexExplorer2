@@ -6,6 +6,7 @@ if(NOT TARGET QHexView)
     add_subdirectory("${WING_WORKSPACE_ROOT}/3rdparty/QHexView"
                      "${CMAKE_CURRENT_BINARY_DIR}/QHexView")
 endif()
+
 add_library(wing_workspace_codec STATIC
             "${WING_WORKSPACE_ROOT}/src/class/file/workspacemanager.cpp")
 target_include_directories(

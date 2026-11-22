@@ -33,7 +33,7 @@ public:
     inline ScriptPluginRuntime *runtime() const { return m_runtime.get(); }
 
 public:
-    ScriptPluginResult prepare();
+    ScriptPluginResult prepare(LuauDebugger *debugger = nullptr);
     void onRegisterScriptObj(WingScriptBind::ScopeBuilder scope) override;
     bool init(const std::unique_ptr<QSettings> &settings) override;
     void unload(std::unique_ptr<QSettings> &settings) override;
@@ -82,7 +82,7 @@ public:
     inline ScriptPluginRuntime *runtime() const { return m_runtime.get(); }
 
 public:
-    ScriptPluginResult prepare();
+    ScriptPluginResult prepare(LuauDebugger *debugger = nullptr);
     void onRegisterScriptObj(WingScriptBind::ScopeBuilder scope) override;
     bool init(const std::unique_ptr<QSettings> &settings) override;
     void unload(std::unique_ptr<QSettings> &settings) override;

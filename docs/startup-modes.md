@@ -37,3 +37,9 @@ See [headless execution and services](headless.md) for the windowless script run
 环境配置始终先于解析和应用对象创建。启动配置只安装一次；Qt 命令行解析与各模式运行入口分离。脚本运行环境集中管理插件、VM 注册及清理顺序；引擎通过中止回调接收退出请求。终端分行逻辑使用公共 Qt 实现，Windows/POSIX 的读取、输出与信号处理放在 CMake 选择的独立后端，业务代码不访问原生句柄。
 
 Environment configuration always precedes parsing and application creation. Startup configuration is installed once. Qt command-line parsing is separate from each mode's runner. The script environment manages plugin and VM registration and cleanup order; the engine receives exit requests through an interruption callback. Terminal line framing uses common Qt code. Native input, output and signals live in Windows/POSIX backends selected by CMake, without exposing native handles to business code.
+
+
+## 脚本构建 / Script builds
+
+`--compile` 导出裸字节码或项目编译目录；`--package` 接受 `.wluaproj` 或单源码，默认生成源码 bundle，`--bytecode` 编译脚本，`--sign-key` 在进程内签名。裸字节码不能直接运行。详见 [项目文档](luau-projects.md)。
+`--compile` exports loose bytecode or a compiled project directory. `--package` accepts `.wluaproj` or one source file and emits a source bundle by default; `--bytecode` compiles modules, and `--sign-key` signs in-process. Loose bytecode cannot execute directly. See the [project guide](luau-projects.md).

@@ -27,8 +27,8 @@
   Exceptions: public plugin SDK, script API, `Q_PROPERTY`/`Q_ENUM` registered names, settings keys, resource aliases, translation contexts, Qt auto-connect slots (`on_<object>_<signal>`), Qt overrides, inherited third-party members, and string-keyed enum values are not renamed for style; new code follows the rules above.
 - 信号统一使用 `sig` 前缀并采用 `sigOn<语义事件>` 形式，例如 `sigOnTextChanged`；名称须表达触发时机与对象，避免 `log`、`triggered`、`finished` 等泛化名。重命名时同步 `Q_PROPERTY NOTIFY`、连接、`QSignalSpy` 和 `.ui` 连接。
   Signals use the `sig` prefix and the `sigOn<SemanticEvent>` form, for example `sigOnTextChanged`; names must convey the trigger and object, avoiding generic names such as `log`, `triggered`, and `finished`. Update `Q_PROPERTY NOTIFY`, connections, `QSignalSpy`, and `.ui` connections together.
-- 头文件保护宏遵循相邻文件，新增头文件使用 `FILENAME_H` 与 `#endif // FILENAME_H`。实现文件首先包含对应头文件。声明须自包含；前置声明足够时优先使用，否则包含完整类型，兼顾模板、内联代码和 Qt MOC。
-  Match neighboring header guards; new headers use `FILENAME_H` and `#endif // FILENAME_H`. Include the corresponding header first in implementation files. Keep declarations self-contained; prefer sufficient forward declarations, otherwise include complete types for templates, inline code, and Qt MOC.
+- 头文件保护宏遵循相邻文件，新增头文件使用 `FILENAME_H` 与 `#endif // FILENAME_H`。新增独立组件的非内联函数在与头文件同名的 `.cpp` 中定义。实现文件首先包含对应头文件。头文件须自包含。直接包含所用类型的头文件，包括 Qt 类型。仅在直接包含会造成循环依赖时使用前置声明，兼顾模板、内联代码和 Qt MOC。
+  Match neighboring header guards; new headers use `FILENAME_H` and `#endif // FILENAME_H`. For new standalone components, define non-inline functions in the `.cpp` that matches the header. Include the corresponding header first in implementation files. Keep headers self-contained. Directly include headers for the types you use, including Qt types. Use forward declarations to break include cycles, and account for templates, inline code, and Qt MOC.
 - 头文件中的具名函数定义显式添加 `inline`，包括类内定义、模板、`constexpr` 及默认化函数；只有声明、实现位于源文件的函数不添加。
   Explicitly mark named function definitions in headers as `inline`, including in-class definitions, templates, `constexpr` functions, and defaulted functions. Do not add it to declarations whose definitions remain in source files.
 - 头文件按固定组排序：对应头文件 → `ui_*.h` → C++ 标准库 → C/POSIX/Windows 系统头 → Qt（含 `<private/...>`）→ Lua C API → Luau → LuaBridge3 → 其他第三方库 → 项目头文件。含 UI 的实现文件最前面两行必须是 `#include "foo.h"` 与 `#include "ui_foo.h"`，两者之间无空行；之后才允许空行和其他分组。组间一个空行，组内字母排序；条件包含留在所属组末尾。使用 LuaBridge3 时必须先包含 Luau 头文件，禁止把 LuaBridge3 排到 Luau 前面。由 clang-format 执行。
@@ -45,6 +45,11 @@
   When accessing a singleton repeatedly within one scope, obtain a local reference such as `auto &sm = ScriptMachine::instance();` and use `sm.xxx()` rather than repeating `ScriptMachine::instance().xxx()`. Member functions should access their current object directly instead of going through the singleton accessor. Do not introduce member or global caches with unclear lifetimes merely for reuse.
 - 尽量使用具名函数或成员函数承载逻辑，可复用或具有独立职责的 lambda 应提取为函数。仅在只使用一次且便于就地捕获参数、绑定上下文或转接回调时保留简短 lambda；信号槽和定时调用能直接使用函数指针时优先使用函数指针。
   Prefer named functions or member functions for logic, and extract reusable lambdas or lambdas with independent responsibilities into functions. Keep short lambdas only when used once and convenient for capturing arguments, binding context, or adapting a callback. Prefer direct function pointers for signal connections and timers when possible.
+- 遍历容器时用 `auto &` 修改元素，只读元素用 `const auto &`。只读遍历非 const 容器时使用 `std::as_const`，避免容器分离和元素拷贝。
+  Use `auto &` to modify container elements and `const auto &` to read them. Use `std::as_const` when reading from a non-const container to avoid detachment and element copies.
+- 项目自有 Qt 派生类在头文件声明，在实现文件定义。按职责组织工具型头文件，将对外方法放在静态方法类中。
+  Declare project-owned Qt-derived classes in headers and define them in implementation files. Organize utility headers by responsibility and group their public methods in static utility classes.
+
 - 连续递增的枚举值使用默认赋值，不逐项重复指定数值；仅在指定起点、位标志、预留值或稳定数值契约等需要时显式赋值。简化赋值不得改变现有 SDK、协议或退出码的数值。
   Use implicit values for consecutive enum entries instead of assigning each number explicitly. Use explicit assignments when needed for a starting value, bit flags, reserved values, or stable numeric contracts. Simplification must preserve existing SDK, protocol, and exit-code values.
 

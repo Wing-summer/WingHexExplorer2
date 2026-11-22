@@ -25,6 +25,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QScopeGuard>
 #include <QSslConfiguration>
 #include <QSslKey>
 #include <QSslSocket>
@@ -61,6 +62,8 @@ std::optional<QByteArray> readSignedContent(QIODevice &device) {
     }
     return data;
 }
+
+int rejectPassphrase(char *, int, int, void *) { return 0; }
 
 EVP_PKEY *loadPkeyFromCertificate(const QSslCertificate &cert) {
     const QByteArray pem = cert.toPem();
@@ -142,15 +145,10 @@ bool WingCert::verify(QIODevice &content, const QByteArray &fingerprint,
     if (!contents) {
         return false;
     }
-    auto &data = *contents;
+    const auto payload = contentWithoutSignature(*contents);
     QByteArray sig;
-    if (data.size() >= InternalSigSize) {
-        auto maySig = data.last(InternalSigSize);
-        if (QByteArrayView(maySig).first(MagicSize) ==
-            QByteArrayView::fromArray(Magic)) {
-            data.chop(InternalSigSize);
-            sig = maySig.sliced(MagicSize);
-        }
+    if (payload.size() != contents->size()) {
+        sig = contents->last(ExpectedSigSize);
     }
 
     if (sig.isEmpty()) {
@@ -168,7 +166,17 @@ bool WingCert::verify(QIODevice &content, const QByteArray &fingerprint,
         }
     }
 
-    return verifySignature(data, sig, certificate.value());
+    return verifySignature(payload, sig, certificate.value());
+}
+
+QByteArrayView WingCert::contentWithoutSignature(QByteArrayView content) {
+    if (content.size() >= InternalSigSize) {
+        const auto trailer = content.last(InternalSigSize);
+        if (trailer.first(MagicSize) == QByteArrayView::fromArray(Magic)) {
+            return content.first(content.size() - InternalSigSize);
+        }
+    }
+    return content;
 }
 
 QFileInfo WingCert::certLocation(const QByteArray &fprint) {
@@ -392,4 +400,68 @@ WingCert::serverConfiguration(const QString &certificateFile,
     configuration.setCaCertificates(trustedCertificates());
     configuration.setPeerVerifyMode(QSslSocket::VerifyPeer);
     return {ConfigurationError::None, configuration, {}};
+}
+
+WingCert::SignResult WingCert::sign(QByteArrayView content,
+                                    const QString &privateKey,
+                                    const QByteArray &fingerprint) {
+    QFile file(privateKey);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxCertSize) {
+        return {SignError::Read,
+                {},
+                QStringLiteral("Cannot read signing private key")};
+    }
+    const auto pem = file.readAll();
+    BIO *bio = BIO_new_mem_buf(pem.constData(), int(pem.size()));
+    EVP_PKEY *key =
+        bio ? PEM_read_bio_PrivateKey(bio, nullptr, rejectPassphrase, nullptr)
+            : nullptr;
+    BIO_free(bio);
+    if (!key || EVP_PKEY_base_id(key) != EVP_PKEY_ED25519) {
+        EVP_PKEY_free(key);
+        return {SignError::Key,
+                {},
+                QStringLiteral(
+                    "An unencrypted Ed25519 PEM private key is required")};
+    }
+    auto releaseKey = qScopeGuard([key] { EVP_PKEY_free(key); });
+    auto &certificates = instance();
+    QSslCertificate certificate;
+    const auto known = certificates.certificates();
+    for (auto it = known.cbegin(); it != known.cend(); ++it) {
+        if (fingerPrint(it.key()) == QByteArray::fromHex(fingerprint)) {
+            certificate = it.key();
+            break;
+        }
+    }
+    if (!isValidCert(certificate) || !matchingKey(certificate, pem)) {
+        return {SignError::Certificate,
+                {},
+                QStringLiteral(
+                    "Signing key does not match a valid project certificate")};
+    }
+    EVP_MD_CTX *context = EVP_MD_CTX_new();
+    auto releaseContext = qScopeGuard([context] { EVP_MD_CTX_free(context); });
+    size_t size = ExpectedSigSize;
+    QByteArray signature(ExpectedSigSize, Qt::Uninitialized);
+    if (!context ||
+        EVP_DigestSignInit(context, nullptr, nullptr, nullptr, key) != 1 ||
+        EVP_DigestSign(
+            context, reinterpret_cast<unsigned char *>(signature.data()), &size,
+            reinterpret_cast<const unsigned char *>(content.data()),
+            size_t(content.size())) != 1 ||
+        size != ExpectedSigSize) {
+        return {SignError::Sign, {}, QStringLiteral("Ed25519 signing failed")};
+    }
+    QByteArray result(content.data(), content.size());
+    result.append(Magic, MagicSize);
+    result.append(signature);
+    return {SignError::None, result, {}};
+}
+
+bool WingCert::requiresCertificate(const QFileInfo &file) {
+    return qEnvironmentVariableIntValue("WINGHEX_CERT_SKIP") == 0 &&
+           (qEnvironmentVariableIntValue("WINGHEX_CERT_FORCE_ALL") != 0 ||
+            FileAccessCheck::canStandardUserWriteFile(file) !=
+                FileAccessCheck::Status::Deny);
 }

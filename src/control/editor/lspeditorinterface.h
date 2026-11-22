@@ -21,9 +21,9 @@
 #include <QTextCursor>
 #include <QUrl>
 
-#include "WingCodeEdit/wingcodeedit.h"
 #include "WingCodeEdit/wingsignaturetooltip.h"
 
+#include "class/util/requestgeneration.h"
 #include "luau/lsp/lsp.h"
 
 class LspEditorInterace {
@@ -36,22 +36,24 @@ public:
 public:
     LspEditorInterace();
 
-    virtual const WingCodeEdit *editorPtr() const = 0;
-
     virtual lsp::DocumentUri lspFileNameURL() const = 0;
     virtual CursorPos currentPosition() const = 0;
     virtual CursorPos cursorPosition(const QTextCursor &cursor) const = 0;
+    virtual int completionEditPosition(const QTextDocument *document,
+                                       const lsp::Position &position) const;
 
     virtual void
     showFunctionTip(const QList<WingSignatureTooltip::Signature> &sigs) = 0;
     virtual void clearFunctionTip() = 0;
 
     virtual void syncDocChange() = 0;
-    virtual void syncSemanticTokens() = 0;
 
 protected:
-    void applySemanticTokens();
-    virtual QVector<lsp::SemanticToken> parseSemanticTokens() = 0;
+    RequestGeneration::Id nextAnalysisRevision();
+    bool isCurrentAnalysisRevision(RequestGeneration::Id revision) const;
+
+private:
+    RequestGeneration::Id m_analysisRevision = 0;
 };
 
 #endif // LSPEDITORINTERFACE_H

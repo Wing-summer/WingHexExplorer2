@@ -207,12 +207,24 @@ EditorView::EditorView(QWidget *parent)
     m_instances.append(this);
 }
 
-EditorView::~EditorView() { m_instances.removeOne(this); }
+EditorView::~EditorView() {
+    for (auto *view : std::as_const(m_others)) {
+        QObject::disconnect(view, nullptr, this, nullptr);
+    }
+    m_instances.removeOne(this);
+}
 
 void EditorView::registerView(const QString &id, WingEditorViewWidget *view,
                               const QIcon &viewIcon) {
     Q_ASSERT(view);
     m_others.insert(id, view);
+    connect(view, &QObject::destroyed, this, [this, id, view] {
+        if (m_others.value(id) == view) {
+            m_others.remove(id);
+        }
+        m_iconOrigin.remove(view);
+        m_iconCaches.remove(view);
+    });
     m_stack->addWidget(view);
     view->installEventFilter(this);
     applyFunctionTables(view);
@@ -413,7 +425,7 @@ ErrFile EditorView::newFile(size_t index) {
     return ErrFile::Success;
 }
 
-ErrFile EditorView::openFile(const QString &filename, bool generateCache) {
+ErrFile EditorView::openFile(const QString &filename, bool refreshEditorIcon) {
     if (isCloneFile()) {
         return ErrFile::ClonedFile;
     }
@@ -438,24 +450,23 @@ ErrFile EditorView::openFile(const QString &filename, bool generateCache) {
             &EditorView::updateDocSavedFlag);
 
     setFileNameUrl(QUrl::fromLocalFile(fName));
-    if (generateCache) {
+    if (refreshEditorIcon) {
         generateIconBaseCache(Utilities::getIconFromFile(style(), fName));
         updateIcon();
     }
     return ErrFile::Success;
 }
 
-ErrFile EditorView::openExtFile(const QUrl &fileName) {
-    auto ext = fileName.authority();
-    auto file = fileName.path();
-    if (file.front() == '/') {
-        file.removeFirst();
+ErrFile EditorView::openExtFile(const QUrl &url, bool refreshEditorIcon) {
+    const auto path = url.path();
+    if (!path.startsWith(QLatin1Char('/'))) {
+        return ErrFile::InvalidFormat;
     }
-    return openExtFile(ext, file);
+    return openExtFile(url.authority(), path.sliced(1), refreshEditorIcon);
 }
 
 ErrFile EditorView::openExtFile(const QString &ext, const QString &file,
-                                bool generateCache) {
+                                bool refreshEditorIcon) {
     auto dev = PluginSystem::instance().ext2Device(ext);
     if (dev == nullptr) {
         return ErrFile::NotExist;
@@ -519,7 +530,7 @@ ErrFile EditorView::openExtFile(const QString &ext, const QString &file,
             &EditorView::updateDocSavedFlag);
 
     setFileNameUrl(fileName);
-    if (generateCache) {
+    if (refreshEditorIcon) {
         generateIconBaseCache(dev->supportedFileIcon());
         updateIcon();
     }
@@ -561,24 +572,13 @@ ErrFile EditorView::openWorkSpace(const QString &filename,
         // we should check the type of "file"
 
         ErrFile ret;
-        auto file = data.file;
+        const auto &file = data.file;
         if (file.isLocalFile()) {
             // regular file
             ret = openFile(file.toLocalFile(), false);
             m_docType = DocumentType::File;
         } else {
-            // extension file
-            auto scheme = file.scheme();
-            if (scheme.compare(QStringLiteral("wdrv"), Qt::CaseInsensitive)) {
-                return WingHex::InvalidFormat;
-            }
-
-            auto ext = file.authority();
-            auto f = file.path();
-            if (f.front() == '/') {
-                f.removeFirst();
-            }
-            ret = openExtFile(ext, f, false);
+            ret = openExtFile(file, false);
             m_docType = DocumentType::Extension;
         }
 

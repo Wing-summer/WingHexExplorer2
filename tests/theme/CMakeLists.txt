@@ -35,8 +35,12 @@ add_executable(
     "${WING_SOURCE_ROOT}/src/dialog/splashdialog.cpp"
     "${WING_SOURCE_ROOT}/src/dialog/splashdialog.h"
     "${WING_SOURCE_ROOT}/src/dialog/splashdialog.ui"
+    "${WING_SOURCE_ROOT}/src/class/settings/themeiconstyle.cpp"
+    "${WING_SOURCE_ROOT}/src/class/settings/themeiconstyle.h"
     "${WING_SOURCE_ROOT}/src/class/settings/thememanager.cpp"
     "${WING_SOURCE_ROOT}/src/class/settings/thememanager.h"
+    "${WING_SOURCE_ROOT}/src/class/settings/themestylesheet.cpp"
+    "${WING_SOURCE_ROOT}/src/class/settings/themestylesheet.h"
     "${WING_SOURCE_ROOT}/resources.qrc"
     "${WING_SOURCE_ROOT}/theme/breeze.qrc"
 )
@@ -65,8 +69,12 @@ set_tests_properties(
 add_executable(
     wing_theme_benchmark
     benchmark_icons.cpp
+    "${WING_SOURCE_ROOT}/src/class/settings/themeiconstyle.cpp"
+    "${WING_SOURCE_ROOT}/src/class/settings/themeiconstyle.h"
     "${WING_SOURCE_ROOT}/src/class/settings/thememanager.cpp"
     "${WING_SOURCE_ROOT}/src/class/settings/thememanager.h"
+    "${WING_SOURCE_ROOT}/src/class/settings/themestylesheet.cpp"
+    "${WING_SOURCE_ROOT}/src/class/settings/themestylesheet.h"
     "${WING_SOURCE_ROOT}/resources.qrc"
     "${WING_SOURCE_ROOT}/theme/breeze.qrc"
 )

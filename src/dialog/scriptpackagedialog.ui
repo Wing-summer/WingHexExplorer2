@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>PackageDialog</class>
+ <widget class="QWidget" name="content">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>551</width>
+    <height>260</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Package</string>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <layout class="QFormLayout" name="packageForm">
+     <property name="fieldGrowthPolicy">
+      <enum>QFormLayout::FieldGrowthPolicy::AllNonFixedFieldsGrow</enum>
+     </property>
+     <property name="rowWrapPolicy">
+      <enum>QFormLayout::RowWrapPolicy::WrapLongRows</enum>
+     </property>
+     <item row="0" column="0">
+      <widget class="QLabel" name="outputLabel">
+       <property name="text">
+        <string>Output bundle</string>
+       </property>
+       <property name="buddy">
+        <cstring>output</cstring>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="1">
+      <layout class="QHBoxLayout" name="outputRow">
+       <item>
+        <widget class="QLineEdit" name="output">
+         <property name="accessibleName">
+          <string>Output bundle</string>
+         </property>
+         <property name="readOnly">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="chooseOutput">
+         <property name="toolTip">
+          <string>Output bundle</string>
+         </property>
+         <property name="accessibleName">
+          <string>Output bundle</string>
+         </property>
+         <property name="text">
+          <string notr="true">...</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+     <item row="1" column="0">
+      <widget class="QLabel" name="bytecodeLabel">
+       <property name="text">
+        <string>Bundle contents</string>
+       </property>
+       <property name="buddy">
+        <cstring>bytecode</cstring>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="QCheckBox" name="bytecode">
+       <property name="accessibleName">
+        <string>Bundle contents</string>
+       </property>
+       <property name="text">
+        <string>Compile scripts to bytecode</string>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="0">
+      <widget class="QLabel" name="keyLabel">
+       <property name="text">
+        <string>Signing private key</string>
+       </property>
+       <property name="buddy">
+        <cstring>key</cstring>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="1">
+      <layout class="QHBoxLayout" name="keyRow">
+       <item>
+        <widget class="QLineEdit" name="key">
+         <property name="accessibleName">
+          <string>Signing private key</string>
+         </property>
+         <property name="placeholderText">
+          <string>Ed25519 private key (optional)</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="chooseKey">
+         <property name="toolTip">
+          <string>Signing private key</string>
+         </property>
+         <property name="accessibleName">
+          <string>Signing private key</string>
+         </property>
+         <property name="text">
+          <string notr="true">...</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QPlainTextEdit" name="diagnostics">
+     <property name="readOnly">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="summary">
+     <property name="textFormat">
+      <enum>Qt::TextFormat::PlainText</enum>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation">
+      <enum>Qt::Orientation::Vertical</enum>
+     </property>
+     <property name="sizeHint" stdset="0">
+      <size>
+       <width>20</width>
+       <height>40</height>
+      </size>
+     </property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QDialogButtonBox" name="buttons">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::StandardButton::Cancel|QDialogButtonBox::StandardButton::Ok</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -19,6 +19,7 @@
 #include "ui_pluginsettingdialog.h"
 
 #include <QDesktopServices>
+#include <QSignalBlocker>
 
 #include "class/file/showinshell.h"
 #include "class/plugin/pluginsystem.h"
@@ -26,16 +27,85 @@
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
 #include "control/common/eventfilter.h"
+#include "dialog/scriptprojectdialog.h"
+#include "luau/plugin/scriptplugin.h"
 #include "utilities.h"
 
-enum {
-    PLUIGN_META = Qt::UserRole,
-    PLUIGN_NAME,
-    PLUIGN_COMMENT,
-    PLUGIN_DEPENDENCY_IDX,
+namespace {
+enum ItemRole {
+    PluginInfoRole = Qt::UserRole,
+    PluginNameRole,
+    PluginCommentRole,
+    DependencyIndexRole,
+    DevelopmentRole
 };
 
-enum { CERT_CERT = Qt::UserRole };
+constexpr auto CertificateRole = Qt::UserRole;
+
+bool isCheckable(const QListWidgetItem *item) {
+    return item && item->flags().testFlag(Qt::ItemIsUserCheckable);
+}
+
+void resetList(QListWidget &list, const ChangedStringList &changes) {
+    const QSignalBlocker blocker(&list);
+    for (int row = 0; row < list.count(); ++row) {
+        auto *item = list.item(row);
+        if (isCheckable(item)) {
+            const auto info = item->data(PluginInfoRole).value<PluginInfo>();
+            item->setCheckState(
+                changes.containChanges(info.id) ? Qt::Checked : Qt::Unchecked);
+        }
+    }
+}
+
+void setDependencyStyle(QListWidget &list, const QList<int> &rows,
+                        bool highlighted, bool prerequisite) {
+    for (const auto row : rows) {
+        if (auto *item = list.item(row)) {
+            auto font = item->font();
+            font.setBold(highlighted);
+            if (prerequisite) {
+                font.setUnderline(highlighted);
+            } else {
+                font.setItalic(highlighted);
+            }
+            item->setFont(font);
+        }
+    }
+}
+
+QListWidgetItem *loadedPluginItem(IWingPluginBase &plugin,
+                                  const PluginInfo &info,
+                                  const QIcon &fallback) {
+    const auto name = plugin.pluginName();
+    const auto icon = plugin.pluginIcon();
+    auto *item = new QListWidgetItem(icon.isNull() ? fallback : icon, name);
+    item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+    item->setCheckState(Qt::Checked);
+    item->setData(PluginInfoRole, QVariant::fromValue(info));
+    item->setData(PluginNameRole, name);
+    item->setData(PluginCommentRole, plugin.pluginComment());
+    return item;
+}
+
+QListWidgetItem *blockedPluginItem(PluginSystem::PluginStatus status,
+                                   const PluginInfo &info, const QIcon &icon) {
+    auto *item = new QListWidgetItem(icon, info.id);
+    item->setData(PluginInfoRole, QVariant::fromValue(info));
+    const bool checkable = status == PluginSystem::PluginStatus::Blocked;
+    auto flags = item->flags();
+    flags.setFlag(Qt::ItemIsUserCheckable, checkable);
+    item->setFlags(flags);
+    if (checkable) {
+        item->setCheckState(Qt::Unchecked);
+    } else if (status == PluginSystem::PluginStatus::InvalidPlugin) {
+        auto font = item->font();
+        font.setStrikeOut(true);
+        item->setFont(font);
+    }
+    return item;
+}
+} // namespace
 
 PluginSettingDialog::PluginSettingDialog(QWidget *parent)
     : WingHex::SettingPage(parent), ui(new Ui::PluginSettingDialog) {
@@ -56,131 +126,27 @@ PluginSettingDialog::PluginSettingDialog(QWidget *parent)
 
     reload();
 
-    auto dis = qEnvironmentVariableBool("WINGHEX_DISABLE_PLUGIN_SYSTEM", false);
-    if (dis) {
+    if (qEnvironmentVariableBool("WINGHEX_DISABLE_PLUGIN_SYSTEM", false)) {
         ui->groupBox->setEnabled(false);
         ui->tabPluginInfo->setEnabled(false);
         ui->tabDevInfo->setEnabled(false);
         return;
-    } else {
-        dis = qEnvironmentVariableBool("WINGHEX_DISABLE_PLUGIN", false);
-        if (dis) {
-            ui->cbEnablePlugin->setEnabled(false);
-        } else {
-            connect(ui->cbEnablePlugin,
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-                    &QCheckBox::checkStateChanged,
-#else
-                    &QCheckBox::stateChanged,
-#endif
-                    this, &PluginSettingDialog::optionNeedRestartChanged);
-        }
-
-        dis = qEnvironmentVariableBool("WINGHEX_DISABLE_EXTDRV", false);
-        if (dis) {
-            ui->tabDevInfo->setEnabled(false);
+    }
+    ui->cbEnablePlugin->setEnabled(
+        !qEnvironmentVariableBool("WINGHEX_DISABLE_PLUGIN", false));
+    ui->cbEnablePluginRoot->setEnabled(
+        !qEnvironmentVariableBool("WINGHEX_DISALLOW_ROOT_PLUGIN", true));
+    ui->tabDevInfo->setEnabled(
+        !qEnvironmentVariableBool("WINGHEX_DISABLE_EXTDRV", false));
+    for (auto *option : {ui->cbEnablePlugin, ui->cbEnablePluginRoot}) {
+        if (option->isEnabled()) {
+            connect(option, &QCheckBox::toggled, this,
+                    &PluginSettingDialog::optionNeedRestartChanged);
         }
     }
 
-    dis = qEnvironmentVariableBool("WINGHEX_DISALLOW_ROOT_PLUGIN", true);
-    if (dis) {
-        ui->cbEnablePluginRoot->setEnabled(false);
-    } else {
-        connect(ui->cbEnablePluginRoot,
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-                &QCheckBox::checkStateChanged,
-#else
-                &QCheckBox::stateChanged,
-#endif
-                this, &PluginSettingDialog::optionNeedRestartChanged);
-    }
-
-    auto &plgsys = PluginSystem::instance();
-    auto pico = theme.standardIcon(ThemeManager::StandardIcon::Plugin);
-    ui->plglist->clear();
-
-    const auto &plugins = plgsys.plugins();
-    auto total = plugins.size();
-
-    const auto deps = plgsys.generatePluginsDepMap();
-    m_host = deps.host;
-    m_dep = deps.dep;
-
-    for (qsizetype i = 0; i < total; ++i) {
-        auto p = plugins.at(i);
-        auto pco = p->pluginIcon();
-        auto lwi =
-            new QListWidgetItem(pco.isNull() ? pico : pco, p->pluginName());
-        auto info = plgsys.getPluginInfo(p);
-        auto flags = lwi->flags();
-        flags.setFlag(Qt::ItemIsUserCheckable);
-        lwi->setFlags(flags);
-        lwi->setCheckState(Qt::Checked);
-
-        lwi->setData(PLUIGN_META, QVariant::fromValue(info));
-        lwi->setData(PLUIGN_NAME, p->pluginName());
-        lwi->setData(PLUIGN_COMMENT, p->pluginComment());
-        lwi->setData(PLUGIN_DEPENDENCY_IDX, i);
-        ui->plglist->addItem(lwi);
-    }
-
-    pico = theme.standardIcon(ThemeManager::StandardIcon::PluginDisabled);
-    const auto &blkplgs = plgsys.blockedPlugins();
-    const auto istart = total;
-    total = blkplgs.size();
-    for (int i = 0; i < total; ++i) {
-        auto [status, m] = blkplgs.at(i);
-        auto lwi = new QListWidgetItem(pico, m.id);
-        lwi->setData(PLUIGN_META, QVariant::fromValue(m));
-        if (status == PluginSystem::PluginStatus::Blocked) {
-            auto flags = lwi->flags();
-            flags.setFlag(Qt::ItemIsUserCheckable);
-            lwi->setFlags(flags);
-            lwi->setCheckState(Qt::Unchecked);
-        } else if (status == PluginSystem::PluginStatus::InvalidPlugin) {
-            auto font = lwi->font();
-            font.setStrikeOut(true);
-            lwi->setFont(font);
-        }
-        auto ridx = istart + i;
-        lwi->setData(PLUGIN_DEPENDENCY_IDX, ridx);
-        ui->plglist->addItem(lwi);
-    }
-
-    pico = theme.standardIcon(ThemeManager::StandardIcon::Device);
-    ui->devlist->clear();
-    for (const auto &d : plgsys.devices()) {
-        auto pco = d->pluginIcon();
-        auto lwi =
-            new QListWidgetItem(pco.isNull() ? pico : pco, d->pluginName());
-        auto info = plgsys.getPluginInfo(d);
-        auto flags = lwi->flags();
-        flags.setFlag(Qt::ItemIsUserCheckable);
-        lwi->setFlags(flags);
-        lwi->setData(PLUIGN_META, QVariant::fromValue(info));
-        lwi->setData(PLUIGN_NAME, d->pluginName());
-        lwi->setData(PLUIGN_COMMENT, d->pluginComment());
-        lwi->setCheckState(Qt::Checked);
-        ui->devlist->addItem(lwi);
-    }
-
-    pico = theme.standardIcon(ThemeManager::StandardIcon::DeviceDisabled);
-    const auto blkdevs = plgsys.blockedDevPlugins();
-    for (const auto &[status, m] : blkdevs) {
-        auto lwi = new QListWidgetItem(pico, m.id);
-        auto flags = lwi->flags();
-        lwi->setFlags(flags);
-        lwi->setData(PLUIGN_META, QVariant::fromValue(m));
-        if (status == PluginSystem::PluginStatus::Blocked) {
-            flags.setFlag(Qt::ItemIsUserCheckable);
-            lwi->setCheckState(Qt::Unchecked);
-        } else if (status == PluginSystem::PluginStatus::InvalidPlugin) {
-            auto font = lwi->font();
-            font.setStrikeOut(true);
-            lwi->setFont(font);
-        }
-        ui->devlist->addItem(lwi);
-    }
+    auto &pluginSystem = PluginSystem::instance();
+    populatePluginLists(pluginSystem);
 
     auto set = &SettingManager::instance();
     connect(ui->cbEnablePlugin, &QCheckBox::toggled, set,
@@ -189,154 +155,17 @@ PluginSettingDialog::PluginSettingDialog(QWidget *parent)
             &SettingManager::setEnablePlgInRoot);
 
     connect(ui->plglist, &QListWidget::itemChanged, this,
-            [this](QListWidgetItem *item) {
-                if (item == nullptr) {
-                    return;
-                }
-                const auto info = item->data(PLUIGN_META).value<PluginInfo>();
-                const auto id = info.id;
-
-                switch (item->checkState()) {
-                case Qt::Unchecked: {
-                    const auto idx = item->data(PLUGIN_DEPENDENCY_IDX).toInt();
-                    const auto deps = this->m_dep.at(idx);
-                    for (const auto &idx : deps) {
-                        auto item = ui->plglist->item(idx);
-                        Q_ASSERT(item);
-                        item->setCheckState(Qt::Unchecked);
-                    }
-                    m_plgChanged.pushRemoveItem(id);
-                } break;
-                case Qt::Checked: {
-                    const auto idx = item->data(PLUGIN_DEPENDENCY_IDX).toInt();
-                    const auto deps = this->m_host.at(idx);
-                    for (const auto &idx : deps) {
-                        auto item = ui->plglist->item(idx);
-                        Q_ASSERT(item);
-                        item->setCheckState(Qt::Checked);
-                    }
-
-                    m_plgChanged.pushAddItem(id);
-                } break;
-                case Qt::PartiallyChecked:
-                    break;
-                }
-
-                ui->btnplgSave->setEnabled(m_plgChanged.containChanges());
-            });
-    connect(ui->plglist, &QListWidget::currentItemChanged, this,
-            [this](QListWidgetItem *current, QListWidgetItem *previous) {
-                ui->plglist->blockSignals(true);
-                if (previous) {
-                    const auto idx =
-                        previous->data(PLUGIN_DEPENDENCY_IDX).toInt();
-                    auto deps = this->m_host.at(idx);
-                    for (const auto &idx : std::as_const(deps)) {
-                        auto d = ui->plglist->item(idx);
-                        if (d) {
-                            auto font = d->font();
-                            font.setUnderline(false);
-                            font.setBold(false);
-                            d->setFont(font);
-                        }
-                    }
-
-                    deps = this->m_dep.at(idx);
-                    for (const auto &idx : std::as_const(deps)) {
-                        auto d = ui->plglist->item(idx);
-                        if (d) {
-                            auto font = d->font();
-                            font.setItalic(false);
-                            font.setBold(false);
-                            d->setFont(font);
-                        }
-                    }
-                }
-
-                if (current == nullptr) {
-                    ui->txtc->clear();
-                    return;
-                }
-
-                auto info = current->data(PLUIGN_META).value<PluginInfo>();
-                auto plgName = current->data(PLUIGN_NAME).toString();
-                auto plgComment = current->data(PLUIGN_COMMENT).toString();
-
-                loadPluginInfo(info, plgName, plgComment, info.dependencies,
-                               ui->txtc);
-
-                // highlight deps
-                const auto idx = current->data(PLUGIN_DEPENDENCY_IDX).toInt();
-                auto deps = this->m_host.at(idx);
-                for (const auto &idx : std::as_const(deps)) {
-                    auto d = ui->plglist->item(idx);
-                    auto font = d->font();
-                    font.setUnderline(true);
-                    font.setBold(true);
-                    d->setFont(font);
-                }
-
-                deps = this->m_dep.at(idx);
-                for (const auto &idx : std::as_const(deps)) {
-                    auto d = ui->plglist->item(idx);
-                    auto font = d->font();
-                    font.setItalic(true);
-                    font.setBold(true);
-                    d->setFont(font);
-                }
-
-                ui->plglist->blockSignals(false);
-            });
-
+            &PluginSettingDialog::onPluginCheckChanged);
     connect(ui->devlist, &QListWidget::itemChanged, this,
-            [this](QListWidgetItem *item) {
-                if (item == nullptr) {
-                    return;
-                }
-                auto info = item->data(PLUIGN_META).value<PluginInfo>();
-                auto id = info.id;
-                switch (item->checkState()) {
-                case Qt::Unchecked:
-                    m_devChanged.pushRemoveItem(id);
-                    break;
-                case Qt::Checked:
-                    m_devChanged.pushAddItem(id);
-                    break;
-                case Qt::PartiallyChecked:
-                    break;
-                }
-
-                ui->btndevSave->setEnabled(m_devChanged.containChanges());
-            });
+            &PluginSettingDialog::onDeviceCheckChanged);
+    connect(ui->plglist, &QListWidget::currentItemChanged, this,
+            &PluginSettingDialog::onPluginSelectionChanged);
     connect(ui->devlist, &QListWidget::currentItemChanged, this,
-            [this](QListWidgetItem *current, QListWidgetItem *) {
-                if (current == nullptr) {
-                    ui->txtd->clear();
-                    return;
-                }
-
-                auto info = current->data(PLUIGN_META).value<PluginInfo>();
-                auto plgName = current->data(PLUIGN_NAME).toString();
-                auto plgComment = current->data(PLUIGN_COMMENT).toString();
-
-                loadPluginInfo(info, plgName, plgComment, info.dependencies,
-                               ui->txtd);
-            });
-
-    connect(ui->btnplgSave, &QPushButton::clicked, set, [this]() {
-        SettingManager::instance().setEnabledExtPlugins(
-            m_plgChanged.getContents());
-        m_plgChanged.clear();
-        ui->btnplgSave->setEnabled(false);
-        Q_EMIT optionNeedRestartChanged();
-    });
-    connect(ui->btndevSave, &QPushButton::clicked, set, [this]() {
-        SettingManager::instance().setEnabledDevPlugins(
-            m_devChanged.getContents());
-        m_devChanged.clear();
-        ui->btndevSave->setEnabled(false);
-        Q_EMIT optionNeedRestartChanged();
-    });
+            &PluginSettingDialog::onDeviceSelectionChanged);
+    connect(ui->btnplgSave, &QPushButton::clicked, this,
+            &PluginSettingDialog::savePlugins);
+    connect(ui->btndevSave, &QPushButton::clicked, this,
+            &PluginSettingDialog::saveDevices);
 
     connect(ui->txtc, &QTextBrowser::anchorClicked, this,
             &PluginSettingDialog::onAnchorClicked);
@@ -352,7 +181,7 @@ PluginSettingDialog::PluginSettingDialog(QWidget *parent)
             name += QStringLiteral(" (") + loc.fileName() + ')';
         }
         auto lwi = new QListWidgetItem(cicon, name);
-        lwi->setData(CERT_CERT, QVariant::fromValue(c));
+        lwi->setData(CertificateRole, QVariant::fromValue(c));
         if (s) {
             m_sysCertItem = lwi;
         }
@@ -367,44 +196,82 @@ PluginSettingDialog::PluginSettingDialog(QWidget *parent)
     }
 
     connect(ui->certlist, &QListWidget::currentItemChanged, this,
-            [this](QListWidgetItem *current, QListWidgetItem *) {
-                if (current == nullptr) {
-                    ui->txtcert->clear();
-                    return;
-                }
-                auto c = current->data(CERT_CERT).value<QSslCertificate>();
-                ui->txtcert->setText(c.toText());
-            });
-
-    auto ev = new EventFilter(QEvent::EnabledChange, this);
-    connect(ev, &EventFilter::sigOnEventTriggered, this,
-            [this](QObject *obj, QEvent *) {
-                if (obj == ui->btnplgSave) {
-                    auto tabName = QCoreApplication::translate(
-                        "PluginSettingDialog", "Plugin information", nullptr);
-                    if (ui->btnplgSave->isEnabled()) {
-                        tabName.append(QStringLiteral(" *"));
-                    }
-                    ui->tabWidget->setTabText(
-                        ui->tabWidget->indexOf(ui->tabPluginInfo), tabName);
-                } else if (obj == ui->btndevSave) {
-                    auto tabName = QCoreApplication::translate(
-                        "PluginSettingDialog", "Device extension information",
-                        nullptr);
-                    if (ui->btndevSave->isEnabled()) {
-                        tabName.append(QStringLiteral(" *"));
-                    }
-                    ui->tabWidget->setTabText(
-                        ui->tabWidget->indexOf(ui->tabDevInfo), tabName);
-                }
-            });
-    ui->btnplgSave->installEventFilter(ev);
-    ui->btndevSave->installEventFilter(ev);
+            &PluginSettingDialog::showCertificate);
+    auto *filter = new EventFilter(QEvent::EnabledChange, this);
+    connect(filter, &EventFilter::sigOnEventTriggered, this,
+            &PluginSettingDialog::updateSaveTabTitle);
+    ui->btnplgSave->installEventFilter(filter);
+    ui->btndevSave->installEventFilter(filter);
 
     resetChangedList();
 
     createPluginStandardMenu(ui->plglist);
     createPluginStandardMenu(ui->devlist);
+    connect(&pluginSystem, &PluginSystem::sigOnDevelopmentPluginChanged, this,
+            &PluginSettingDialog::updateDevelopmentPlugin);
+    updateDevelopmentPlugin();
+}
+
+void PluginSettingDialog::showCertificate(const QListWidgetItem *item) {
+    if (!item) {
+        ui->txtcert->clear();
+        return;
+    }
+    ui->txtcert->setText(
+        item->data(CertificateRole).value<QSslCertificate>().toText());
+}
+
+void PluginSettingDialog::updateSaveTabTitle(QObject *sender) {
+    const bool plugin = sender == ui->btnplgSave;
+    const auto *button = plugin ? ui->btnplgSave : ui->btndevSave;
+    const auto *tab = plugin ? ui->tabPluginInfo : ui->tabDevInfo;
+    auto title =
+        plugin ? tr("Plugin information") : tr("Device extension information");
+    if (button->isEnabled()) {
+        title += QStringLiteral(" *");
+    }
+    ui->tabWidget->setTabText(ui->tabWidget->indexOf(tab), title);
+}
+
+void PluginSettingDialog::populatePluginLists(PluginSystem &pluginSystem) {
+    const auto dependencies = pluginSystem.generatePluginsDepMap();
+    m_host = dependencies.host;
+    m_dep = dependencies.dep;
+    using Icon = ThemeManager::StandardIcon;
+    auto &theme = ThemeManager::instance();
+    const auto *development = pluginSystem.developmentPlugin();
+    ui->plglist->clear();
+    const auto pluginIcon = theme.standardIcon(Icon::Plugin);
+    for (auto &&plugin : pluginSystem.plugins()) {
+        if (plugin == development) {
+            continue;
+        }
+        auto *item = loadedPluginItem(
+            *plugin, pluginSystem.getPluginInfo(plugin), pluginIcon);
+        item->setData(DependencyIndexRole, ui->plglist->count());
+        ui->plglist->addItem(item);
+    }
+
+    const auto blockedIcon = theme.standardIcon(Icon::PluginDisabled);
+    for (const auto &[status, info] : pluginSystem.blockedPlugins()) {
+        auto *item = blockedPluginItem(status, info, blockedIcon);
+        item->setData(DependencyIndexRole, ui->plglist->count());
+        ui->plglist->addItem(item);
+    }
+
+    ui->devlist->clear();
+    const auto deviceIcon = theme.standardIcon(Icon::Device);
+    for (auto &&device : pluginSystem.devices()) {
+        if (device != development) {
+            ui->devlist->addItem(loadedPluginItem(
+                *device, pluginSystem.getPluginInfo(device), deviceIcon));
+        }
+    }
+    const auto blockedDeviceIcon = theme.standardIcon(Icon::DeviceDisabled);
+    for (auto &&[status, info] : pluginSystem.blockedDevPlugins()) {
+        ui->devlist->addItem(
+            blockedPluginItem(status, info, blockedDeviceIcon));
+    }
 }
 
 PluginSettingDialog::~PluginSettingDialog() { delete ui; }
@@ -494,111 +361,171 @@ void PluginSettingDialog::resetChangedList() {
 }
 
 void PluginSettingDialog::resetUIChanged() {
-    ui->plglist->blockSignals(true);
-    ui->devlist->blockSignals(true);
-
-    for (int i = 0; i < ui->plglist->count(); ++i) {
-        auto item = ui->plglist->item(i);
-        auto flags = item->flags();
-        if (flags.testFlag(Qt::ItemIsUserCheckable)) {
-            auto info = item->data(PLUIGN_META).value<PluginInfo>();
-            auto id = info.id;
-            if (m_plgChanged.containChanges(id)) {
-                item->setCheckState(Qt::Checked);
-            } else {
-                item->setCheckState(Qt::Unchecked);
-            }
-        }
-    }
-
-    for (int i = 0; i < ui->devlist->count(); ++i) {
-        auto item = ui->devlist->item(i);
-        auto flags = item->flags();
-        if (flags.testFlag(Qt::ItemIsUserCheckable)) {
-            auto info = item->data(PLUIGN_META).value<PluginInfo>();
-            auto id = info.id;
-            if (m_devChanged.containChanges(id)) {
-                item->setCheckState(Qt::Checked);
-            } else {
-                item->setCheckState(Qt::Unchecked);
-            }
-        }
-    }
-
-    ui->plglist->blockSignals(false);
-    ui->devlist->blockSignals(false);
-
+    resetList(*ui->plglist, m_plgChanged);
+    resetList(*ui->devlist, m_devChanged);
     ui->btnplgSave->setEnabled(false);
     ui->btndevSave->setEnabled(false);
 }
 
-void PluginSettingDialog::loadPluginInfo(
-    const std::optional<WingHex::PluginInfo> &info, const QString &name,
-    const QString &comment, const QList<WingHex::WingDependency> &dependencies,
-    QTextBrowser *t) {
-    if (info) {
-        t->clear();
-        static auto sep = QStringLiteral(" : ");
-        appendWrappedText(t, tr("Name"), name);
-        appendWrappedText(t, tr("ID"), info->id);
-        appendWrappedText(t, tr("License"), info->license);
-        appendWrappedText(t, tr("Author"), info->author);
-        appendWrappedText(t, tr("Vendor"), info->vendor);
-        appendWrappedText(t, tr("Version"), info->version.toString());
-
-        auto url = info->url;
-        if (!url.isEmpty()) {
-            t->append(getWrappedText(
-                tr("URL") + sep + QStringLiteral("<a href=\"") + url +
-                QStringLiteral("\">") + url + QStringLiteral("</a>")));
-        }
-
-        auto certID = info->certID;
-        if (!certID.isEmpty()) {
-            auto &ct = WingCert::instance();
-            auto c = ct.cert(certID);
-            if (ct.isSysCert(c)) {
-                t->append(getWrappedText(
-                    tr("Cert ID") + sep +
-                    QStringLiteral("<a href=\"cert://\" title=\"") +
-                    c.subjectDisplayName() + QStringLiteral("\">") +
-                    c.subjectDisplayName() + QStringLiteral("</a>")));
-            } else {
-                auto finfo = ct.certLocation(c);
-                if (finfo.exists()) {
-                    auto p = finfo.absoluteFilePath();
-                    t->append(getWrappedText(
-                        tr("Cert ID") + sep + QStringLiteral("<a href=\"") +
-                        Utilities::getUrlString(p) +
-                        QStringLiteral("\" title=\"") + c.subjectDisplayName() +
-                        QStringLiteral("\">") + finfo.fileName() +
-                        QStringLiteral("</a>")));
-                } else {
-                    appendWrappedText(
-                        t, tr("Cert ID"),
-                        QString::fromLatin1(certID.toHex().toUpper()));
-                }
+void PluginSettingDialog::onPluginCheckChanged(QListWidgetItem *item) {
+    if (!isCheckable(item) || item->checkState() == Qt::PartiallyChecked) {
+        return;
+    }
+    const auto state = item->checkState();
+    const auto row = item->data(DependencyIndexRole).toInt();
+    const auto &dependencies = state == Qt::Checked ? m_host : m_dep;
+    if (row >= 0 && row < dependencies.size()) {
+        for (const auto index : dependencies.at(row)) {
+            auto *dependency = ui->plglist->item(index);
+            if (isCheckable(dependency)) {
+                dependency->setCheckState(state);
             }
         }
+    }
+    recordCheckChange(*item, m_plgChanged, *ui->btnplgSave);
+}
 
-        if (!dependencies.isEmpty()) {
-            ui->txtc->append(getWrappedText(tr("Dependencies") + sep));
-            for (const auto &d : dependencies) {
-                QString dep = QStringLiteral(" - ") + d.puid;
-                if (!d.version.isNull()) {
-                    dep.append(':').append(d.version.toString());
-                }
-                ui->txtc->append(getWrappedText(dep));
-            }
-        }
+void PluginSettingDialog::onDeviceCheckChanged(QListWidgetItem *item) {
+    if (isCheckable(item) && item->checkState() != Qt::PartiallyChecked) {
+        recordCheckChange(*item, m_devChanged, *ui->btndevSave);
+    }
+}
 
-        t->append(getWrappedText({}));
-        if (!comment.isEmpty()) {
-            t->append(getWrappedText(tr("Comment") + sep));
-            t->append(getWrappedText(comment));
-        }
+void PluginSettingDialog::recordCheckChange(const QListWidgetItem &item,
+                                            ChangedStringList &changes,
+                                            QPushButton &saveButton) {
+    const auto info = item.data(PluginInfoRole).value<PluginInfo>();
+    if (item.checkState() == Qt::Checked) {
+        changes.pushAddItem(info.id);
     } else {
-        t->setText(tr("No plugins are currently loaded."));
+        changes.pushRemoveItem(info.id);
+    }
+    saveButton.setEnabled(changes.containChanges());
+}
+
+void PluginSettingDialog::onPluginSelectionChanged(QListWidgetItem *current,
+                                                   QListWidgetItem *previous) {
+    const QSignalBlocker blocker(ui->plglist);
+    highlightDependencies(previous, false);
+    showPluginDetails(current, ui->plglist, ui->txtc);
+    highlightDependencies(current, true);
+}
+
+void PluginSettingDialog::onDeviceSelectionChanged(QListWidgetItem *current) {
+    showPluginDetails(current, ui->devlist, ui->txtd);
+}
+
+void PluginSettingDialog::highlightDependencies(const QListWidgetItem *item,
+                                                bool highlighted) {
+    if (!item) {
+        return;
+    }
+    bool valid = false;
+    const auto row = item->data(DependencyIndexRole).toInt(&valid);
+    if (valid && row >= 0 && row < m_host.size() && row < m_dep.size()) {
+        setDependencyStyle(*ui->plglist, m_host.at(row), highlighted, true);
+        setDependencyStyle(*ui->plglist, m_dep.at(row), highlighted, false);
+    }
+}
+
+void PluginSettingDialog::showPluginDetails(const QListWidgetItem *item,
+                                            QListWidget *list,
+                                            QTextBrowser *details) {
+    if (!item) {
+        details->clear();
+        return;
+    }
+    loadPluginInfo(*item, details);
+    appendPluginOrigin(list, details);
+}
+
+void PluginSettingDialog::savePlugins() {
+    SettingManager::instance().setEnabledExtPlugins(m_plgChanged.getContents());
+    m_plgChanged.clear();
+    ui->btnplgSave->setEnabled(false);
+    Q_EMIT optionNeedRestartChanged();
+}
+
+void PluginSettingDialog::saveDevices() {
+    SettingManager::instance().setEnabledDevPlugins(m_devChanged.getContents());
+    m_devChanged.clear();
+    ui->btndevSave->setEnabled(false);
+    Q_EMIT optionNeedRestartChanged();
+}
+
+void PluginSettingDialog::loadPluginInfo(const QListWidgetItem &item,
+                                         QTextBrowser *t) {
+    const auto info = item.data(PluginInfoRole).value<PluginInfo>();
+    const auto name = item.data(PluginNameRole).toString();
+    const auto comment = item.data(PluginCommentRole).toString();
+    const auto &dependencies = info.dependencies;
+    t->clear();
+    static auto sep = QStringLiteral(" : ");
+    const auto title = (name.isEmpty() ? info.id : name).toHtmlEscaped();
+    const auto version = info.version.toString().toHtmlEscaped();
+    const auto icon = item.icon().pixmap(28, 28);
+    const QUrl iconUrl(QStringLiteral("wing-plugin-icon:current"));
+    t->document()->addResource(QTextDocument::ImageResource, iconUrl, icon);
+    const auto image =
+        icon.isNull()
+            ? QString()
+            : QStringLiteral("<img src='wing-plugin-icon:current'> &nbsp;");
+    t->setHtml(
+        QStringLiteral("<h2>%1%2</h2><p>%3</p>").arg(image, title, version));
+    appendWrappedText(t, tr("ID"), info.id);
+    appendWrappedText(t, tr("License"), info.license);
+    appendWrappedText(t, tr("Author"), info.author);
+    appendWrappedText(t, tr("Vendor"), info.vendor);
+
+    const auto url = info.url.toHtmlEscaped();
+    if (!url.isEmpty()) {
+        t->append(getWrappedText(
+            tr("URL") + sep + QStringLiteral("<a href=\"") + url +
+            QStringLiteral("\">") + url + QStringLiteral("</a>")));
+    }
+
+    auto certID = info.certID;
+    if (!certID.isEmpty()) {
+        auto &ct = WingCert::instance();
+        auto c = ct.cert(certID);
+        if (ct.isSysCert(c)) {
+            t->append(getWrappedText(
+                tr("Cert ID") + sep +
+                QStringLiteral("<a href=\"cert://\" title=\"") +
+                c.subjectDisplayName() + QStringLiteral("\">") +
+                c.subjectDisplayName() + QStringLiteral("</a>")));
+        } else {
+            auto finfo = ct.certLocation(c);
+            if (finfo.exists()) {
+                auto p = finfo.absoluteFilePath();
+                t->append(getWrappedText(
+                    tr("Cert ID") + sep + QStringLiteral("<a href=\"") +
+                    Utilities::getUrlString(p) + QStringLiteral("\" title=\"") +
+                    c.subjectDisplayName() + QStringLiteral("\">") +
+                    finfo.fileName() + QStringLiteral("</a>")));
+            } else {
+                appendWrappedText(
+                    t, tr("Cert ID"),
+                    QString::fromLatin1(certID.toHex().toUpper()));
+            }
+        }
+    }
+
+    if (!dependencies.isEmpty()) {
+        t->append(getWrappedText(tr("Dependencies") + sep));
+        for (const auto &d : dependencies) {
+            QString dep = QStringLiteral(" - ") + d.puid;
+            if (!d.version.isNull()) {
+                dep.append(':').append(d.version.toString());
+            }
+            t->append(getWrappedText(dep.toHtmlEscaped()));
+        }
+    }
+
+    t->append(getWrappedText({}));
+    if (!comment.isEmpty()) {
+        t->append(getWrappedText(tr("Comment") + sep));
+        t->append(getWrappedText(comment.toHtmlEscaped()));
     }
 }
 
@@ -612,11 +539,18 @@ void PluginSettingDialog::appendWrappedText(QTextBrowser *t,
     if (content.isEmpty()) {
         return;
     }
-    t->append(QStringLiteral("<a>") + header + QStringLiteral(" : ") + content +
-              QStringLiteral("</a>"));
+    t->append(QStringLiteral("<a>") + header + QStringLiteral(" : ") +
+              content.toHtmlEscaped() + QStringLiteral("</a>"));
 }
 
 void PluginSettingDialog::onAnchorClicked(const QUrl &url) {
+    if (url.scheme() == QStringLiteral("bundle")) {
+        const auto *list = sender() == ui->txtd ? ui->devlist : ui->plglist;
+        if (const auto *bundle = bundleFor(list)) {
+            ScriptProjectDialog::showBundleDocument(*bundle, url.host(), this);
+        }
+        return;
+    }
     if (url.isLocalFile()) {
         auto f = url.toLocalFile();
         if (!f.isEmpty()) {
@@ -631,5 +565,77 @@ void PluginSettingDialog::onAnchorClicked(const QUrl &url) {
         } else {
             QDesktopServices::openUrl(url);
         }
+    }
+}
+
+void PluginSettingDialog::updateDevelopmentPlugin() {
+    for (auto *list : {ui->plglist, ui->devlist}) {
+        for (int row = list->count() - 1; row >= 0; --row) {
+            if (list->item(row)->data(DevelopmentRole).toBool()) {
+                delete list->takeItem(row);
+            }
+        }
+    }
+    auto &plugins = PluginSystem::instance();
+    auto *plugin = plugins.developmentPlugin();
+    if (!plugin) {
+        return;
+    }
+    const bool device = qobject_cast<IWingDevice *>(plugin);
+    const auto name = plugin->pluginName();
+    auto icon = plugin->pluginIcon();
+    if (icon.isNull()) {
+        using Icon = ThemeManager::StandardIcon;
+        icon = ThemeManager::instance().standardIcon(device ? Icon::Device
+                                                            : Icon::Plugin);
+    }
+    auto *item = new QListWidgetItem(icon, name + QStringLiteral(" · ") +
+                                               tr("Debugging"));
+    item->setFlags(item->flags() & ~Qt::ItemIsUserCheckable);
+    item->setData(DevelopmentRole, true);
+    item->setData(PluginInfoRole,
+                  QVariant::fromValue(plugins.getPluginInfo(plugin)));
+    item->setData(PluginNameRole, name);
+    item->setData(PluginCommentRole, plugin->pluginComment());
+    (device ? ui->devlist : ui->plglist)->addItem(item);
+}
+
+const ScriptPluginPackage *
+PluginSettingDialog::bundleFor(const QListWidget *list) const {
+    const auto *item = list->currentItem();
+    if (!item) {
+        return nullptr;
+    }
+    const auto id = item->data(PluginInfoRole).value<PluginInfo>().id;
+    auto &plugins = PluginSystem::instance();
+    if (list == ui->plglist) {
+        for (auto &&plugin : plugins.plugins()) {
+            if (plugins.getPluginID(plugin) == id) {
+                const auto *script = qobject_cast<ScriptPlugin *>(plugin);
+                return script ? &script->runtime()->package() : nullptr;
+            }
+        }
+    } else {
+        for (auto &&plugin : plugins.devices()) {
+            if (plugins.getPluginID(plugin) == id) {
+                const auto *script = qobject_cast<ScriptDevicePlugin *>(plugin);
+                return script ? &script->runtime()->package() : nullptr;
+            }
+        }
+    }
+    return nullptr;
+}
+
+void PluginSettingDialog::appendPluginOrigin(QListWidget *list,
+                                             QTextBrowser *details) {
+    const auto *item = list->currentItem();
+    const auto *bundle = bundleFor(list);
+    if (item->data(DevelopmentRole).toBool()) {
+        appendWrappedText(details, tr("Source"), tr("Development project"));
+    } else if (bundle) {
+        appendWrappedText(details, tr("Source"), tr("Script bundle"));
+    }
+    if (bundle) {
+        ScriptProjectDialog::appendBundleInfo(details, *bundle);
     }
 }

@@ -1,0 +1,24 @@
+{
+    "author": "WingSummer",
+    "build": {
+        "debugLevel": 1,
+        "optimizationLevel": 1,
+        "packageBytecode": false
+    },
+    "certificate": "",
+    "description": "",
+    "entry": "main.luau",
+    "homepage": "",
+    "icon": "",
+    "id": "luau_project",
+    "kind": "script",
+    "license": "",
+    "name": "luau-project",
+    "readme": "",
+    "resources": [
+        "assets"
+    ],
+    "scripts": [
+    ],
+    "version": "1.0.0"
+}

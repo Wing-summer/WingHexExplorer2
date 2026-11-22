@@ -60,6 +60,8 @@ Q_GLOBAL_STATIC_WITH_ARGS(QString, EDITOR_COPY_LIMIT, ("editor.copylimit"))
 Q_GLOBAL_STATIC_WITH_ARGS(QString, EDITOR_DECSTRLIMIT, ("editor.decstrlimit"))
 Q_GLOBAL_STATIC_WITH_ARGS(QString, EDITOR_RECENTFILES, ("editor.recentfiles"))
 Q_GLOBAL_STATIC_WITH_ARGS(QString, SCRIPT_RECENTFILES, ("script.recentfiles"))
+Q_GLOBAL_STATIC_WITH_ARGS(QString, SCRIPT_RECENTPROJECTS,
+                          ("script.recentprojects"))
 
 Q_GLOBAL_STATIC_WITH_ARGS(QString, SCRIPT_ALLOW_USRSCRIPT_INROOT,
                           ("script.allowUsrScriptRoot"))
@@ -212,6 +214,8 @@ void SettingManager::load() {
         getDataFromVarList(READ_CONFIG(EDITOR_RECENTFILES, {}).toList());
     m_recentScriptFiles =
         getDataFromVarList(READ_CONFIG(SCRIPT_RECENTFILES, {}).toList());
+    m_recentScriptProjects =
+        getDataFromVarList(READ_CONFIG(SCRIPT_RECENTPROJECTS, {}).toList());
 
     READ_CONFIG_BOOL(m_scriptEnabled, SCRIPT_ENABLE, true);
     READ_CONFIG_BOOL(m_allowUsrScriptInRoot, SCRIPT_ALLOW_USRSCRIPT_INROOT,
@@ -596,6 +600,18 @@ QStringList SettingManager::usrHideCats() const { return m_usrHideCats; }
 
 QList<RecentFileManager::RecentInfo> SettingManager::recentScriptFiles() const {
     return m_recentScriptFiles;
+}
+
+QList<RecentFileManager::RecentInfo>
+SettingManager::recentScriptProjects() const {
+    return m_recentScriptProjects;
+}
+
+void SettingManager::setRecentScriptProjects(
+    const QList<RecentFileManager::RecentInfo> &projects) {
+    HANDLE_CONFIG;
+    WRITE_CONFIG(SCRIPT_RECENTPROJECTS, getVarList(projects));
+    m_recentScriptProjects = projects;
 }
 
 void SettingManager::setRecentScriptFiles(

@@ -17,6 +17,11 @@
 
 #include "scriptingdialog.h"
 
+#include <chrono>
+#include <exception>
+#include <utility>
+
+#include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QHeaderView>
@@ -26,22 +31,32 @@
 #include <QListView>
 #include <QPainter>
 #include <QPicture>
+#include <QProgressBar>
+#include <QStackedWidget>
 #include <QStatusBar>
+#include <QTimer>
 #include <QToolTip>
+#include <QTreeView>
+#include <QtConcurrentRun>
 
 #include "QWingRibbon/ribbontabcontent.h"
+#include "Qt-Advanced-Docking-System/src/AutoHideDockContainer.h"
 #include "Qt-Advanced-Docking-System/src/DockAreaWidget.h"
 #include "Qt-Advanced-Docking-System/src/DockSplitter.h"
 #include "Qt-Advanced-Docking-System/src/DockWidgetTab.h"
 #include "WingCodeEdit/wingsymbolcenter.h"
 
 #include "aboutsoftwaredialog.h"
+#include "class/file/fileutilities.h"
+#include "class/file/recenthistory.h"
+#include "class/plugin/pluginsystem.h"
 #include "class/settings/languagemanager.h"
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
 #include "class/util/qkeysequences.h"
 #include "control/delegate/wrappingitemdelegate.h"
 #include "control/editor/scripteditor.h"
+#include "control/editor/scriptprojectview.h"
 #include "control/qtableviewext.h"
 #include "control/tablecolumnwidthcontroller.h"
 #include "control/toast.h"
@@ -49,12 +64,13 @@
 #include "dialog/common/winginputdialog.h"
 #include "dialog/common/wingmessagebox.h"
 #include "dialog/mutisavedialog.h"
+#include "dialog/scriptpackagedialog.h"
 #include "luau/lsp/luaulanguageserver.h"
 #include "luau/runtime/scriptmachine.h"
-#include "luau/runtime/scriptmanager.h"
 #include "luau/runtime/scriptsettings.h"
 #include "model/idbtreemodel.h"
 #include "model/idbwatchmodel.h"
+#include "scriptprojectdialog.h"
 #include "utilities.h"
 
 constexpr auto EMPTY_FUNC = [] {};
@@ -80,28 +96,11 @@ ScriptingDialog::ScriptingDialog(SettingDialog *setdlg,
       m_setdialog(setdlg) {
     this->setUpdatesEnabled(false);
 
-    // recent file manager init
-    m_recentMenu = new QMenu(this);
-    m_recentmanager = new RecentFileManager(m_recentMenu, true);
-    connect(m_recentmanager, &RecentFileManager::sigOnRecentFileTriggered, this,
-            [this](const RecentFileManager::RecentInfo &rinfo) {
-                bool o;
-                auto e = openFileWithFeedback(rinfo.url.toLocalFile(), &o);
-                if (e) {
-                    e->setTabToolTip(
-                        RecentFileManager::getDisplayTooltip(rinfo, true));
-                    if (!o) {
-                        e->scrollView(rinfo.scroll);
-                        e->setCursorPos({rinfo.cursorRow, rinfo.cursorCol});
-                        e->editor()->ensureCursorVisible();
-                    }
-                }
-            });
-    m_recentmanager->apply(this,
-                           SettingManager::instance().recentScriptFiles());
+    initializeRecentHistory();
 
     // build up UI
     buildUpRibbonBar();
+    updateProjectActions();
 
     auto cw = new QWidget(this);
     cw->setSizePolicy(
@@ -116,7 +115,26 @@ ScriptingDialog::ScriptingDialog(SettingDialog *setdlg,
     layout->addWidget(m_dock, 1);
 
     m_status = new QStatusBar(this);
-    m_statusLabel = new QLabel(this);
+    m_buildStatus = new QLabel(m_status);
+    m_buildStatus->setObjectName(QStringLiteral("buildStatus"));
+    m_buildStatus->setTextFormat(Qt::PlainText);
+    m_status->addPermanentWidget(m_buildStatus);
+    m_buildStatus->hide();
+    m_buildStatusTimer.setSingleShot(true);
+    m_buildStatusTimer.setInterval(std::chrono::seconds{5});
+    connect(&m_buildStatusTimer, &QTimer::timeout, m_buildStatus,
+            &QWidget::hide);
+    m_buildProgress = new QProgressBar(m_status);
+    m_buildProgress->setObjectName(QStringLiteral("buildProgress"));
+    m_buildProgress->setRange(0, 0);
+    m_buildProgress->setTextVisible(false);
+    m_buildProgress->setFixedWidth(fontMetrics().horizontalAdvance(QChar('0')) *
+                                   12);
+    m_status->addPermanentWidget(m_buildProgress);
+    m_buildProgress->hide();
+    connect(&m_buildWatcher, &QFutureWatcher<ScriptBuildResult>::finished, this,
+            &ScriptingDialog::finishBuild);
+    m_statusLabel = new QLabel(m_status);
     m_status->addPermanentWidget(m_statusLabel);
     layout->addWidget(m_status);
     buildUpContent(cw);
@@ -138,7 +156,7 @@ ScriptingDialog::ScriptingDialog(SettingDialog *setdlg,
 
     // load saved docking layout
     auto &set = SettingManager::instance();
-    m_dock->restoreState(set.scriptDockLayout());
+    m_defaultDockSizesPending = !m_dock->restoreState(set.scriptDockLayout());
     m_savedLayout = m_dock->saveState();
     m_lastusedpath = set.lastUsedScriptPath();
     m_watchModel->reloadExpressionList(set.watchExpressions());
@@ -154,50 +172,19 @@ ScriptingDialog::ScriptingDialog(SettingDialog *setdlg,
     ScriptMachine::instance().registerCallBack(ScriptMachine::Scripting,
                                                callbacks);
 
-    auto lsp = &LuauLanguageServer::instance();
-    connect(lsp, &LuauLanguageServer::sigOnPublishDiagnostic, this,
-            [this](const lsp::DocumentUri &uri,
-                   const QVector<lsp::Diagnostic> &diagnostics) {
-                if (!uri.isLocalFile()) {
-                    return;
-                }
-                auto editor = findEditorView(uri.toLocalFile());
-                if (!editor) {
-                    return;
-                }
-
-                auto e = editor->editor();
-                e->clearSquiggle();
-                auto severity = [](lsp::DiagnosticSeverity value) {
-                    switch (value) {
-                    case lsp::DiagnosticSeverity::Error:
-                        return WingCodeEdit::SeverityLevel::Error;
-                    case lsp::DiagnosticSeverity::Warning:
-                        return WingCodeEdit::SeverityLevel::Warning;
-                    case lsp::DiagnosticSeverity::Information:
-                        return WingCodeEdit::SeverityLevel::Information;
-                    case lsp::DiagnosticSeverity::Hint:
-                        return WingCodeEdit::SeverityLevel::Hint;
-                    }
-                    return WingCodeEdit::SeverityLevel::Information;
-                };
-
-                for (const auto &diagnostic : diagnostics) {
-                    e->addSquiggle(severity(diagnostic.severity),
-                                   {diagnostic.range.start.line + 1,
-                                    diagnostic.range.start.character},
-                                   {diagnostic.range.end.line + 1,
-                                    diagnostic.range.end.character},
-                                   diagnostic.message);
-                }
-                e->highlightAllSquiggle();
-            });
-
     this->setUpdatesEnabled(true);
     this->setAttribute(Qt::WA_DeleteOnClose);
 }
 
 ScriptingDialog::~ScriptingDialog() {
+    m_buildWatcher.waitForFinished();
+    auto &settings = SettingManager::instance();
+    if (m_recentFileHistory->isDirty()) {
+        settings.setRecentScriptFiles(m_recentFileHistory->saveRecent());
+    }
+    if (m_recentProjectHistory->isDirty()) {
+        settings.setRecentScriptProjects(m_recentProjectHistory->saveRecent());
+    }
     ScriptMachine::instance().registerCallBack(ScriptMachine::Scripting, {});
 }
 
@@ -212,7 +199,9 @@ void ScriptingDialog::initConsole() {
                 auto editor = findEditorView(file);
                 if (editor) {
                     removeBreakPoint(editor, oldLineNbr);
-                    addBreakPoint(editor, newLineNbr);
+                    if (newLineNbr > 0) {
+                        addBreakPoint(editor, newLineNbr);
+                    }
                 }
             });
     connect(dbg, &LuauDebugger::sigOnPullVariables, this, [this]() {
@@ -236,6 +225,12 @@ void ScriptingDialog::initConsole() {
 }
 
 bool ScriptingDialog::about2Close() {
+    if (!m_buildOutput.isEmpty()) {
+        return false;
+    }
+    if (!closeProject()) {
+        return false;
+    }
     const auto &views = ScriptEditor::instances();
     if (views.isEmpty()) {
         return true;
@@ -295,31 +290,21 @@ void ScriptingDialog::buildUpRibbonBar() {
     buildFilePage(m_ribbon->addTab(tr("File")));
     m_editStateWidgets << buildEditPage(m_ribbon->addTab(tr("Edit")));
     buildViewPage(m_ribbon->addTab(tr("View")));
-    m_editStateWidgets << buildDebugPage(m_ribbon->addTab(tr("Debugger")));
-
+    buildDebugPage(m_ribbon->addTab(tr("Debugger")));
+    buildBuildPage(m_ribbon->addTab(tr("Build")));
     buildSettingPage(m_ribbon->addTab(tr("Settings")));
     buildAboutPage(m_ribbon->addTab(tr("About")));
 
     connect(m_ribbon, &Ribbon::sigOnDragDropFiles, this,
             [this](const QStringList &files) {
                 for (const auto &file : files) {
-                    if (ScriptManager::isScriptFile(file)) {
-                        if (auto e = openFileWithFeedback(file)) {
-                            addRecentFile(e, file);
-                            m_lastusedpath =
-                                Utilities::getAbsoluteDirPath(file);
-                        }
-                    } else {
-                        Toast::toast(this,
-                                     ThemeManager::instance().standardPixmap(
-                                         ThemeManager::StandardIcon::Script),
-                                     tr("Unsupported script file"));
-                    }
+                    openDocument(file);
                 }
             });
 }
 
 RibbonTabContent *ScriptingDialog::buildFilePage(RibbonTabContent *tab) {
+    auto &theme = ThemeManager::instance();
     updateUI();
     auto shortcuts = QKeySequences::instance();
     {
@@ -332,7 +317,7 @@ RibbonTabContent *ScriptingDialog::buildFilePage(RibbonTabContent *tab) {
                         QKeySequence::Open);
 
         addPannelAction(pannel, ThemeManager::StandardIcon::Recent,
-                        tr("Recent files"), EMPTY_FUNC, {}, m_recentMenu);
+                        tr("Recent files"), EMPTY_FUNC, {}, m_recentFileMenu);
 
         m_editStateWidgets << addPannelAction(
             pannel, ThemeManager::StandardIcon::Reload, tr("Reload"),
@@ -341,7 +326,22 @@ RibbonTabContent *ScriptingDialog::buildFilePage(RibbonTabContent *tab) {
         addPannelAction(pannel, ThemeManager::StandardIcon::Exit, tr("Exit"),
                         &ScriptingDialog::on_exit);
     }
-
+    {
+        auto pannel = tab->addGroup(tr("Project"));
+        addPannelAction(pannel, ThemeManager::StandardIcon::New,
+                        tr("New project"), &ScriptingDialog::on_newproject);
+        addPannelAction(pannel, ThemeManager::StandardIcon::ScriptProjectFolder,
+                        tr("Open project"), &ScriptingDialog::on_openproject);
+        addPannelAction(pannel, ThemeManager::StandardIcon::Recent,
+                        tr("Recent projects"), EMPTY_FUNC, {},
+                        m_recentProjectMenu);
+        m_projectActions << addPannelAction(
+            pannel, theme.standardIcon(ThemeManager::StandardIcon::CloseFolder),
+            tr("Close project"), &ScriptingDialog::on_closeproject);
+        m_projectActions << addPannelAction(
+            pannel, ThemeManager::StandardIcon::ScriptSettings,
+            tr("Project properties"), &ScriptingDialog::on_projectproperties);
+    }
     {
         auto pannel = tab->addGroup(tr("Save"));
 
@@ -356,6 +356,9 @@ RibbonTabContent *ScriptingDialog::buildFilePage(RibbonTabContent *tab) {
                             shortcuts.keySequence(QKeySequences::Key::SAVE_AS));
         m_tbtneditors[ToolButtonIndex::SAVEAS_ACTION] = a;
         m_editStateWidgets << a;
+        addPannelAction(pannel,
+                        theme.standardIcon(ThemeManager::StandardIcon::SaveAll),
+                        tr("Save all"), &ScriptingDialog::on_saveall);
     }
     return tab;
 }
@@ -445,6 +448,19 @@ RibbonTabContent *ScriptingDialog::buildViewPage(RibbonTabContent *tab) {
     return tab;
 }
 
+RibbonTabContent *ScriptingDialog::buildBuildPage(RibbonTabContent *tab) {
+    auto &theme = ThemeManager::instance();
+    using Action = ThemeManager::StandardIcon;
+    auto group = tab->addGroup(tr("Build"));
+    m_compileAction =
+        addPannelAction(group, theme.standardIcon(Action::CompileScript),
+                        tr("Compile"), &ScriptingDialog::on_compilescript);
+    m_packageAction =
+        addPannelAction(group, theme.standardIcon(Action::Device),
+                        tr("Package"), &ScriptingDialog::on_packageproject);
+    return tab;
+}
+
 RibbonTabContent *ScriptingDialog::buildDebugPage(RibbonTabContent *tab) {
     updateUI();
     auto dbgkey = QKeySequence(Qt::Key_F5);
@@ -459,8 +475,7 @@ RibbonTabContent *ScriptingDialog::buildDebugPage(RibbonTabContent *tab) {
 
         a = addPannelAction(pannel, ThemeManager::StandardIcon::Debug,
                             tr("Debug"), &ScriptingDialog::on_rundbgscript, {},
-                            nullptr,
-                            tr("Run the current script in the debugger"));
+                            nullptr, tr("Debug the project or script"));
         setPannelActionToolTip(a, dbgkey);
         m_tbtneditors[ToolButtonIndex::DBG_RUN_DBG_ACTION] = a;
 
@@ -497,12 +512,11 @@ RibbonTabContent *ScriptingDialog::buildDebugPage(RibbonTabContent *tab) {
                             tr("Step out"), &ScriptingDialog::on_stepoutscript);
         addPerformClickShortcut(a, QKeySequence(Qt::SHIFT | Qt::Key_F11));
         m_tbtneditors[ToolButtonIndex::DBG_STEPOUT_ACTION] = a;
-
-        m_editStateWidgets << pannel;
     }
 
     {
         auto pannel = tab->addGroup(tr("Breakpoint"));
+        m_editStateWidgets << pannel;
         addPannelAction(pannel, ThemeManager::StandardIcon::ToggleBreakpoint,
                         tr("Toggle breakpoint"),
                         &ScriptingDialog::on_togglebreakpoint,
@@ -847,6 +861,31 @@ ScriptingDialog::buildDiagnosisDock(ads::CDockManager *dock,
     return dock->addDockWidget(area, dw, areaw);
 }
 
+void ScriptingDialog::buildProjectDock(ads::CDockManager *dock) {
+    m_projectPages = new QStackedWidget(this);
+    auto *empty = new QLabel(tr("Open or create a project"), m_projectPages);
+    empty->setAlignment(Qt::AlignCenter);
+    empty->setWordWrap(true);
+    m_projectPages->addWidget(empty);
+    m_projectView = new ScriptProjectView(m_projectPages);
+    m_projectPages->addWidget(m_projectView);
+    connect(m_projectView, &ScriptProjectView::sigOnProjectConfigurationChanged,
+            &LuauLanguageServer::instance(),
+            &LuauLanguageServer::setProjectRoot);
+    connect(m_projectView, &ScriptProjectView::sigOnProjectStateChanged, this,
+            &ScriptingDialog::updateProjectUi);
+    connect(m_projectView, &ScriptProjectView::sigOnFileOpenRequested, this,
+            qOverload<const QString &>(&ScriptingDialog::openDocument));
+    m_projectDock = buildDockWidget(dock, QStringLiteral("ScriptProject"),
+                                    tr("Project files"), m_projectPages);
+    m_projectDock->setIcon(ThemeManager::instance().standardIcon(
+        ThemeManager::StandardIcon::ScriptProjectFolder));
+    if (auto *sidebar =
+            dock->addAutoHideDockWidget(ads::SideBarLeft, m_projectDock)) {
+        sidebar->setSize(460);
+    }
+}
+
 void ScriptingDialog::buildUpDockSystem(QWidget *container) {
     Q_ASSERT(container);
 
@@ -901,26 +940,19 @@ void ScriptingDialog::buildUpDockSystem(QWidget *container) {
     centralDockWidget->setWidget(label);
     centralDockWidget->setFeature(ads::CDockWidget::DockWidgetFocusable, false);
     centralDockWidget->setFeature(ads::CDockWidget::NoTab, true);
-    m_editorViewArea = m_dock->setCentralWidget(centralDockWidget);
+    auto *editorArea = m_dock->setCentralWidget(centralDockWidget);
 
-    // build up basic docking widgets
-    auto bottomArea = buildDiagnosisDock(m_dock, ads::BottomDockWidgetArea);
-    buildUpOutputShowDock(m_dock, ads::CenterDockWidgetArea, bottomArea);
+    buildProjectDock(m_dock);
 
-    auto splitter =
-        ads::internal::findParent<ads::CDockSplitter *>(m_editorViewArea);
-    if (splitter) {
-        constexpr auto bottomHeight = 200;
-        splitter->setSizes({height() - bottomHeight, bottomHeight});
-    }
+    auto outputArea =
+        buildDiagnosisDock(m_dock, ads::BottomDockWidgetArea, editorArea);
+    buildUpOutputShowDock(m_dock, ads::CenterDockWidgetArea, outputArea);
 
-    bottomArea =
-        buildUpVarWatchDock(m_dock, ads::RightDockWidgetArea, bottomArea);
-    buildUpStackShowDock(m_dock, ads::CenterDockWidgetArea, bottomArea);
-
-    auto rightArea =
-        buildUpVarShowDock(m_dock, ads::RightDockWidgetArea, m_editorViewArea);
+    auto rightArea = buildUpVarShowDock(m_dock, ads::RightDockWidgetArea);
     buildSymbolShowDock(m_dock, ads::CenterDockWidgetArea, rightArea);
+    auto watchArea =
+        buildUpVarWatchDock(m_dock, ads::BottomDockWidgetArea, rightArea);
+    buildUpStackShowDock(m_dock, ads::CenterDockWidgetArea, watchArea);
 
     // set the first tab visible
     const auto areas = m_dock->openedDockAreas();
@@ -982,7 +1014,31 @@ void ScriptingDialog::registerMark() {
                       markFromPath(ThemeManager::StandardIcon::BreakpointHit));
 }
 
+void ScriptingDialog::warnChangedDebugSource(ScriptEditor *editor) {
+    const auto path = editor->fileName();
+    auto &machine = ScriptMachine::instance();
+    if (!machine.isDebugMode() || m_changedDebugSources.contains(path)) {
+        return;
+    }
+    const auto snapshot = machine.debugger()->findLoadedLuauFile(path);
+    if (snapshot && snapshot->source() != editor->editor()->toPlainText()) {
+        m_changedDebugSources.insert(path);
+        ScriptMachine::MessageInfo message;
+        message.mode = ScriptMachine::Scripting;
+        message.type = ScriptMachine::MessageType::Warn;
+        message.message =
+            tr("%1: source changed during debugging. Restart to use "
+               "the latest version.")
+                .arg(path);
+        m_consoleout->onOutput(message);
+    }
+}
+
 void ScriptingDialog::registerEditorView(ScriptEditor *editor) {
+    connect(editor->editor()->document(), &QTextDocument::contentsChanged,
+            m_projectView, &ScriptProjectView::scheduleRefresh);
+    connect(editor->editor()->document(), &QTextDocument::contentsChanged, this,
+            [this, editor] { warnChangedDebugSource(editor); });
     connect(editor, &ScriptEditor::closeRequested, this, [this] {
         auto editor = qobject_cast<ScriptEditor *>(sender());
         Q_ASSERT(editor);
@@ -1059,6 +1115,48 @@ void ScriptingDialog::registerEditorView(ScriptEditor *editor) {
 
 ads::CDockAreaWidget *ScriptingDialog::editorViewArea() const {
     return m_dock->centralWidget()->dockAreaWidget();
+}
+
+void ScriptingDialog::updateProjectUi() {
+    const auto root = m_projectView->rootPath();
+    const auto entry = m_projectView->entryPath();
+    for (auto *editor : ScriptEditor::instances()) {
+        const auto path = editor->fileName();
+        if (ScriptFiles::isEditableSource(path)) {
+            editor->setMode(m_projectView->isResource(path)
+                                ? ScriptEditor::Mode::Text
+                                : ScriptEditor::Mode::Script);
+        }
+    }
+    m_projectPages->setCurrentIndex(root.isEmpty() ? 0 : 1);
+    m_projectDock->setWindowTitle(
+        root.isEmpty() ? tr("Project files")
+                       : tr("Project files") + QStringLiteral(": ") +
+                             m_projectView->project()
+                                 .metadata.value(QStringLiteral("name"))
+                                 .toString());
+    m_projectDock->setToolTip(
+        entry.isEmpty()
+            ? root
+            : tr("Project entry: %1")
+                  .arg(FileUtilities::relativeFilePath(root, entry)));
+    updateProjectActions();
+    updateWindowTitle();
+}
+
+void ScriptingDialog::updateProjectActions() {
+    const bool hasFolder =
+        m_projectView && !m_projectView->rootPath().isEmpty();
+    const auto *editor = currentEditor();
+    const auto hasSource =
+        editor && editor != m_fakeEditor && editor->isScriptMode() &&
+        ScriptFiles::kind(editor->fileName()) == ScriptFiles::Kind::Source;
+    const bool canBuild = m_buildOutput.isEmpty() && (hasFolder || hasSource);
+    m_compileAction->setEnabled(canBuild);
+    m_packageAction->setEnabled(canBuild);
+    for (const auto &action : std::as_const(m_projectActions)) {
+        action->setEnabled(hasFolder);
+    }
 }
 
 void ScriptingDialog::updateEditModeEnabled() {
@@ -1141,6 +1239,12 @@ void ScriptingDialog::swapEditor(ScriptEditor *old, ScriptEditor *cur) {
 
 void ScriptingDialog::updateWindowTitle() {
     auto title = tr("Script editor");
+    if (m_projectView && !m_projectView->rootPath().isEmpty()) {
+        title +=
+            QStringLiteral(" - ") + m_projectView->project()
+                                        .metadata.value(QStringLiteral("name"))
+                                        .toString();
+    }
     auto fp = windowFilePath();
     if (fp.isEmpty()) {
         this->setWindowTitle(title);
@@ -1150,27 +1254,62 @@ void ScriptingDialog::updateWindowTitle() {
     }
 }
 
-void ScriptingDialog::addRecentFile(ScriptEditor *editor,
-                                    const QString &fileName) {
-    RecentFileManager::RecentInfo info;
-    info.url = QUrl::fromLocalFile(fileName);
-    if (editor) {
-        editor->setTabToolTip(RecentFileManager::getDisplayTooltip(info, true));
+void ScriptingDialog::initializeRecentHistory() {
+    m_recentFileMenu = new QMenu(this);
+    m_recentFileHistory =
+        RecentHistory::createScriptHistory(m_recentFileMenu, false, this);
+    m_recentProjectMenu = new QMenu(this);
+    m_recentProjectHistory =
+        RecentHistory::createScriptHistory(m_recentProjectMenu, true, this);
+    connect(m_recentFileHistory, &RecentFileManager::sigOnRecentFileTriggered,
+            this, &ScriptingDialog::reopenRecentScript);
+    connect(m_recentProjectHistory,
+            &RecentFileManager::sigOnRecentFileTriggered, this,
+            [this](const RecentFileManager::RecentInfo &info) {
+                openProject(info.url.toLocalFile());
+            });
+    const auto &settings = SettingManager::instance();
+    m_recentFileHistory->apply(settings.recentScriptFiles());
+    m_recentProjectHistory->apply(settings.recentScriptProjects());
+}
+
+void ScriptingDialog::reopenRecentScript(
+    const RecentFileManager::RecentInfo &info) {
+    const auto path = info.url.toLocalFile();
+    if (ScriptFiles::isBundle(path)) {
+        openDocument(path);
+        return;
     }
-    m_recentmanager->addRecentFile(info);
+    bool alreadyOpen = false;
+    auto *editor = openFileWithFeedback(path, &alreadyOpen);
+    if (!editor) {
+        return;
+    }
+    m_recentEditorUrls.insert(editor, info.url);
+    editor->setTabToolTip(RecentHistory::getDisplayTooltip(info, true));
+    if (!alreadyOpen) {
+        editor->scrollView(info.scroll);
+        editor->setCursorPos({info.cursorRow, info.cursorCol});
+        editor->editor()->ensureCursorVisible();
+    }
 }
 
 void ScriptingDialog::updateRecentFile(ScriptEditor *editor) {
     Q_ASSERT(editor);
+    const auto url = m_recentEditorUrls.take(editor);
+    if (url.isEmpty() || url != editor->lspFileNameURL() ||
+        FileUtilities::containsPath(m_projectView->rootPath(),
+                                    editor->fileName())) {
+        return;
+    }
     RecentFileManager::RecentInfo info;
-    info.url = editor->lspFileNameURL();
-    info.isWorkSpace = false;
+    info.url = url;
     auto sv = editor->scrollViewValue();
     info.scroll = sv;
     auto cv = editor->cursorPosValue();
     info.cursorRow = cv.first;
     info.cursorCol = cv.second;
-    m_recentmanager->updateRecentFile(info);
+    m_recentFileHistory->updateRecentFile(info);
 }
 
 void ScriptingDialog::updateRunDebugMode(bool disable) {
@@ -1213,6 +1352,7 @@ void ScriptingDialog::updateRunDebugMode(bool disable) {
     } else {
         m_statusLabel->setText({});
     }
+    updateProjectActions();
 }
 
 ScriptEditor *ScriptingDialog::findEditorView(const QString &filename) {
@@ -1229,17 +1369,127 @@ ScriptEditor *ScriptingDialog::findEditorView(const QString &filename) {
     return nullptr;
 }
 
-bool ScriptingDialog::isCurrentDebugging() const {
-    auto &m = ScriptMachine::instance();
-    return m.isDebugMode();
+bool ScriptingDialog::openProject(const QString &path) {
+    const auto project = ScriptBuild::openProject(path);
+    if (!project) {
+        WingMessageBox::critical(this, tr("Open project"), project.message);
+        return false;
+    }
+    const auto &opened = project.project;
+    if (m_projectView->project().path != opened.path) {
+        if (!closeProject()) {
+            return false;
+        }
+        m_projectView->openProject(opened);
+        LuauLanguageServer::instance().postProjectRoot(opened.root);
+    }
+    RecentFileManager::RecentInfo history;
+    history.url = QUrl::fromLocalFile(opened.path);
+    history.isWorkSpace = true;
+    m_recentProjectHistory->addRecentFile(history);
+    activateScriptFile(m_projectView->entryPath());
+    return true;
+}
+
+bool ScriptingDialog::openDocument(const QString &path) {
+    return openDocument(path, false);
+}
+
+bool ScriptingDialog::openDocumentWithHistory(const QString &path) {
+    return openDocument(path, true);
+}
+
+bool ScriptingDialog::openDocument(const QString &path, bool recordHistory) {
+    if (ScriptFiles::isProject(path)) {
+        return openProject(path);
+    }
+    if (ScriptFiles::isBundle(path)) {
+        ScriptProjectDialog::showBundle(path, this);
+        return true;
+    }
+    if (!m_projectView->canOpenFile(path)) {
+        return false;
+    }
+    auto *editor = openFileWithFeedback(path);
+    if (!editor) {
+        return false;
+    }
+    if (recordHistory && editor->isScriptMode() &&
+        ScriptFiles::kind(path) != ScriptFiles::Kind::Configuration &&
+        !FileUtilities::containsPath(m_projectView->rootPath(), path)) {
+        RecentFileManager::RecentInfo info;
+        info.url = editor->lspFileNameURL();
+        editor->setTabToolTip(RecentHistory::getDisplayTooltip(info, true));
+        m_recentFileHistory->addRecentFile(info);
+        m_recentEditorUrls.insert(editor, info.url);
+    }
+    return true;
+}
+
+bool ScriptingDialog::closeProject() {
+    const auto root = m_projectView->rootPath();
+    if (root.isEmpty()) {
+        return true;
+    }
+    if (ScriptMachine::instance().isRunning(ScriptMachine::Scripting)) {
+        reportBusyScriptRun();
+        return false;
+    }
+    QList<ScriptEditor *> editors;
+    bool modified = false;
+    for (auto editor : ScriptEditor::instances()) {
+        if (FileUtilities::containsPath(root, editor->fileName())) {
+            editors.append(editor);
+            modified = modified || editor->isModified();
+        }
+    }
+    if (modified) {
+        const auto answer = WingMessageBox::warning(
+            this, tr("Close project"), tr("Save changes to project files?"),
+            QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+        if (answer == QMessageBox::Cancel) {
+            return false;
+        }
+        if (answer == QMessageBox::Save && !saveEditors(root)) {
+            return false;
+        }
+    }
+    for (auto editor : editors) {
+        destoryEditor(editor);
+    }
+    m_projectView->closeProject();
+    LuauLanguageServer::instance().postProjectRoot({});
+    return true;
+}
+
+ScriptEditor *ScriptingDialog::activateScriptFile(const QString &path) {
+    auto editor = findEditorView(path);
+    if (!editor) {
+        editor = openFileWithFeedback(path);
+    }
+    if (editor) {
+        editor->raise();
+        editor->setFocus();
+        swapEditor(m_curEditor, editor);
+        updateEditModeEnabled();
+    }
+    return editor;
 }
 
 ScriptEditor *ScriptingDialog::openFile(const QString &filename, bool *opened) {
+    if (!m_projectView->canOpenFile(filename)) {
+        return nullptr;
+    }
+    const auto mode = ScriptFiles::isEditableSource(filename) &&
+                              !m_projectView->isResource(filename)
+                          ? ScriptEditor::Mode::Script
+                          : ScriptEditor::Mode::Text;
     auto e = findEditorView(filename);
     if (e) {
         if (opened) {
             *opened = true;
         }
+        e->setMode(mode);
         e->raise();
         return e;
     } else {
@@ -1248,19 +1498,10 @@ ScriptEditor *ScriptingDialog::openFile(const QString &filename, bool *opened) {
         }
     }
 
-    auto editor = std::make_unique<ScriptEditor>(this);
+    auto editor = std::make_unique<ScriptEditor>(mode, this);
     auto res = editor->openFile(filename);
     if (!res) {
         return nullptr;
-    }
-
-    auto &m = ScriptMachine::instance();
-    auto dbg = m.debugger();
-    if (m.isDebugMode()) {
-        auto ctxfile = dbg->findLoadedLuauFile(filename);
-        if (ctxfile) {
-            editor->setReadOnly(true);
-        }
     }
 
     registerEditorView(editor.get());
@@ -1349,51 +1590,20 @@ bool ScriptingDialog::try2CloseScriptViews(const QList<ScriptEditor *> views) {
 }
 
 void ScriptingDialog::goRunFileLine(const QString &file, int lineNr) {
-    ScriptEditor *e = nullptr;
-#ifdef Q_OS_WIN
-    if (file.compare(m_curEditor->fileName(), Qt::CaseInsensitive)) {
-#else
-    if (file != m_curEditor->fileName()) {
-#endif
-        e = findEditorView(file);
-        auto dbg = ScriptMachine::instance().debugger();
-        auto ctxfile = dbg->findLoadedLuauFile(file);
-        if (e) {
-            e->setFocus();
-            e->raise();
-        } else {
-            if (ctxfile) {
-                auto cs = e->editor()->toPlainText();
-                const auto &data = ctxfile->source();
-                if (data != cs) {
-                    // the file has been modified outside
-                    e = createFakeEditor(file, data);
-                }
-            } else {
-                e = createFakeEditor(file, {});
-            }
-        }
-
-        if (e == nullptr) {
-            e = openFileWithFeedback(file);
-            if (e) {
-                e->setReadOnly(true);
-                m_reditors.append(e);
-                e->setFocus();
-                e->raise();
-
-                addRecentFile(e, file);
-            } else {
-                if (ctxfile) {
-                    e = createFakeEditor(file, ctxfile->source());
-                } else {
-                    e = createFakeEditor(file, {});
-                }
-            }
-        }
-    } else {
-        e = m_curEditor;
+    auto *e = findEditorView(file);
+    if (!e) {
+        e = openFileWithFeedback(file);
     }
+    if (!e) {
+        const auto snapshot =
+            ScriptMachine::instance().debugger()->findLoadedLuauFile(file);
+        e = createFakeEditor(file, snapshot ? snapshot->source() : QString());
+    }
+    if (!e) {
+        return;
+    }
+    e->setFocus();
+    e->raise();
 
     const auto bpMark = QStringLiteral("bp");
     const auto curSym = QStringLiteral("cur");
@@ -1428,6 +1638,18 @@ void ScriptingDialog::goRunFileLine(const QString &file, int lineNr) {
 
     m_lastCurLine = {file, lineNr};
     updateRunDebugMode();
+    if (ScriptMachine::instance().hasPluginSession() && !isActiveWindow()) {
+        QTimer::singleShot(0, this, [this] {
+            auto *debugger = ScriptMachine::instance().debugger();
+            if (!debugger || !debugger->isDebugBreak() || isActiveWindow()) {
+                return;
+            }
+            setWindowState(windowState() & ~Qt::WindowMinimized);
+            show();
+            raise();
+            QApplication::alert(this);
+        });
+    }
 
     if (m_fakeEditor) {
         if (file != m_fakeEditor->windowFilePath()) {
@@ -1439,11 +1661,16 @@ void ScriptingDialog::goRunFileLine(const QString &file, int lineNr) {
 void ScriptingDialog::startDebugScript(const QString &fileName) {
     m_ribbon->setCurrentIndex(3);
     m_consoleout->clear();
+    m_changedDebugSources.clear();
 
-    auto dbg = ScriptMachine::instance().debugger();
+    auto &runner = ScriptMachine::instance();
+    auto *dbg = runner.debugger();
     m_callstack->attachDebugger(dbg);
     m_watchModel->attachDebugger(dbg);
-    if (auto editor = findEditorView(fileName)) {
+    for (auto *editor : ScriptEditor::instances()) {
+        if (!editor->isScriptMode() || editor == m_fakeEditor) {
+            continue;
+        }
         std::unordered_map<int, BreakPoint> breakpoints;
         auto document = editor->editor();
         const auto breakpointMark = QStringLiteral("bp");
@@ -1454,25 +1681,22 @@ void ScriptingDialog::startDebugScript(const QString &fileName) {
                 breakpoints.emplace(line + 1, BreakPoint::create(rline));
             }
         }
-        if (auto debugger = ScriptMachine::instance().debugger()) {
-            debugger->setBreakPoints(editor->fileName(),
-                                     std::move(breakpoints));
+        if (dbg) {
+            dbg->setBreakPoints(editor->fileName(), breakpoints);
         }
-        editor->setReadOnly(true);
-        m_reditors.append(editor);
     }
 
-    this->updateRunDebugMode();
-    ScriptMachine::instance().executeScript(
+    runner.executeScript(
         ScriptMachine::Scripting, fileName, true,
         [this, fileName](bool isNotBusy) {
-            for (const auto &e : std::as_const(m_reditors)) {
-                e->setReadOnly(false);
-            }
+            m_changedDebugSources.clear();
 
             this->updateRunDebugMode();
             m_callstack->attachDebugger(nullptr);
             m_watchModel->attachDebugger(nullptr);
+            m_gvarshow->dataModel()->resetRoot();
+            m_varshow->dataModel()->resetRoot();
+            m_upvarshow->dataModel()->resetRoot();
 
             // clean up
             if (!(m_lastCurLine.first.isEmpty() || m_lastCurLine.second < 0)) {
@@ -1501,7 +1725,7 @@ void ScriptingDialog::startDebugScript(const QString &fileName) {
                 m_lastCurLine.first.clear();
                 m_lastCurLine.second = -1;
             }
-            m_reditors.clear();
+
             destoryFakeEditor();
 
             if (isNotBusy) {
@@ -1513,6 +1737,7 @@ void ScriptingDialog::startDebugScript(const QString &fileName) {
                 reportBusyScriptRun();
             }
         });
+    updateRunDebugMode();
 }
 
 void ScriptingDialog::addBreakPoint(ScriptEditor *editor, int line) {
@@ -1525,8 +1750,8 @@ void ScriptingDialog::addBreakPoint(ScriptEditor *editor, int line) {
 
     auto &m = ScriptMachine::instance();
     auto dbg = m.debugger();
-    auto ctxfile = dbg->findLoadedLuauFile(editor->fileName());
-    if (m.isDebugMode() && ctxfile) {
+    if (m.isDebugMode() && dbg) {
+        const auto ctxfile = dbg->fileForBreakpoints(editor->fileName());
         auto symID = e->symbolMark(line);
         if (curSym == symID) {
             auto tline = ctxfile->addBreakPoint(line);
@@ -1576,12 +1801,15 @@ void ScriptingDialog::removeBreakPoint(ScriptEditor *editor, int line) {
 
 void ScriptingDialog::toggleBreakPoint(ScriptEditor *editor, int line) {
     Q_ASSERT(editor);
+    if (!editor->isScriptMode()) {
+        return;
+    }
     auto e = editor->editor();
 
     auto &m = ScriptMachine::instance();
     auto dbg = m.debugger();
-    auto ctxfile = dbg->findLoadedLuauFile(editor->fileName());
-    if (m.isDebugMode() && ctxfile) {
+    if (m.isDebugMode() && dbg) {
+        const auto ctxfile = dbg->fileForBreakpoints(editor->fileName());
         auto symID = e->symbolMark(line);
 
         const auto bpMark = QStringLiteral("bp");
@@ -1695,7 +1923,7 @@ void ScriptingDialog::on_newfile() {
     auto filename =
         WingFileDialog::getSaveFileName(this, tr("Select file"), m_lastusedpath,
                                         QStringLiteral("Luau (*.luau *.lua)"));
-    if (!filename.isEmpty()) {
+    if (ScriptFiles::isEditableSource(filename)) {
         m_lastusedpath = Utilities::getAbsoluteDirPath(filename);
 
         auto dbg = ScriptMachine::instance().debugger();
@@ -1717,7 +1945,6 @@ void ScriptingDialog::on_newfile() {
         if (e) {
             e->raise();
             e->setFocus();
-            addRecentFile(nullptr, filename);
             return;
         }
 
@@ -1727,7 +1954,8 @@ void ScriptingDialog::on_newfile() {
             f.close();
         }
 
-        auto editor = std::make_unique<ScriptEditor>(this);
+        auto editor =
+            std::make_unique<ScriptEditor>(ScriptEditor::Mode::Script, this);
         auto res = editor->openFile(filename);
         if (!res) {
             WingMessageBox::critical(this, tr("Error"),
@@ -1736,7 +1964,6 @@ void ScriptingDialog::on_newfile() {
             return;
         }
         auto eptr = editor.release();
-        addRecentFile(eptr, filename);
         registerEditorView(eptr);
         m_dock->addDockWidget(ads::CenterDockWidgetArea, eptr,
                               editorViewArea());
@@ -1753,10 +1980,99 @@ void ScriptingDialog::on_openfile() {
                                         QStringLiteral("Luau (*.luau *.lua)"));
     if (!filename.isEmpty()) {
         m_lastusedpath = Utilities::getAbsoluteDirPath(filename);
-        if (auto e = openFileWithFeedback(filename)) {
-            addRecentFile(e, filename);
+        openDocumentWithHistory(filename);
+    }
+}
+
+void ScriptingDialog::on_openproject() {
+    const auto path = WingFileDialog::getOpenFileName(
+        this, tr("Open project"), m_lastusedpath,
+        tr("Luau projects (*.wluaproj)"));
+    if (!path.isEmpty()) {
+        openProject(path);
+    }
+}
+
+void ScriptingDialog::on_closeproject() {
+    auto &machine = ScriptMachine::instance();
+    if (!machine.hasPluginSession()) {
+        closeProject();
+        return;
+    }
+    on_stopscript();
+    if (machine.isPluginStopping()) {
+        connect(&machine, &ScriptMachine::sigOnPluginSessionStopped, this,
+                &ScriptingDialog::closeProject, Qt::SingleShotConnection);
+    }
+}
+
+void ScriptingDialog::on_newproject() {
+    auto path =
+        WingFileDialog::getSaveFileName(this, tr("New project"), m_lastusedpath,
+                                        tr("Luau projects (*.wluaproj)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (!ScriptFiles::isProject(path)) {
+        path += ScriptFiles::suffix(ScriptFiles::Kind::Project);
+    }
+    if (QFileInfo::exists(path)) {
+        WingMessageBox::critical(this, tr("New project"),
+                                 tr("Choose a new project file."));
+        return;
+    }
+    const QFileInfo manifest(path);
+    const auto name = manifest.completeBaseName();
+    ScriptProject project;
+    project.path = manifest.absoluteFilePath();
+    project.root = manifest.absolutePath();
+    project.entry = QStringLiteral("main.luau");
+    project.kind = QStringLiteral("script");
+    project.metadata = {{QStringLiteral("id"), name},
+                        {QStringLiteral("name"), name},
+                        {QStringLiteral("version"), QStringLiteral("1.0.0")}};
+    const auto edited = ScriptProjectDialog::edit(project, this);
+    if (!edited) {
+        return;
+    }
+    if (!closeProject()) {
+        return;
+    }
+    const auto entry = FileUtilities::filePath(edited->root, edited->entry);
+    if (!FileUtilities::containsPath(edited->root, entry)) {
+        return;
+    }
+    if (!QFileInfo::exists(entry)) {
+        const auto directory = FileUtilities::absoluteParentPath(entry);
+        QFile file(entry);
+        if (!FileUtilities::ensureDirectory(directory) ||
+            !file.open(QIODevice::WriteOnly | QIODevice::NewOnly) ||
+            file.write(ScriptBuild::newEntrySource(edited->kind)) < 0) {
+            WingMessageBox::critical(this, tr("New project"),
+                                     tr("Could not create the entry script."));
+            return;
         }
     }
+    const auto saved = ScriptBuild::saveProject(*edited);
+    if (!saved) {
+        WingMessageBox::critical(this, tr("New project"), saved.message);
+        return;
+    }
+    openProject(path);
+}
+
+void ScriptingDialog::on_projectproperties() {
+    const auto edited =
+        ScriptProjectDialog::edit(m_projectView->project(), this);
+    if (!edited) {
+        return;
+    }
+    const auto saved = ScriptBuild::saveProject(*edited);
+    if (!saved) {
+        WingMessageBox::critical(this, tr("Project properties"), saved.message);
+        return;
+    }
+    m_projectView->reloadProject();
 }
 
 void ScriptingDialog::on_reload() {
@@ -1776,6 +2092,18 @@ void ScriptingDialog::on_reload() {
 }
 
 void ScriptingDialog::on_exit() {
+    auto &machine = ScriptMachine::instance();
+    if (machine.hasPluginSession()) {
+        on_stopscript();
+        if (machine.isPluginStopping()) {
+            connect(&machine, &ScriptMachine::sigOnPluginSessionStopped, this,
+                    &ScriptingDialog::on_exit, Qt::SingleShotConnection);
+        }
+        return;
+    }
+    if (!closeProject()) {
+        return;
+    }
     const auto &views = ScriptEditor::instances();
     if (try2CloseScriptViews(views)) {
         close();
@@ -1808,6 +2136,26 @@ void ScriptingDialog::on_save() {
     }
 }
 
+bool ScriptingDialog::on_saveall() { return saveEditors({}); }
+
+bool ScriptingDialog::saveEditors(const QString &root) {
+    const auto &views = ScriptEditor::instances();
+    for (auto editor : views) {
+        const auto path = FileUtilities::canonicalFilePath(editor->fileName());
+        if (!root.isEmpty() &&
+            (path.isEmpty() || !FileUtilities::containsPath(root, path))) {
+            continue;
+        }
+        if (editor->isModified() && !editor->save()) {
+            WingMessageBox::critical(this, tr("Error"),
+                                     tr("Could not save all script files."));
+            editor->raise();
+            return false;
+        }
+    }
+    return true;
+}
+
 void ScriptingDialog::on_saveas() {
     auto editor = currentEditor();
     if (editor == nullptr) {
@@ -1816,7 +2164,8 @@ void ScriptingDialog::on_saveas() {
 
     auto filename = WingFileDialog::getSaveFileName(
         this, tr("Please select the file save location"), m_lastusedpath,
-        QStringLiteral("Luau (*.luau *.lua)"));
+        editor->isScriptMode() ? QStringLiteral("Luau (*.luau *.lua)")
+                               : tr("All files (*)"));
     if (filename.isEmpty()) {
         return;
     }
@@ -1826,7 +2175,6 @@ void ScriptingDialog::on_saveas() {
     if (res) {
         setWindowFilePath(filename);
         updateWindowTitle();
-        addRecentFile(editor, filename);
         Toast::toast(this,
                      ThemeManager::instance().standardPixmap(
                          ThemeManager::StandardIcon::SaveAs),
@@ -1835,6 +2183,132 @@ void ScriptingDialog::on_saveas() {
         WingMessageBox::critical(this, tr("Error"),
                                  tr("Could not save the file."));
     }
+}
+
+void ScriptingDialog::on_compilescript() { startBuild(false); }
+
+void ScriptingDialog::on_packageproject() { startBuild(true); }
+
+void ScriptingDialog::startBuild(bool package) {
+    if (!m_buildOutput.isEmpty()) {
+        return;
+    }
+    const auto root = m_projectView->rootPath();
+    const bool singleFile = root.isEmpty();
+    auto *editor = currentEditor();
+    const auto input = singleFile ? (editor ? editor->fileName() : QString())
+                                  : m_projectView->project().path;
+    if (input.isEmpty()) {
+        return;
+    }
+    if (singleFile) {
+        if (!editor->save()) {
+            WingMessageBox::critical(this, tr("Error"),
+                                     tr("Could not save the current script."));
+            return;
+        }
+    } else if (!saveEditors(root)) {
+        return;
+    }
+    QString output;
+    ScriptPackageOptions options;
+    if (package) {
+        std::optional<ScriptProject> project;
+        if (!singleFile) {
+            auto opened = ScriptBuild::openProject(input);
+            if (!opened) {
+                showBuildResult(false, opened.message);
+                return;
+            }
+            project = std::move(opened.project);
+        }
+        PackageDialog dialog(
+            input, project ? &*project : nullptr,
+            [this](const QString &text, bool error) {
+                reportBuild(text, error);
+            },
+            this);
+        if (dialog.exec() != QDialog::Accepted) {
+            return;
+        }
+        output = dialog.output();
+        options = dialog.options();
+    } else {
+        output = chooseCompileOutput(input, !singleFile);
+        if (output.isEmpty()) {
+            return;
+        }
+    }
+
+    m_buildOutput = output;
+    m_buildStatusTimer.stop();
+    m_buildStatus->setText(tr("Building scripts..."));
+    m_buildStatus->setToolTip(input);
+    m_buildStatus->show();
+    m_buildProgress->show();
+    updateProjectActions();
+    reportBuild(tr("Building %1").arg(input), false);
+    m_buildWatcher.setFuture(
+        QtConcurrent::run([input, output, package, options] {
+            try {
+                return ScriptBuild::build(input, output, package, {}, options);
+            } catch (const std::exception &error) {
+                return ScriptBuildResult{ScriptBuildError::Compile,
+                                         QString::fromUtf8(error.what())};
+            }
+        }));
+}
+
+QString ScriptingDialog::chooseCompileOutput(const QString &input,
+                                             bool project) {
+    const auto basePath = ScriptBuildOutput::outputBasePath(input);
+    if (project) {
+        const auto directory = WingFileDialog::getExistingDirectory(
+            this, tr("Choose build output parent"),
+            FileUtilities::absoluteParentPath(basePath));
+        return directory.isEmpty()
+                   ? QString()
+                   : FileUtilities::filePath(directory,
+                                             FileUtilities::fileName(input) +
+                                                 QStringLiteral("-compiled"));
+    }
+
+    const auto suffix = ScriptFiles::suffix(ScriptFiles::Kind::Bytecode);
+    const auto caption = tr("Compile script");
+    const auto output = ScriptBuildOutput::chooseArtifactFile(
+        this, caption, basePath + suffix, tr("Wing Luau bytecode (*.luauc)"),
+        suffix);
+    return output.isEmpty() ||
+                   ScriptBuildOutput::confirmOutput(this, caption, output)
+               ? output
+               : QString();
+}
+
+void ScriptingDialog::finishBuild() {
+    const auto result = m_buildWatcher.result();
+    const auto output = std::exchange(m_buildOutput, QString());
+    const auto message = result ? tr("Created %1").arg(output) : result.message;
+    m_buildProgress->hide();
+    updateProjectActions();
+    showBuildResult(bool(result), message);
+}
+
+void ScriptingDialog::showBuildResult(bool succeeded, const QString &details) {
+    m_buildStatus->setText(succeeded ? tr("Build complete")
+                                     : tr("Build failed"));
+    m_buildStatus->setToolTip(details);
+    m_buildStatus->show();
+    m_buildStatusTimer.start();
+    reportBuild(details, !succeeded);
+}
+
+void ScriptingDialog::reportBuild(const QString &text, bool error) {
+    ScriptMachine::MessageInfo message;
+    message.mode = ScriptMachine::Scripting;
+    message.type = error ? ScriptMachine::MessageType::Error
+                         : ScriptMachine::MessageType::Info;
+    message.message = text;
+    m_consoleout->onOutput(message);
 }
 
 void ScriptingDialog::on_undofile() {
@@ -1902,7 +2376,7 @@ void ScriptingDialog::on_gotoline() {
 
 void ScriptingDialog::on_codefmt() {
     auto e = currentEditor();
-    if (e) {
+    if (e && e->isScriptMode()) {
         if (!e->formatCode()) {
             Toast::toast(this,
                          ThemeManager::instance().standardPixmap(
@@ -1950,6 +2424,7 @@ void ScriptingDialog::on_restoreLayout() {
     const auto &views = ScriptEditor::instances();
     if (views.isEmpty()) {
         m_dock->restoreState(m_defaultLayout);
+        applyDefaultDockSizes();
         return;
     }
 
@@ -1984,6 +2459,8 @@ void ScriptingDialog::on_restoreLayout() {
 
     m_dock->restoreState(m_defaultLayout);
 
+    applyDefaultDockSizes();
+
     // add back
     auto centeralWidget = m_dock->centralWidget();
     auto area = centeralWidget->dockAreaWidget();
@@ -2000,52 +2477,39 @@ void ScriptingDialog::on_restoreLayout() {
     }
 }
 
-void ScriptingDialog::on_runscript() {
-    auto editor = currentEditor();
-    if (editor) {
-        if (!editor->save()) {
-            WingMessageBox::critical(this, qAppName(),
-                                     tr("Unable to save, therefore unable to "
-                                        "continue running the script."));
-            return;
-        }
-
-        m_consoleout->clear();
-        editor->setReadOnly(true);
-        updateRunDebugMode();
-        ScriptMachine::instance().executeScript(ScriptMachine::Scripting,
-                                                editor->fileName(), false,
-                                                [this, editor](bool isNotBusy) {
-                                                    editor->setReadOnly(false);
-                                                    m_outConsole->raise();
-                                                    destoryFakeEditor();
-                                                    updateRunDebugMode();
-
-                                                    if (!isNotBusy) {
-                                                        reportBusyScriptRun();
-                                                    }
-                                                });
+QString ScriptingDialog::savedRunTarget() {
+    const auto root = m_projectView->rootPath();
+    if (!root.isEmpty()) {
+        return saveEditors(root) ? m_projectView->project().path : QString();
     }
+    auto *editor = currentEditor();
+    return editor && editor->isScriptMode() && editor->save()
+               ? editor->fileName()
+               : QString();
+}
+
+void ScriptingDialog::on_runscript() {
+    const auto target = savedRunTarget();
+    if (target.isEmpty()) {
+        return;
+    }
+    m_consoleout->clear();
+    m_outConsole->raise();
+    ScriptMachine::instance().executeScript(ScriptMachine::Scripting, target,
+                                            false, [this](bool accepted) {
+                                                updateRunDebugMode();
+                                                if (!accepted) {
+                                                    reportBusyScriptRun();
+                                                }
+                                            });
+    updateRunDebugMode();
 }
 
 void ScriptingDialog::on_rundbgscript() {
-    const auto &views = ScriptEditor::instances();
-    for (const auto &editor : views) {
-        if (!editor->save()) {
-            WingMessageBox::critical(this, qAppName(),
-                                     tr("Unable to save, therefore unable to "
-                                        "continue running the script."));
-            editor->raise();
-            return;
-        }
-    }
-
-    auto editor = currentEditor();
-    if (editor) {
+    const auto target = savedRunTarget();
+    if (!target.isEmpty()) {
         m_outConsole->raise();
-        m_dbgVarView->raise();
-        m_dbgWatchView->raise();
-        startDebugScript(editor->fileName());
+        startDebugScript(target);
     }
 }
 
@@ -2061,14 +2525,36 @@ void ScriptingDialog::on_continuescript() {
     }
 }
 
+bool ScriptingDialog::requestStop(ScriptMachine &machine, QWidget *parent) {
+    if (machine.isPluginStopping()) {
+        return true;
+    }
+    if (machine.hasPluginSession() &&
+        PluginSystem::instance().developmentPluginHandledServiceCall() &&
+        WingMessageBox::warning(
+            parent, tr("Stop plugin"),
+            tr("Unload this plugin? Its services will be disconnected."),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No) != QMessageBox::Yes) {
+        return false;
+    }
+    machine.abortDbgScript();
+    return !machine.hasPluginSession() || machine.isPluginStopping();
+}
+
 void ScriptingDialog::on_stopscript() {
-    ScriptMachine::instance().abortDbgScript();
-    destoryFakeEditor();
+    if (requestStop(ScriptMachine::instance(), this)) {
+        destoryFakeEditor();
+    }
 }
 
 void ScriptingDialog::on_restartscript() {
-    on_stopscript();
     m_needRestart = true;
+    on_stopscript();
+    const auto &runner = ScriptMachine::instance();
+    if (runner.hasPluginSession() && !runner.isPluginStopping()) {
+        m_needRestart = false;
+    }
 }
 
 void ScriptingDialog::on_stepinscript() {
@@ -2091,7 +2577,7 @@ void ScriptingDialog::on_stepoverscript() {
 
 void ScriptingDialog::on_togglebreakpoint() {
     auto editor = currentEditor();
-    if (editor) {
+    if (editor && editor->isScriptMode()) {
         auto e = editor->editor();
         toggleBreakPoint(editor, e->textCursor().blockNumber() + 1);
     }
@@ -2099,7 +2585,7 @@ void ScriptingDialog::on_togglebreakpoint() {
 
 void ScriptingDialog::on_addbreakpoint() {
     auto editor = currentEditor();
-    if (editor) {
+    if (editor && editor->isScriptMode()) {
         auto e = editor->editor();
         addBreakPoint(editor, e->textCursor().blockNumber() + 1);
     }
@@ -2107,9 +2593,34 @@ void ScriptingDialog::on_addbreakpoint() {
 
 void ScriptingDialog::on_removebreakpoint() {
     auto editor = currentEditor();
-    if (editor) {
+    if (editor && editor->isScriptMode()) {
         auto e = editor->editor();
         removeBreakPoint(editor, e->textCursor().blockNumber() + 1);
+    }
+}
+
+void ScriptingDialog::applyDefaultDockSizes() {
+    auto *editor = editorViewArea();
+    auto *variables = m_dock->findDockWidget(QStringLiteral("Variables"));
+    if (!editor || !variables || !variables->dockAreaWidget()) {
+        return;
+    }
+    auto *left = ads::internal::findParent<ads::CDockSplitter *>(editor);
+    auto *right = ads::internal::findParent<ads::CDockSplitter *>(
+        variables->dockAreaWidget());
+    if (!left || !right) {
+        return;
+    }
+    auto *columns = ads::internal::findParent<ads::CDockSplitter *>(left);
+    if (columns && columns->count() == 2) {
+        const int width = columns->width();
+        columns->setSizes({width * 3 / 5, width * 2 / 5});
+    }
+    for (auto *splitter : {left, right}) {
+        if (splitter->count() == 2) {
+            const int height = splitter->height();
+            splitter->setSizes({height * 3 / 5, height * 2 / 5});
+        }
     }
 }
 
@@ -2118,12 +2629,20 @@ void ScriptingDialog::showEvent(QShowEvent *event) {
         try2ReloadEditor(m_curEditor);
     }
     FramelessMainWindow::showEvent(event);
+    if (std::exchange(m_defaultDockSizesPending, false)) {
+        QTimer::singleShot(0, this, &ScriptingDialog::applyDefaultDockSizes);
+    }
 }
 
 void ScriptingDialog::closeEvent(QCloseEvent *event) {
+    if (!m_buildOutput.isEmpty()) {
+        event->ignore();
+        return;
+    }
     auto &runner = ScriptMachine::instance();
     if (runner.isRunning(ScriptMachine::Scripting)) {
-        if (WingMessageBox::warning(
+        if (!runner.hasPluginSession() &&
+            WingMessageBox::warning(
                 this, this->windowTitle(),
                 tr("A script is still running. Exit anyway?"),
                 QMessageBox::Yes | QMessageBox::No) == QMessageBox::No) {
@@ -2131,6 +2650,14 @@ void ScriptingDialog::closeEvent(QCloseEvent *event) {
             return;
         }
         on_stopscript();
+        if (runner.isRunning(ScriptMachine::Scripting)) {
+            if (runner.isPluginStopping()) {
+                connect(&runner, &ScriptMachine::sigOnPluginSessionStopped,
+                        this, &QWidget::close, Qt::SingleShotConnection);
+            }
+            event->ignore();
+            return;
+        }
     }
 
     if (m_closeBehavior == CloseBehavior::CloseEditors && !about2Close()) {
@@ -2145,9 +2672,6 @@ void ScriptingDialog::closeEvent(QCloseEvent *event) {
 
     m_savedLayout = m_dock->saveState();
     auto &set = SettingManager::instance();
-    if (m_recentmanager->isDirty()) {
-        set.setRecentScriptFiles(m_recentmanager->saveRecent());
-    }
     set.setLastUsedScriptPath(m_lastusedpath);
     set.setWatchExpressions(m_watchModel->expressionList());
     saveDockLayout();
@@ -2196,7 +2720,7 @@ bool ScriptingDialog::eventFilter(QObject *watched, QEvent *event) {
 ScriptEditor *ScriptingDialog::createFakeEditor(const QString &fileName,
                                                 const QString &text) {
     if (m_fakeEditor == nullptr) {
-        m_fakeEditor = new ScriptEditor(this);
+        m_fakeEditor = new ScriptEditor(ScriptEditor::Mode::Script, this);
         m_fakeEditor->setReadOnly(true);
         m_fakeEditor->setFeature(
             ads::CDockWidget::DockWidgetFeature::DockWidgetClosable, false);
@@ -2230,6 +2754,9 @@ ScriptEditor *ScriptingDialog::createFakeEditor(const QString &fileName,
 
 void ScriptingDialog::destoryFakeEditor() {
     if (m_fakeEditor) {
+        if (m_curEditor == m_fakeEditor) {
+            m_curEditor = nullptr;
+        }
         m_dock->removeDockWidget(m_fakeEditor);
         delete m_fakeEditor;
         m_fakeEditor = nullptr;

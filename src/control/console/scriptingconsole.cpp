@@ -67,8 +67,8 @@ ScriptingConsole::ScriptingConsole(QWidget *parent)
             if (!m_codes.isEmpty()) {
                 source.prepend(m_codes.join('\n') + '\n');
             }
-            return currentLine ? LuauIndentation::forCurrentLine(source, *this)
-                               : LuauIndentation::forNewLine(source, *this);
+            return currentLine ? LuauIndentation::forCurrentLine(source, this)
+                               : LuauIndentation::forNewLine(source, this);
         });
 }
 
@@ -77,7 +77,7 @@ ScriptingConsole::~ScriptingConsole() {
         // assuming we enable lsp after setting the terminal flag
         auto &lsp = LuauLanguageServer::instance();
         auto url = lspURL();
-        lsp.onCloseDocument(url);
+        lsp.postCloseDocument(url);
     }
 }
 
@@ -114,7 +114,7 @@ void ScriptingConsole::handleReturnKey(Qt::KeyboardModifiers mod) {
 void ScriptingConsole::appendContinuationPrompt() {
     const auto indent =
         autoIndent() && !m_isWaitingRead
-            ? LuauIndentation::forNewLine(m_codes.join('\n'), *this)
+            ? LuauIndentation::forNewLine(m_codes.join('\n'), this)
             : QString();
     appendCommandPrompt(true);
     // Establish the editable boundary before inserting automatic whitespace.
@@ -440,7 +440,7 @@ bool ScriptingConsole::event(QEvent *event) {
         (event->type() == QEvent::Hide || event->type() == QEvent::Close)) {
         Q_EMIT sigOnInputClosed();
     }
-    if (EditorLspEvent::processEvent(event, this)) {
+    if (EditorLspEvent::processEvent(event, this, this)) {
         return true;
     }
     return ScriptingConsoleBase::event(event);
@@ -452,12 +452,13 @@ void ScriptingConsole::onCompletion(const QModelIndex &index) {
         return;
     }
 
-    auto tip = index.data(Qt::SelfDataRole).value<CodeInfoTip>();
-    auto edit = textCursor();
-    edit.beginEditBlock();
-    tip.applyEdit(this, completer->completionPrefix(), false);
-    reindentCurrentLine();
-    edit.endEditBlock();
+    const auto tip = index.data(Qt::SelfDataRole).value<CodeInfoTip>();
+    if (tip.applyEdit(this, completer->completionPrefix(), false,
+                      [this](const lsp::Position &position) {
+                          return completionEditPosition(document(), position);
+                      })) {
+        reindentCurrentLine();
+    }
 }
 
 void ScriptingConsole::paste() {
@@ -469,18 +470,10 @@ void ScriptingConsole::paste() {
 }
 
 void ScriptingConsole::syncDocChange() {
-    const auto source = currentCodes();
-    m_lspDocument.setPlainText(source);
-    LuauLanguageServer::instance().onUpdateDocument(lspURL(), &m_lspDocument);
-}
-
-void ScriptingConsole::syncSemanticTokens() {
-    // SemanticTokens are not supported with console
-}
-
-QVector<lsp::SemanticToken> ScriptingConsole::parseSemanticTokens() {
-    // SemanticTokens are not supported with console
-    return {};
+    const auto revision = nextAnalysisRevision();
+    clearSquiggle();
+    LuauLanguageServer::instance().postDocumentAnalysis(
+        lspURL(), currentCodes(), revision);
 }
 
 lsp::DocumentUri ScriptingConsole::lspURL() {
@@ -549,6 +542,14 @@ ScriptingConsole::consolePosition(const lsp::Position &position) const {
     return {block.blockNumber(), prefix + int(position.character)};
 }
 
+int ScriptingConsole::completionEditPosition(
+    const QTextDocument *document, const lsp::Position &position) const {
+    const auto mapped = consolePosition(position);
+    const auto absolute = EditorLspEvent::absolutePositionForLineCharacter(
+        document, mapped.blockNumber, mapped.positionInBlock);
+    return absolute < m_inpos ? -1 : absolute;
+}
+
 LspEditorInterace::CursorPos ScriptingConsole::currentPosition() const {
     return cursorPosition(textCursor());
 }
@@ -595,8 +596,6 @@ QList<QTextBlock> ScriptingConsole::visibleTextBlocks() const {
     return blocks;
 }
 
-const WingCodeEdit *ScriptingConsole::editorPtr() const { return this; }
-
 lsp::DocumentUri ScriptingConsole::lspFileNameURL() const { return lspURL(); }
 
 QString ScriptingConsole::currentCodes() const {
@@ -613,43 +612,30 @@ void ScriptingConsole::enableLSP() {
     }
 
     auto lsp = &LuauLanguageServer::instance();
-    connect(
-        lsp, &LuauLanguageServer::sigOnPublishDiagnostic, this,
-        [this](const QUrl &url, const QVector<lsp::Diagnostic> &diagnostics) {
-            if (url == lspURL() && mode() == Input && !m_isWaitingRead) {
-                auto lsps = [](lsp::DiagnosticSeverity s)
-                    -> WingCodeEdit::SeverityLevel {
-                    switch (s) {
-                    case lsp::DiagnosticSeverity::Error:
-                        return WingCodeEdit::SeverityLevel::Error;
-                    case lsp::DiagnosticSeverity::Warning:
-                        return WingCodeEdit::SeverityLevel::Warning;
-                    case lsp::DiagnosticSeverity::Information:
-                        return WingCodeEdit::SeverityLevel::Information;
-                    case lsp::DiagnosticSeverity::Hint:
-                        return WingCodeEdit::SeverityLevel::Hint;
+    connect(lsp, &LuauLanguageServer::sigOnPublishDiagnostic, this,
+            [this](const QUrl &url, const QVector<lsp::Diagnostic> &diagnostics,
+                   quint64 revision) {
+                if (url == lspURL() && isCurrentAnalysisRevision(revision) &&
+                    mode() == Input && !m_isWaitingRead) {
+                    clearSquiggle();
+                    for (const auto &d : diagnostics) {
+                        const auto start = consolePosition(d.range.start);
+                        const auto end = consolePosition(d.range.end);
+                        if (start.blockNumber < 0 || end.blockNumber < 0) {
+                            continue;
+                        }
+                        // Squiggles use one-based lines and zero-based columns.
+                        addSquiggle(
+                            EditorLspEvent::severityLevel(d.severity),
+                            {start.blockNumber + 1, start.positionInBlock},
+                            {end.blockNumber + 1, end.positionInBlock},
+                            d.message);
                     }
-                    return WingCodeEdit::SeverityLevel::Information;
-                };
-
-                clearSquiggle();
-                for (const auto &d : diagnostics) {
-                    const auto start = consolePosition(d.range.start);
-                    const auto end = consolePosition(d.range.end);
-                    if (start.blockNumber < 0 || end.blockNumber < 0) {
-                        continue;
-                    }
-                    // Squiggles use one-based lines and zero-based columns.
-                    addSquiggle(lsps(d.severity),
-                                {start.blockNumber + 1, start.positionInBlock},
-                                {end.blockNumber + 1, end.positionInBlock},
-                                d.message);
+                    highlightAllSquiggle();
                 }
-                highlightAllSquiggle();
-            }
-        });
+            });
 
-    lsp->onOpenDocument(lspURL(), &m_lspDocument);
+    syncDocChange();
     connect(this, &ScriptingConsole::textChanged, this, [this]() {
         if (m_mode == Output || m_isWaitingRead) {
             return;

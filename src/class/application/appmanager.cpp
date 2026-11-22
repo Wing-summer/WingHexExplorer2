@@ -35,6 +35,7 @@
 #include "dialog/splashdialog.h"
 #include "inspectqtloghelper.h"
 #include "logger.h"
+#include "luau/runtime/scriptfile.h"
 #include "luau/runtime/scriptmanager.h"
 #include "settings/settings.h"
 #include "startupfeedback.h"
@@ -220,8 +221,9 @@ ErrFile AppManager::openFile(const QString &file, bool autoDetect,
                     isWS = true;
                 }
             } else if (!skipScripting &&
-                       ScriptManager::isScriptFileSuffix(suffix)) {
-                m_w->openScriptFile(file, m_splash);
+                       (ScriptManager::isScriptFileSuffix(suffix) ||
+                        ScriptFiles::isProject(file))) {
+                m_w->openScriptDocument(file, m_splash);
                 ret = ErrFile::Success;
             }
         }

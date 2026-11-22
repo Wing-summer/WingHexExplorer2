@@ -19,7 +19,6 @@
 #define ScriptingConsole_H
 
 #include <QMutex>
-#include <QTextDocument>
 
 #include "control/editor/lspeditorinterface.h"
 #include "luau/runtime/scriptmachine.h"
@@ -48,19 +47,16 @@ public:
     QList<QTextBlock> visibleTextBlocks() const;
 
 public:
-    virtual const WingCodeEdit *editorPtr() const override;
     virtual lsp::DocumentUri lspFileNameURL() const override;
     virtual CursorPos currentPosition() const override;
     virtual CursorPos cursorPosition(const QTextCursor &cursor) const override;
     virtual void showFunctionTip(
         const QList<WingSignatureTooltip::Signature> &sigs) override;
     virtual void clearFunctionTip() override;
+    virtual int
+    completionEditPosition(const QTextDocument *document,
+                           const lsp::Position &position) const override;
     virtual void syncDocChange() override;
-
-    virtual void syncSemanticTokens() override;
-
-protected:
-    virtual QVector<lsp::SemanticToken> parseSemanticTokens() override;
 
 private:
     static lsp::DocumentUri lspURL();
@@ -114,7 +110,6 @@ protected slots:
 
 private:
     QStringList m_codes;
-    QTextDocument m_lspDocument;
 
     bool m_isTerminal = true;
     bool m_isWaitingRead = false;

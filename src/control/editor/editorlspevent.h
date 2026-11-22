@@ -19,23 +19,26 @@
 #define EDITORLSPEVENT_H
 
 #include <QEvent>
-#include <QPlainTextEdit>
+#include <QTextDocument>
+#include <QVector>
+
+#include "WingCodeEdit/wingcodeedit.h"
 
 #include "lspeditorinterface.h"
+#include "luau/lsp/semantictokensvisitor.h"
 
 class EditorLspEvent {
 public:
-    static bool processEvent(QEvent *event, LspEditorInterace *editor);
-    static bool showSignatureHelp(LspEditorInterace *editor);
+    static bool processEvent(QEvent *event, LspEditorInterace *editor,
+                             WingCodeEdit *widget);
+
+    static void applySemanticTokens(WingCodeEdit *editor,
+                                    const QVector<SemanticToken> &tokens);
+    static WingCodeEdit::SeverityLevel
+    severityLevel(lsp::DiagnosticSeverity severity);
 
     static int absolutePositionForLineCharacter(const QTextDocument *doc,
                                                 int line, int character);
-
-    static QList<QTextEdit::ExtraSelection> semanticTokensToExtraSelections(
-        QTextDocument *doc, const QVector<lsp::SemanticToken> &tokens,
-        const std::function<QTextCharFormat(const QString &tokenType,
-                                            const QStringList &modifiers)>
-            &formatForToken);
 };
 
 #endif // EDITORLSPEVENT_H

@@ -18,10 +18,13 @@
 #ifndef SCRIPTPLUGINPACKAGE_H
 #define SCRIPTPLUGINPACKAGE_H
 
+#include <memory>
 #include <optional>
 
 #include <QByteArrayView>
+#include <QHash>
 #include <QJsonObject>
+#include <QSet>
 
 #include "class/file/memoryfilesystem.h"
 
@@ -35,19 +38,30 @@ struct ScriptPluginResult {
     inline operator bool() const { return error == ScriptPluginError::None; }
 };
 
+struct ScriptProject;
+
 class ScriptPluginPackage final {
 public:
-    enum class Kind { Plugin, Device };
+    enum class Kind { Plugin, Device, Script };
+    static constexpr qint64 MaxArchiveSize = 64 * 1024 * 1024;
     static bool hasZipSignature(QByteArrayView header);
 
 public:
     ScriptPluginResult load(const QString &path);
+    ScriptPluginResult loadProject(const ScriptProject &project);
 
-    inline Kind kind() const { return m_kind; }
+    inline QString sourceRoot() const { return m_sourceRoot; }
 
-    inline const QJsonObject &manifest() const { return m_manifest; }
+    Kind kind() const;
+    QJsonObject manifest() const;
 
-    inline const QByteArray &archiveData() const { return m_archive; }
+    inline const QJsonObject &metadata() const { return m_index.metadata; }
+
+    inline bool isModule(const QString &path) const {
+        return m_index.modules.contains(path);
+    }
+
+    inline const QSet<QString> &resources() const { return m_index.resources; }
 
     QString entryPath() const;
     ScriptPluginResult resourcePath(const QString &relative) const;
@@ -59,10 +73,20 @@ public:
     std::optional<QByteArray> readResource(const QString &relative) const;
 
 private:
-    Kind m_kind = Kind::Plugin;
+    struct Index {
+        QJsonObject metadata;
+        QSet<QString> modules;
+        QSet<QString> resources;
+    };
+
+    static ScriptPluginResult readIndex(const QHash<QString, QByteArray> &files,
+                                        Kind kind, const QString &path,
+                                        Index &index);
+    ScriptPluginResult install(QHash<QString, QByteArray> files, Index index,
+                               const QString &path);
+
+    QString m_sourceRoot;
     std::unique_ptr<MemoryFileSystem> m_files;
-    QJsonObject m_manifest;
-    QString m_entry;
-    QByteArray m_archive;
+    Index m_index;
 };
 #endif // SCRIPTPLUGINPACKAGE_H

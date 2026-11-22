@@ -23,8 +23,6 @@
 
 #include "pluginsystem.h"
 
-class ScriptPluginPackage;
-
 class PluginLoader final {
 public:
     PluginLoader(PluginSystem &system, bool devices, bool plugins);
@@ -32,8 +30,6 @@ public:
 
 public:
     void load();
-    static bool verifyCertificate(const QFileInfo &file,
-                                  const QByteArray &fingerprint);
 
 private:
     struct Candidate;

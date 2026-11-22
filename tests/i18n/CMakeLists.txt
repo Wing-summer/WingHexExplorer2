@@ -13,25 +13,23 @@ find_package(
                UiTools
                LinguistTools
 )
-if(Qt6_VERSION VERSION_GREATER_EQUAL 6.10.0)
-    find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
-endif()
-
 # Exercise the production loader with only the persisted setting substituted.
 add_executable(
     language_probe language_probe.cpp
-                   ../../src/class/settings/languagemanager.cpp builtin.qrc
+                   ../../src/class/settings/languagemanager.cpp
+                   ../../src/class/file/fileutilities.cpp builtin.qrc
 )
 target_include_directories(
-    language_probe PRIVATE stubs ../../src/class/settings
+    language_probe PRIVATE stubs ../../src ../../src/class/settings
 )
 target_compile_definitions(
     language_probe PRIVATE LANG_PAK_NAME="winghex_tr.pak"
 )
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/QMicroz.cmake")
 target_link_libraries(
     language_probe
-    PRIVATE Qt6::Core
-            Qt6::CorePrivate
+    PRIVATE qmicroz
+            Qt6::Core
             Qt6::Gui
             Qt6::Widgets
 )

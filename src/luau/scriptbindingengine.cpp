@@ -23,10 +23,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QThread>
 
 #include <lua.h>
 #include <lualib.h>
+
+#include "WingPlugin/binding/builder.h"
 
 namespace WingScriptBind {
 
@@ -61,6 +64,7 @@ class ScriptBindingEngine::Impl final : public IRegistrationApi {
     struct Scope {
         ScopeId parent = 0;
         QString name;
+        QStringList definitions;
         bool isClass = false;
         TypeInfo type;
         QList<BaseInfo> bases;
@@ -311,7 +315,7 @@ public:
         }
         const auto path =
             resource ? QDir::cleanPath(name) : info.canonicalFilePath();
-        if (m_definitionPaths.contains(path)) {
+        if (m_scopes[scope].definitions.contains(path)) {
             return;
         }
         QFile file(path);
@@ -319,13 +323,104 @@ public:
             throw ScriptException(Exception::InvalidArgument,
                                   file.errorString());
         }
-        m_definitionPaths.insert(path);
-        m_definitionFiles.append(path);
+        m_scopes[scope].definitions.append(path);
+        if (!m_definitionFiles.contains(path)) {
+            m_definitionFiles.append(path);
+        }
     }
 
     QStringList definitionFiles() const {
         checkThread();
         return m_definitionFiles;
+    }
+
+    void
+    registerNamespace(const QString &name,
+                      const std::function<void(ScopeBuilder)> &registration) {
+        checkThread();
+        const auto member = checkedName(name);
+        for (const auto &scope : m_scopes) {
+            if (scope.parent == 0 && scope.name == member) {
+                throw ScriptException(Exception::DuplicateName, member);
+            }
+        }
+        lua_rawgetfield(m_state, LUA_GLOBALSINDEX, member.toUtf8().constData());
+        const bool exists = !lua_isnil(m_state, -1);
+        lua_pop(m_state, 1);
+        if (exists) {
+            throw ScriptException(Exception::DuplicateName, member);
+        }
+        const bool readonly = lua_getreadonly(m_state, LUA_GLOBALSINDEX);
+        lua_setreadonly(m_state, LUA_GLOBALSINDEX, false);
+        const auto restore = qScopeGuard([this, readonly] {
+            lua_setreadonly(m_state, LUA_GLOBALSINDEX, readonly);
+        });
+        try {
+            auto scope = ScopeBuilder(*this, 0, 0).beginNamespace(member);
+            materialize(scope.id());
+            registration(scope);
+            if (readonly) {
+                // Seal tables only after the transaction completed.
+                luaL_sandbox(m_state);
+            }
+        } catch (...) {
+            removeNamespace(member);
+            throw;
+        }
+    }
+
+    void removeNamespace(const QString &name) {
+        checkThread();
+        ScopeId root = invalidScope;
+        for (auto it = m_scopes.cbegin(); it != m_scopes.cend(); ++it) {
+            if (it.key() && !it->parent && it->name == name) {
+                root = it.key();
+                break;
+            }
+        }
+        if (root == invalidScope) {
+            return;
+        }
+        const bool readonly = lua_getreadonly(m_state, LUA_GLOBALSINDEX);
+        lua_setreadonly(m_state, LUA_GLOBALSINDEX, false);
+        lua_pushnil(m_state);
+        lua_rawsetfield(m_state, LUA_GLOBALSINDEX, name.toUtf8().constData());
+        lua_setreadonly(m_state, LUA_GLOBALSINDEX, readonly);
+        removeScope(root);
+    }
+
+private:
+    void removeScope(ScopeId id) {
+        QList<ScopeId> children;
+        for (auto it = m_scopes.cbegin(); it != m_scopes.cend(); ++it) {
+            if (it.key() && it->parent == id) {
+                children.append(it.key());
+            }
+        }
+        for (auto child : children) {
+            removeScope(child);
+        }
+        const auto record = m_scopes.take(id);
+        if (record.table != LUA_NOREF) {
+            lua_unref(m_state, record.table);
+        }
+        if (record.metatable != LUA_NOREF) {
+            lua_unref(m_state, record.metatable);
+        }
+        for (const auto &file : record.definitions) {
+            bool retained = false;
+            for (const auto &scope : std::as_const(m_scopes)) {
+                if (scope.definitions.contains(file)) {
+                    retained = true;
+                    break;
+                }
+            }
+            if (!retained) {
+                m_definitionFiles.removeAll(file);
+            }
+        }
+        m_constants.remove(id);
+        m_leases.remove(id);
     }
 
 private:
@@ -445,7 +540,7 @@ private:
             prune(child);
         }
         if (scope && get(scope).table == LUA_NOREF &&
-            !m_leases.contains(scope)) {
+            get(scope).definitions.isEmpty() && !m_leases.contains(scope)) {
             m_scopes.remove(scope);
         }
     }
@@ -886,7 +981,6 @@ private:
     QHash<ScopeId, Scope> m_scopes;
     QHash<ScopeId, QSet<QString>> m_constants;
     QHash<ScopeId, int> m_leases;
-    QSet<QString> m_definitionPaths;
     QStringList m_definitionFiles;
     ScopeId m_nextScope = 1;
 };
@@ -908,6 +1002,16 @@ ScriptSymbolCatalog ScriptBindingEngine::symbolCatalog() const {
 
 QStringList ScriptBindingEngine::definitionFiles() const {
     return m_impl->definitionFiles();
+}
+
+void ScriptBindingEngine::registerNamespace(
+    const QString &name,
+    const std::function<void(ScopeBuilder)> &registration) {
+    m_impl->registerNamespace(name, registration);
+}
+
+void ScriptBindingEngine::removeNamespace(const QString &name) {
+    m_impl->removeNamespace(name);
 }
 
 } // namespace WingScriptBind

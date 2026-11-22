@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -38,6 +38,10 @@ LayoutDelDialog::LayoutDelDialog(const QStringList &layouts, QWidget *parent)
     }
 
     m_dialog = new FramelessDialogBase(parent);
+    connect(ui->buttonBox, &QDialogButtonBox::accepted, m_dialog,
+            &QDialog::accept);
+    connect(ui->buttonBox, &QDialogButtonBox::rejected, m_dialog,
+            &QDialog::reject);
     m_dialog->buildUpContent(this);
     m_dialog->setWindowTitle(this->windowTitle());
     m_dialog->setMinimumSize(300, 400);
@@ -58,9 +62,5 @@ QStringList LayoutDelDialog::getResult() const {
     }
     return ret;
 }
-
-void LayoutDelDialog::on_buttonBox_accepted() { m_dialog->accept(); }
-
-void LayoutDelDialog::on_buttonBox_rejected() { m_dialog->reject(); }
 
 int LayoutDelDialog::exec() { return m_dialog->exec(); }

@@ -28,6 +28,8 @@
 
 namespace {
 
+constexpr auto DeviceSourceScheme = QLatin1StringView("wdrv");
+
 bool fail(QString *error, const QString &message) {
     if (error) {
         *error = message;
@@ -114,19 +116,17 @@ bool WorkSpaceManager::validateWorkSpace(const WorkSpaceData &data,
     if (error) {
         error->clear();
     }
-    if (!data.file.isValid() || data.file.isEmpty() || data.file.isRelative() ||
-        (data.file.isLocalFile() &&
-         !QDir::isAbsolutePath(data.file.toLocalFile()))) {
+    const auto &file = data.file;
+    const bool localFile = file.isLocalFile();
+    if (!file.isValid() || file.isRelative() ||
+        (localFile && !QDir::isAbsolutePath(file.toLocalFile()))) {
         return fail(error, QStringLiteral("Invalid source file URL"));
     }
-    if (!data.file.isLocalFile() &&
-        (data.file.scheme().compare(QStringLiteral("wdrv"),
-                                    Qt::CaseInsensitive) != 0 ||
-         data.file.authority().isEmpty() ||
-         !data.file.path().startsWith(QLatin1Char('/')) ||
-         data.file.path().size() <= 1)) {
-        return fail(error, QStringLiteral("Source must be a local file or wdrv "
-                                          "device, not a workspace URL"));
+    // With an authority, a valid URL has an empty path or a leading slash.
+    if (!localFile && (file.scheme() != DeviceSourceScheme ||
+                       file.authority().isEmpty() || file.path().size() <= 1)) {
+        return fail(
+            error, QStringLiteral("Source must be a local file or device URL"));
     }
     if (data.bookmarks.size() > QHEXVIEW_BOOKMARK_LIMIT ||
         data.metas.size() > QHEXVIEW_METADATA_LIMIT) {

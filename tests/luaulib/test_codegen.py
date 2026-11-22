@@ -18,27 +18,31 @@ class CodegenTests(unittest.TestCase):
     def test_declarations_are_deterministic_and_module_local(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
-            managed = codegen.generate(ROOT / 'luaulib', output, ROOT / 'WingPlugin/wingplugin_global.h')
+            managed = codegen.generate(ROOT / 'luaulib', output)
             first = {name: (output / name).read_bytes() for name in managed}
-            second = codegen.generate(ROOT / 'luaulib', output, ROOT / 'WingPlugin/wingplugin_global.h')
+            second = codegen.generate(ROOT / 'luaulib', output)
             self.assertEqual(managed, second)
             self.assertEqual(first, {name: (output / name).read_bytes() for name in second})
             api = json.loads((ROOT / 'luaulib/api.json').read_text())
-            for module in api:
+            self.assertEqual(
+                json.loads((output / '.luau-modules.json').read_text()),
+                sorted(name.removesuffix('/init') for name, entry in api.items()
+                       if not entry.get('builtin')))
+            for module, entry in api.items():
+                if entry.get('builtin'):
+                    self.assertNotIn(module + '.d.luau', managed)
+                    self.assertNotIn(module + '_api.luau', managed)
+                    continue
                 source = (output / (module + '.d.luau')).read_text()
-                self.assertIn('return module ::', source)
+                self.assertIn('return (nil :: any) :: Module', source)
                 self.assertNotIn('declare ', source)
-                entry = api[module]
-                if not entry.get('builtin'):
-                    helper = (output / (module + '_api.luau')).read_text()
-                    self.assertIn('export type Module =', helper)
-                    self.assertTrue(helper.endswith('return table.freeze({})\n'))
-                    runtime = (output / (module + '.luau')).read_text()
-                    self.assertIn(' :: api.Module', runtime)
-                    for exported in re.findall(r'^export type (\w+)', entry['types'], re.M):
-                        self.assertIn(f'export type {exported} = api.{exported}', runtime)
-            self.assertIn('CopyHex: number', (output / 'icons.d.luau').read_text())
-            self.assertIn('StandardIcon: IconIds', (output / 'winghex.d.luau').read_text())
+                helper = (output / (module + '_api.luau')).read_text()
+                self.assertIn('export type Module =', helper)
+                self.assertTrue(helper.endswith('return table.freeze({})\n'))
+                runtime = (output / (module + '.luau')).read_text()
+                self.assertIn(' :: api.Module', runtime)
+                for exported in re.findall(r'^export type (\w+)', entry['types'], re.M):
+                    self.assertIn(f'export type {exported} = api.{exported}', runtime)
             self.assertIn('MIT', (output / 'mcp/LICENSE').read_text())
             self.assertNotIn('ash/init.d.luau', managed)
 

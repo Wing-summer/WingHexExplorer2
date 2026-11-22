@@ -1,0 +1,11 @@
+{
+  "id": "LuauByteInspector",
+  "name": "hello",
+  "author": "WingSummer",
+  "version": "1.0.0",
+  "kind": "plugin",
+  "entry": "main.luau",
+  "resources": [],
+  "scripts": [],
+  "SDK": 22
+}

@@ -14,6 +14,7 @@
 ** along with this program. If not, see <https://www.gnu.org/licenses/>.
 ** =============================================================================
 */
+
 #ifndef CONSOLEHIGHLIGHANIM_H
 #define CONSOLEHIGHLIGHANIM_H
 

@@ -18,7 +18,10 @@
 #ifndef THEMEMANAGER_H
 #define THEMEMANAGER_H
 
+#include <optional>
+
 #include <QByteArray>
+#include <QColor>
 #include <QHash>
 #include <QIcon>
 #include <QList>
@@ -26,10 +29,9 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QString>
+#include <QStyle>
 
 #include "WingPlugin/wingplugin_global.h"
-
-class QStyle;
 
 class ThemeManager : public QObject {
     Q_OBJECT
@@ -39,7 +41,7 @@ public:
     using StandardIcon = WingHex::StandardIcon;
 
     static ThemeManager &instance();
-    ~ThemeManager() override;
+    virtual ~ThemeManager() override;
 
 public:
     void setTheme(Theme theme);
@@ -84,6 +86,7 @@ private:
     mutable QHash<int, QByteArray> m_data;
     mutable QHash<int, QPixmap> m_pixmaps;
     mutable QHash<QString, QByteArray> m_resourceData;
+    mutable std::optional<QHash<QString, QColor>> m_iconColors;
 
     Q_DISABLE_COPY_MOVE(ThemeManager)
 };

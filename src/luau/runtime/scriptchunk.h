@@ -18,19 +18,17 @@
 #ifndef SCRIPTCHUNK_H
 #define SCRIPTCHUNK_H
 
-#include <optional>
-
 #include <QByteArray>
 #include <QString>
-#include <QStringList>
 
 #include "lua.h"
 
 #include "Luau/Compiler.h"
 
+#include "scriptfile.h"
+
 inline constexpr qsizetype DefaultScriptFileSizeLimit = 1024 * 1024;
 
-enum class ScriptChunkFormat { Source, Bytecode };
 enum class ScriptChunkError {
     None,
     Size,
@@ -65,14 +63,13 @@ struct ScriptFileResult : ScriptDataResult {
     ScriptChunkFormat format = ScriptChunkFormat::Source;
 };
 
-// Candidate order is shared by module resolution, package entries and filters.
-const QStringList &scriptFileSuffixes();
-QStringList scriptFileCandidates(const QString &basePath);
-QString stripScriptFileSuffix(QString path);
 ScriptDataResult readScriptData(const QString &path, qsizetype sizeLimit);
 ScriptFileResult readScriptFile(const QString &path);
 
-std::optional<ScriptChunkFormat> scriptChunkFormat(const QString &path);
+ScriptDataResult decodeScriptBytecode(const QByteArray &bytes);
+ScriptDataResult compileScriptData(const QByteArray &source,
+                                   const Luau::CompileOptions &options = {});
+
 // Success leaves one function; failure restores the original stack.
 ScriptChunkResult loadScriptChunk(lua_State *state, const QByteArray &bytes,
                                   const QString &name, ScriptChunkFormat format,

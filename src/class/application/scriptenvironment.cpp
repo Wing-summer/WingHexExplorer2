@@ -59,6 +59,7 @@ void ScriptEnvironment::shutdown() {
     } catch (...) {
         qWarning("Plugin threw during shutdown notification");
     }
-    ScriptMachine::instance().destoryMachine();
+    // Plugin unload may still need the debugger, bindings and host APIs.
     plugins.destory();
+    ScriptMachine::instance().destoryMachine();
 }

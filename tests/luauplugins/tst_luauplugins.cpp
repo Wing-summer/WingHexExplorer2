@@ -1,3 +1,5 @@
+#include <QJsonArray>
+#include <QJsonDocument>
 /*==============================================================================
 ** Copyright (C) 2026-2029 WingSummer
 **
@@ -19,7 +21,7 @@
 #include <QImage>
 #include <QTemporaryDir>
 #include <QTest>
-#include <QtCore/private/qzipwriter_p.h>
+#include <qmicroz.h>
 
 #include "lualib.h"
 
@@ -27,11 +29,121 @@
 #include "luau/plugin/pluginpaintcontext.h"
 #include "luau/plugin/scriptpluginpackage.h"
 #include "luau/runtime/scriptchunk.h"
+#include "luau/scriptbuild.h"
 #include "luau/wingluaurequire.h"
+
+namespace {
+bool writeProjectFile(const QString &path, const QByteArray &bytes) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+bool writeZip(const QString &path, const BufList &entries) {
+    QMicroz archive(path, QMicroz::ModeWrite);
+    if (!archive) {
+        return false;
+    }
+    for (auto entry = entries.cbegin(); entry != entries.cend(); ++entry) {
+        if (!archive.addToZip(BufFile(entry.key(), entry.value()))) {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
 
 class LuauPluginsTest : public QObject {
     Q_OBJECT
 private slots:
+
+    void initTestCase() { qputenv("WINGHEX_CERT_SKIP", "1"); }
+
+    void bytecodeEnvelope() {
+        const auto compiled = compileScriptData("return 42");
+        QVERIFY(compiled);
+        QVERIFY(compiled.bytes.startsWith(QByteArray("WINGLBC\0", 8)));
+        const auto decoded = decodeScriptBytecode(compiled.bytes);
+        QVERIFY(decoded);
+        QVERIFY(
+            !decodeScriptBytecode(decoded.bytes)); // Raw bytecode is rejected.
+        auto *state = luaL_newstate();
+        const auto loaded = loadScriptChunk(
+            state, compiled.bytes, "@main.luauc", ScriptChunkFormat::Bytecode);
+        QVERIFY(loaded);
+        QCOMPARE(lua_pcall(state, 0, 1, 0), LUA_OK);
+        QCOMPARE(lua_tointeger(state, -1), 42);
+        const auto top = lua_gettop(state);
+        for (const auto offset : {0, 8, 9, 10, 11, 12, 16, 48}) {
+            auto damaged = compiled.bytes;
+            damaged[offset] = char(damaged[offset] ^ 0x7f);
+            QVERIFY(!loadScriptChunk(state, damaged, "@main.luac",
+                                     ScriptChunkFormat::Bytecode));
+            QCOMPARE(lua_gettop(state), top);
+        }
+        for (qsizetype length = 0; length < compiled.bytes.size(); ++length) {
+            QVERIFY(!decodeScriptBytecode(compiled.bytes.first(length)));
+        }
+        QVERIFY(!decodeScriptBytecode(compiled.bytes + "extra"));
+        lua_close(state);
+    }
+
+    void ignoredLinks() {
+        QTemporaryDir directory;
+        QVERIFY(!ScriptBuild::openProject(directory.path()));
+    }
+
+    void buildIgnoreRules() {
+        QTemporaryDir directory, output;
+        QVERIFY(writeProjectFile(directory.filePath("project.wluaproj"),
+                                 R"({"id":"Test","name":"Test"})"));
+        QVERIFY(writeProjectFile(directory.filePath("main.luau"), "return {}"));
+        QVERIFY(
+            writeProjectFile(directory.filePath(".wingignore"), "main.luau"));
+        QVERIFY(
+            writeProjectFile(directory.filePath(".gitignore"), "main.luau"));
+        QVERIFY(writeProjectFile(directory.filePath("unused.luau"),
+                                 "invalid source"));
+        QVERIFY(ScriptBuild::build(directory.filePath("project.wluaproj"),
+                                   output.filePath("result.wscr"), true));
+        ScriptPluginPackage package;
+        QVERIFY(package.load(output.filePath("result.wscr")));
+        QVERIFY(package.readResource("main.luau"));
+        QVERIFY(!package.readResource("unused.luau"));
+        QVERIFY(!package.readResource(".wingignore"));
+    }
+
+    void scriptFolder() {
+        QTemporaryDir directory;
+        QVERIFY(writeProjectFile(directory.filePath("one.luau"), "return 1"));
+        QVERIFY(!ScriptBuild::openProject(directory.path()));
+        QVERIFY(writeProjectFile(
+            directory.filePath("test.wluaproj"),
+            R"({"id":"Test","name":"Test","entry":"one.luau"})"));
+        const auto project =
+            ScriptBuild::openProject(directory.filePath("test.wluaproj"));
+        QVERIFY(project);
+        QCOMPARE(project.project.entry, QStringLiteral("one.luau"));
+    }
+
+    void projectBuild() {
+        QTemporaryDir source, output;
+        QVERIFY(writeProjectFile(
+            source.filePath("test.wluaproj"),
+            R"({"id":"Test","name":"Test","kind":"plugin","SDK":22})"));
+        QVERIFY(writeProjectFile(source.filePath("main.luau"), "return {}"));
+        const auto input = source.filePath("test.wluaproj");
+        const auto target = output.filePath("compiled");
+        QVERIFY(ScriptBuild::build(input, target, false));
+        QVERIFY(QFileInfo::exists(target + "/main.luauc"));
+        QVERIFY(QFileInfo::exists(target + "/bundle.json"));
+        QVERIFY(!ScriptBuild::build(input, output.filePath("bad.wscr"), true));
+        QVERIFY(
+            ScriptBuild::build(input, output.filePath("plugin.wingplg"), true));
+        ScriptPluginPackage package;
+        QVERIFY(package.load(output.filePath("plugin.wingplg")));
+        QCOMPARE(package.manifest().value("Id").toString(),
+                 QStringLiteral("Test"));
+    }
 
     void paintScope() {
         QImage image(4, 4, QImage::Format_ARGB32);
@@ -125,14 +237,20 @@ private slots:
              {QStringLiteral(".wingplg"), QStringLiteral(".WINGDRV")}) {
             const auto path =
                 directory.filePath(QStringLiteral("kind") + suffix);
-            {
-                QZipWriter writer(path);
-                writer.addFile(
-                    "manifest.json",
-                    QByteArray(R"({"FormatVersion":1,"Id":"KindProbe"})"));
-                writer.addFile("main.luau", QByteArray("return {}"));
-                writer.close();
-            }
+            const auto kind = suffix == QStringLiteral(".wingplg")
+                                  ? QStringLiteral("plugin")
+                                  : QStringLiteral("device");
+            const auto metadata =
+                QJsonDocument(QJsonObject{{"id", "KindProbe"},
+                                          {"name", "KindProbe"},
+                                          {"kind", kind},
+                                          {"mode", "source"},
+                                          {"entry", "main.luau"},
+                                          {"modules", QJsonArray{"main.luau"}},
+                                          {"resources", QJsonArray{}}})
+                    .toJson();
+            QVERIFY(writeZip(
+                path, {{"bundle.json", metadata}, {"main.luau", "return {}"}}));
             QFile file(path);
             QVERIFY(file.open(QIODevice::ReadOnly));
             QVERIFY(ScriptPluginPackage::hasZipSignature(file.peek(2)));
@@ -224,21 +342,24 @@ private slots:
     void packages() {
         QTemporaryDir directory;
         const auto path = directory.filePath("sample.wingplg");
-        {
-            QZipWriter writer(path);
-            writer.addFile("manifest.json",
-                           QByteArray(R"({"FormatVersion":1,"Id":"Sample"})"));
-            writer.addFile("main.luau", QByteArray("return {}"));
-            writer.addFile("modules/value.luauc", QByteArray("binary"));
-            writer.addFile("resources/data.bin", QByteArray("data"));
-            writer.addFile("definitions/value.d.luau",
-                           QByteArray("export type Value = number"));
-            writer.close();
-        }
+        QVERIFY(writeZip(
+            path,
+            {{"bundle.json",
+              R"({"id":"Sample","name":"Sample","kind":"plugin","mode":"source","entry":"main.luau","modules":["main.luau"],"resources":["resources/data.bin",".luaurc"]})"},
+             {"main.luau", "return {}"},
+             {"modules/value.luauc", "binary"},
+             {"resources/data.bin", "data"},
+             {"resources/empty.txt", ""},
+             {"definitions/value.d.luau", "export type Value = number"},
+             {".luaurc", "{}"}}));
         ScriptPluginPackage package;
         QString error;
         QVERIFY2(package.load(path), qPrintable(error));
         QCOMPARE(package.kind(), ScriptPluginPackage::Kind::Plugin);
+        QCOMPARE(package.readResource(QStringLiteral(".luaurc")).value(),
+                 QByteArray("{}"));
+        const auto empty = package.readResource("resources/empty.txt");
+        QVERIFY(empty && empty->isEmpty());
         QCOMPARE(package.readResource(QStringLiteral("main.luau")).value(),
                  QByteArray("return {}"));
         QVERIFY(!package.readResource(QStringLiteral("../outside.luau")));
@@ -251,22 +372,18 @@ private slots:
         QCOMPARE(extracted.readAll(), QByteArray("data"));
         QVERIFY(package.resourcePath("../escape").path.isEmpty());
         const auto invalid = directory.filePath("invalid.wingdrv");
-        {
-            QZipWriter writer(invalid);
-            writer.addFile("manifest.json",
-                           QByteArray(R"({"FormatVersion":1})"));
-            writer.addFile("main.luau", QByteArray("return {}"));
-            writer.addFile("main.luauc", QByteArray("binary"));
-            writer.close();
-        }
+        QVERIFY(writeZip(invalid, {{"manifest.json", "{}"},
+                                   {"main.luau", "return {}"},
+                                   {"main.luauc", "binary"}}));
         ScriptPluginPackage ambiguous;
         const auto rejected = ambiguous.load(invalid);
         QVERIFY(!rejected);
-        QVERIFY(rejected.message.contains("Ambiguous"));
+        QVERIFY(rejected.message.contains("bundle.json"));
     }
 
     void virtualRequire() {
-        const auto binary = Luau::compile("return {value = 23}");
+        const auto binary =
+            compileScriptData("return {value = 23}").bytes.toStdString();
         MemoryFileSystem files(
             {{QStringLiteral("main.luau"), QByteArray()},
              {QStringLiteral(".luaurc"),
@@ -319,6 +436,10 @@ return source.value
         QVERIFY(QDir().mkpath(QDir(root).filePath(QStringLiteral("modules"))));
         QVERIFY(
             QDir().mkpath(directory.filePath(QStringLiteral("allowed-other"))));
+        const auto systemRoot = directory.filePath(QStringLiteral("system"));
+        const auto userRoot = directory.filePath(QStringLiteral("user"));
+        QVERIFY(QDir().mkpath(systemRoot));
+        QVERIFY(QDir().mkpath(userRoot));
         const QHash<QString, QByteArray> files = {
             {QStringLiteral(".luaurc"),
              QByteArray(R"({"aliases":{"parent":"./allowed-other"}})")},
@@ -329,6 +450,12 @@ return source.value
             {QStringLiteral("allowed/value.luau"), QByteArray("return 17")},
             {QStringLiteral("allowed/modules/value.luau"),
              QByteArray("return 18")},
+            {QStringLiteral("system/public.luau"), QByteArray("return 19")},
+            {QStringLiteral("user/public.luau"), QByteArray("return 20")},
+            {QStringLiteral("system/.luaurc"),
+             QByteArray(R"({"aliases":{"external":"./public"}})")},
+            {QStringLiteral("system/check.luau"),
+             QByteArray("local ok = pcall(require, '@external'); return ok")},
             {QStringLiteral("allowed/.luaurc"),
              QByteArray(
                  R"({"aliases":{"local":"./modules","escape":"../allowed-other"}})")}};
@@ -344,6 +471,8 @@ return source.value
         WingLuauRequire require;
         WingLuauRequire::Options options;
         options.readRoot = root;
+        options.systemRoot = systemRoot;
+        options.userRoot = userRoot;
         QVERIFY(require.initRequire(state.get(), options));
         lua_pushinteger(state.get(), 37);
         QVERIFY(require.registerBuiltinValue("marker"));
@@ -354,6 +483,9 @@ return source.value
 assert(require('@b/marker') == 37)
 assert(require('./value') == 17)
 assert(require('@local/value') == 18)
+assert(require('@s/public') == 19)
+assert(require('@u/public') == 20)
+assert(not require('@s/check'))
 local ok, message = pcall(require, '../outside')
 assert(not ok and tostring(message):find('outside the allowed root', 1, true))
 assert(not pcall(require, '@escape/value'))
@@ -382,7 +514,8 @@ return true
 
     void binaryRequire() {
         QTemporaryDir directory;
-        const auto binary = Luau::compile("return {value = 17}");
+        const auto binary =
+            compileScriptData("return {value = 17}").bytes.toStdString();
         QFile file(directory.filePath("module.luauc"));
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(binary.data(), qsizetype(binary.size()));
@@ -419,7 +552,8 @@ return true
         QVERIFY(!scriptChunkFormat(QStringLiteral("api.d.LUAU")));
         QCOMPARE(stripScriptFileSuffix(QStringLiteral("api.d.luau")),
                  QStringLiteral("api.d.luau"));
-        const auto compiled = Luau::compile("return 'a\\0b'");
+        const auto compiled =
+            compileScriptData("return 'a\\0b'").bytes.toStdString();
         const QByteArray binary(compiled.data(), qsizetype(compiled.size()));
         MemoryFileSystem files(
             {{QStringLiteral("empty.lua"), QByteArray()},
@@ -476,7 +610,8 @@ return true
         QCOMPARE(lua_pcall(state, 0, 1, 0), LUA_OK);
         QCOMPARE(lua_tonumber(state, -1), 42.0);
         lua_settop(state, 0);
-        const auto compiled = Luau::compile("return 'binary'");
+        const auto compiled =
+            compileScriptData("return 'binary'").bytes.toStdString();
         result = loadScriptChunk(
             state, QByteArray(compiled.data(), qsizetype(compiled.size())),
             "@main.luauc", ScriptChunkFormat::Bytecode);
@@ -502,8 +637,7 @@ return true
         for (auto format :
              {ScriptChunkFormat::Source, ScriptChunkFormat::Bytecode}) {
             const QByteArray source("return 'a\\0b'");
-            const auto compiled = Luau::compile(
-                std::string(source.constData(), size_t(source.size())));
+            const auto compiled = compileScriptData(source).bytes.toStdString();
             const auto bytes =
                 format == ScriptChunkFormat::Source
                     ? source
@@ -533,6 +667,32 @@ return true
         lua_close(state);
     }
 
+    void failedPackageLeavesNoState() {
+        QTemporaryDir directory;
+        const auto invalid = directory.filePath("invalid.wscr");
+        QVERIFY(writeZip(
+            invalid,
+            {{"bundle.json",
+              R"({"id":"Broken","name":"Broken","kind":"script","mode":"source","entry":"main.luau","modules":["main.luau"],"resources":["asset","asset/nested"]})"},
+             {"main.luau", "return {}"},
+             {"asset", "file"},
+             {"asset/nested", "directory entry"}}));
+        ScriptPluginPackage package;
+        const auto rejected = package.load(invalid);
+        QVERIFY(!rejected);
+        QVERIFY(rejected.message.contains("both a file and a directory"));
+        QVERIFY(package.metadata().isEmpty() && package.manifest().isEmpty());
+        QVERIFY(package.rootPath().isEmpty() && package.resources().isEmpty() &&
+                !package.isModule("main.luau"));
+
+        const auto source = directory.filePath("simple.luau");
+        const auto valid = directory.filePath("valid.wscr");
+        QVERIFY(writeProjectFile(source, "return {}"));
+        QVERIFY(ScriptBuild::build(source, valid, true));
+        QVERIFY(package.load(valid));
+        QVERIFY(package.isModule("simple.luau"));
+    }
+
     void invalidPackagePaths() {
         for (const auto &entry :
              {QStringLiteral("../escape"), QStringLiteral("/absolute"),
@@ -540,17 +700,29 @@ return true
               QStringLiteral("main.luau")}) {
             QTemporaryDir directory;
             const auto path = directory.filePath("invalid.wingplg");
-            {
-                QZipWriter zip(path);
-                zip.addFile("manifest.json",
-                            QByteArray(R"({"FormatVersion":1})"));
-                zip.addFile("main.luau", QByteArray("return {}"));
-                zip.addFile(entry, QByteArray("duplicate or invalid"));
-                zip.close();
+            const bool absolute = entry.startsWith('/');
+            const bool duplicate = entry == QStringLiteral("main.luau");
+            const auto archiveName = absolute    ? QStringLiteral("_absolute")
+                                     : duplicate ? QStringLiteral("_ain.luau")
+                                                 : entry;
+            QVERIFY(writeZip(path, {{"main.luau", "return {}"},
+                                    {archiveName, "duplicate or invalid"}}));
+            if (absolute || duplicate) {
+                // The writer rejects these names. Change the same-length
+                // placeholder in both ZIP headers.
+                QFile file(path);
+                QVERIFY(file.open(QIODevice::ReadOnly));
+                auto bytes = file.readAll();
+                file.close();
+                bytes.replace(archiveName.toUtf8(), entry.toUtf8());
+                QVERIFY(writeProjectFile(path, bytes));
             }
             ScriptPluginPackage package;
-            QString error;
-            QVERIFY2(!package.load(path), qPrintable(entry));
+            const auto rejected = package.load(path);
+            QVERIFY(!rejected);
+            QVERIFY2(
+                rejected.message.contains("Invalid or duplicate archive path"),
+                qPrintable(rejected.message));
         }
     }
 

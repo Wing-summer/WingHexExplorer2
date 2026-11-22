@@ -163,6 +163,7 @@ private:
     void formatTypeAssertion(Luau::AstExprTypeAssertion *expr);
 
     void formatType(Luau::AstType *type);
+    void formatTableType(Luau::AstTypeTable *table);
     void formatTypePack(Luau::AstTypePack *typePack);
     void formatTypeListInternal(const Luau::AstTypeList &typeList);
     void

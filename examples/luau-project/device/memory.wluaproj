@@ -1,0 +1,19 @@
+{
+    "SDK": 22,
+    "author": "WingSummer",
+    "build": {
+        "debugLevel": 1,
+        "optimizationLevel": 1,
+        "packageBytecode": false
+    },
+    "entry": "main.luau",
+    "id": "LuauProjectMemoryExample",
+    "kind": "device",
+    "name": "memory",
+    "resources": [
+        "assets"
+    ],
+    "scripts": [
+    ],
+    "version": "1.0.0"
+}

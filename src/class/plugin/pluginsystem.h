@@ -19,67 +19,38 @@
 #define PLUGINSYSTEM_H
 
 #include <memory>
+#include <optional>
 
-#include <QDockWidget>
+#include <QAction>
+#include <QDir>
 #include <QHash>
+#include <QJsonObject>
 #include <QList>
-#include <QMenu>
-#include <QMutex>
 #include <QObject>
 #include <QPointer>
 #include <QQueue>
-#include <QReadWriteLock>
 #include <QSet>
 #include <QSharedPointer>
-#include <QTimer>
-#include <QTimerEvent>
-#include <QToolButton>
 #include <QVariant>
 
+#include "lua.h"
+
+#include "QWingRibbon/ribbonbuttongroup.h"
+#include "QWingRibbon/ribbontabcontent.h"
 #include "WingPlugin/iwingdevice.h"
 #include "WingPlugin/iwingplugin.h"
 #include "WingPlugin/wingplugincalls_p.h"
 
 #include "control/editorview.h"
+#include "luau/plugin/scriptpluginpackage.h"
+#include "luau/runtime/scriptdocumentregistry.h"
 
 using namespace WingHex;
 
+class LuauDebugger;
 class MainWindow;
-class QPluginLoader;
-class ScriptDocumentRegistry;
 
-class lua_State;
-
-class PluginLoadGuard {
-public:
-    PluginLoadGuard(const QFileInfo &path) {
-#ifdef Q_OS_WIN
-        QDir pluginDir(path.absoluteFilePath());
-        QFileInfo dir(
-            pluginDir.absoluteFilePath(path.baseName() + QLatin1String("Dep")));
-        if (dir.isDir() && dir.exists()) {
-            auto path = dir.absoluteFilePath();
-            m_cookie = AddDllDirectory((PCWSTR)path.utf16());
-        }
-#endif
-    }
-
-    ~PluginLoadGuard() {
-#ifdef Q_OS_WIN
-        if (m_cookie) {
-            RemoveDllDirectory(m_cookie);
-        }
-#endif
-    }
-
-private:
-#ifdef Q_OS_WIN
-    DLL_DIRECTORY_COOKIE m_cookie{};
-#endif
-};
-
-// only plugin api can be declared with `public slot`
-
+// Public slots form the plugin API.
 class PluginSystem : public QObject {
     Q_OBJECT
     friend class PluginDocumentHostProbe;
@@ -144,13 +115,25 @@ private:
         QList<IWingPlugin *> linkedplg;
         QList<QPair<QUndoCommand *, IWingPlugin *>> undoStackPlg;
 
-        ~ViewBind() {
+        inline ~ViewBind() {
             if (!undoStackPlg.isEmpty()) {
                 delete undoStackPlg.first().first;
             }
             undoStackPlg.clear();
         }
     };
+
+    struct PluginUiRegistration {
+        struct RibbonGroup {
+            QPointer<RibbonTabContent> tab;
+            QPointer<RibbonButtonGroup> group;
+        };
+
+        QList<RibbonGroup> ribbonGroups;
+        QList<QPointer<QAction>> actions;
+    };
+
+    struct DevelopmentPluginSession;
 
 public:
     static PluginSystem &instance();
@@ -159,23 +142,19 @@ public:
     QWidget *mainWindow() const;
 
     void loadAllPlugins();
-
-private:
-    // Dependency order; unload in reverse order.
-    QList<WingHex::IWingPluginBase *> m_loadedPlugins;
-    // Disabled objects retained until unload (e.g. devices used by editors).
-    QSet<WingHex::IWingPluginBase *> m_inactivePlugins;
-    void removePluginEvents(IWingPluginBase *plugin);
-    void deactivatePluginDependents(IWingPluginBase *plugin);
-    void detachPluginUi(IWingPluginBase *plugin);
-
-public:
-    void unloadAllPlugins();
-
+    void destory();
     bool doneRegisterScriptObj();
 
-    void destory();
+public:
+    ScriptPluginResult
+    startDevelopmentPlugin(std::shared_ptr<ScriptPluginPackage> package,
+                           LuauDebugger *debugger);
+    ScriptPluginResult stopDevelopmentPlugin();
+    bool hasDevelopmentPlugin() const;
+    bool developmentPluginHandledServiceCall() const;
+    IWingPluginBase *developmentPlugin() const;
 
+public:
     QList<IWingPlugin *> plugins() const;
     IWingPlugin *plugin(qsizetype index) const;
 
@@ -230,18 +209,6 @@ public:
     static QString getPUID(IWingPluginBase *p);
 
 private:
-    static QList<QFileInfo> findPlugins(const QString &dir,
-                                        const QString &filter);
-
-    static bool checkPluginCert(const QFileInfo &item,
-                                const QByteArray &certID);
-
-    std::optional<PluginInfo>
-    readPluginMetaHeader(const std::unique_ptr<QPluginLoader> &loader);
-
-    static QString packLoadPlgMessage(const QString &header,
-                                      const QString &content);
-
     EditorView *closeHandle(IWingPlugin *plg, int handle);
 
     void bindPluginView(IWingPlugin *plg, EditorView *view);
@@ -297,10 +264,17 @@ private:
     bool loadPlugin(IWingDevice *p, PluginInfo &meta,
                     const std::optional<QDir> &setdir);
 
+    void pollDevelopmentPlugin();
+    void notifyAppReady(IWingPlugin *plugin);
+    void removePluginEvents(IWingPluginBase *plugin);
+    void deactivatePluginDependents(IWingPluginBase *plugin);
+
 private:
-    void registerRibbonTools(const QList<WingRibbonToolBoxInfo> &tools);
+    void registerRibbonTools(const QList<WingRibbonToolBoxInfo> &tools,
+                             IWingPluginBase *owner);
     void registeredSettingPages(IWingPlugin *p);
     void registerPluginDockWidgets(IWingPluginBase *p);
+    void detachPluginUi(IWingPluginBase *plugin);
 
 public:
     // fpr crash checking
@@ -314,6 +288,8 @@ public:
     void setSwitchingContext(bool newSwitchingContext);
 
 signals:
+    void sigOnDevelopmentPluginChanged();
+    void sigOnDevelopmentPluginStopped(bool succeeded);
     void sigOnPluginLoading(const QString &plgName);
 
 private:
@@ -687,8 +663,15 @@ private:
 
 private:
     MainWindow *m_win = nullptr;
+    // Dependency order; unload in reverse order.
+    QList<IWingPluginBase *> m_loadedPlugins;
+    // Disabled objects retained until unload (e.g. devices used by editors).
+    QSet<IWingPluginBase *> m_inactivePlugins;
     QHash<IWingPluginBase *, PluginInfo> m_pinfos;
     QHash<QWidget *, ads::CDockWidget *> m_raisedw;
+
+    QHash<IWingPluginBase *, PluginUiRegistration> m_pluginUiRegistrations;
+    std::unique_ptr<DevelopmentPluginSession> m_developmentSession;
 
     QStringList m_enabledExtIDs;
     QStringList m_enabledDevIDs;
@@ -708,6 +691,7 @@ private:
     // Weak VM index for snapshots and cleanup of callback-local handles.
     QHash<lua_State *, std::weak_ptr<ScriptDocumentRegistry>>
         m_scriptDocumentRegistries;
+    bool m_appReady = false;
     bool m_unloading = false;
     bool m_switchingContext = false;
 

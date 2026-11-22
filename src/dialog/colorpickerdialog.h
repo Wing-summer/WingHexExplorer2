@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -19,6 +19,7 @@
 #define COLORPICKERDIALOG_H
 
 #include <QAbstractButton>
+#include <QColor>
 
 #include "framelessdialogbase.h"
 
@@ -33,7 +34,7 @@ class ColorPickerDialog : public QWidget {
 
 public:
     explicit ColorPickerDialog(QWidget *parent = nullptr);
-    virtual ~ColorPickerDialog();
+    virtual ~ColorPickerDialog() override;
 
     QColor color() const;
     void setColor(const QColor &newColor);
@@ -45,20 +46,15 @@ signals:
     void sigOnColorChanged();
 
 private slots:
-    void on_hueSlider_valueChanged(int value);
 
-    void on_saturationSlider_valueChanged(int value);
+    void applyColorText();
 
-    void on_brightnessSlider_valueChanged(int value);
-
-    void on_leColor_editingFinished();
-
-    void on_buttonBox_clicked(QAbstractButton *button);
+    void handleButtonClick(QAbstractButton *button);
 
 private:
     void updateColor();
     void updateHueSlider();
-    void updateColor(QColor color);
+    void updateColor(const QColor &color);
 
 private:
     Ui::ColorPickerDialog *ui;
@@ -67,6 +63,7 @@ private:
 
     QColor m_color;
     QColor m_oldColor;
+    bool m_updatingColor = false;
 };
 
 #endif // COLORPICKERDIALOG_H

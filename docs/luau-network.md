@@ -46,7 +46,7 @@ Start from `ssl_configuration.default_configuration()` to retain Qt's default ci
 
 ## Examples and reports / 示例与报告
 
-See [TCP client](examples/network/tcp-client.luau), [TCP echo server](examples/network/tcp-server.luau), [UDP](examples/network/udp.luau), [TLS client](examples/network/tls-client.luau), [TLS server](examples/network/tls-server.luau), and [local socket](examples/network/local.luau). Change endpoints and certificate paths for your tool. Stop the server script through the existing scripting controls.
+See [TCP client](../examples/network/tcp-client.luau), [TCP echo server](../examples/network/tcp-server.luau), [UDP](../examples/network/udp.luau), [TLS client](../examples/network/tls-client.luau), [TLS server](../examples/network/tls-server.luau), and [local socket](../examples/network/local.luau). Change endpoints and certificate paths for your tool. Stop the server script through the existing scripting controls.
 
 示例覆盖客户端、监听、UDP、TLS 和本地通信；按工具需求修改端点及证书路径，使用现有脚本控制停止监听脚本。
 

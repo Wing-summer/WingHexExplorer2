@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -19,6 +19,7 @@
 #include "ui_colorpickerdialog.h"
 
 #include <QPushButton>
+#include <QScopedValueRollback>
 
 #include "class/settings/thememanager.h"
 #include "utilities.h"
@@ -26,6 +27,15 @@
 ColorPickerDialog::ColorPickerDialog(QWidget *parent)
     : QWidget(parent), ui(new Ui::ColorPickerDialog) {
     ui->setupUi(this);
+    for (auto *slider :
+         {ui->hueSlider, ui->saturationSlider, ui->brightnessSlider}) {
+        connect(slider, &QColorPickerSlider::valueChanged, this,
+                qOverload<>(&ColorPickerDialog::updateColor));
+    }
+    connect(ui->leColor, &QLineEdit::editingFinished, this,
+            &ColorPickerDialog::applyColorText);
+    connect(ui->buttonBox, &QDialogButtonBox::clicked, this,
+            &ColorPickerDialog::handleButtonClick);
     setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::ColorPalette));
 
@@ -39,35 +49,16 @@ ColorPickerDialog::ColorPickerDialog(QWidget *parent)
 
     m_oldColor.setHsv(180, 255, 255);
     updateColor(m_oldColor);
-    m_color = m_oldColor;
-
-    m_dialog = new FramelessDialogBase(parent);
-    m_dialog->buildUpContent(this);
-
-    Utilities::moveToCenter(m_dialog);
 }
 
 ColorPickerDialog::~ColorPickerDialog() { delete ui; }
 
-void ColorPickerDialog::on_hueSlider_valueChanged(int value) {
-    Q_UNUSED(value);
-    updateColor();
-}
-
-void ColorPickerDialog::on_saturationSlider_valueChanged(int value) {
-    Q_UNUSED(value);
-    updateColor();
-}
-
-void ColorPickerDialog::on_brightnessSlider_valueChanged(int value) {
-    Q_UNUSED(value);
-    updateColor();
-}
-
 void ColorPickerDialog::updateColor() {
-    m_color.setHsv(ui->hueSlider->value(), ui->saturationSlider->value(),
-                   ui->brightnessSlider->value());
-    updateColor(m_color);
+    if (!m_updatingColor) {
+        updateColor(QColor::fromHsv(ui->hueSlider->value(),
+                                    ui->saturationSlider->value(),
+                                    ui->brightnessSlider->value()));
+    }
 }
 
 void ColorPickerDialog::updateHueSlider() {
@@ -79,19 +70,20 @@ void ColorPickerDialog::updateHueSlider() {
          {255.0 / 255.0, QColor::fromHsv(ui->hueSlider->value(), 255, 255)}});
 }
 
-void ColorPickerDialog::updateColor(QColor color) {
-    ui->hueSlider->setValue(color.hsvHue());
-    ui->saturationSlider->setGradientStops(
-        {{0.0 / 255.0, QColor::fromHsv(ui->hueSlider->value(), 0, 255)},
-         {255.0 / 255.0, QColor::fromHsv(ui->hueSlider->value(), 255, 255)}});
-    ui->brightnessSlider->setGradientStops(
-        {{0.0 / 255.0, QColor::fromHsv(ui->hueSlider->value(), 255, 0)},
-         {255.0 / 255.0, QColor::fromHsv(ui->hueSlider->value(), 255, 255)}});
-    ui->saturationSlider->setValue(color.hsvSaturation());
-    ui->brightnessSlider->setValue(color.value());
-    ui->leColor->setText(color.name());
-    ui->wcolor->setStyleSheet(QStringLiteral("background-color: ") +
-                              color.name());
+void ColorPickerDialog::updateColor(const QColor &color) {
+    {
+        const QScopedValueRollback updating(m_updatingColor, true);
+        m_color = color;
+        if (color.hsvHue() >= 0) {
+            ui->hueSlider->setValue(color.hsvHue());
+        }
+        ui->saturationSlider->setValue(color.hsvSaturation());
+        ui->brightnessSlider->setValue(color.value());
+        updateHueSlider();
+        const auto name = color.name();
+        ui->leColor->setText(name);
+        ui->wcolor->setStyleSheet(QStringLiteral("background-color: ") + name);
+    }
     Q_EMIT sigOnColorChanged();
 }
 
@@ -105,22 +97,31 @@ void ColorPickerDialog::setColor(const QColor &newColor) {
     updateColor(newColor);
 }
 
-int ColorPickerDialog::exec() { return m_dialog->exec(); }
+int ColorPickerDialog::exec() {
+    auto *parent = parentWidget();
+    FramelessDialogBase dialog(parent);
+    dialog.buildUpContent(this);
+    Utilities::moveToCenter(&dialog);
+    m_dialog = &dialog;
+    const auto result = dialog.exec();
+    m_dialog = nullptr;
+    setParent(parent);
+    return result;
+}
 
-void ColorPickerDialog::on_leColor_editingFinished() {
+void ColorPickerDialog::applyColorText() {
     QColor color(ui->leColor->text());
     if (color.isValid()) {
-        setColor(color);
+        updateColor(color);
     }
 }
 
-void ColorPickerDialog::on_buttonBox_clicked(QAbstractButton *button) {
+void ColorPickerDialog::handleButtonClick(QAbstractButton *button) {
     if (button == ui->buttonBox->button(QDialogButtonBox::Ok)) {
         m_dialog->done(1);
     } else if (button == ui->buttonBox->button(QDialogButtonBox::Cancel)) {
         m_dialog->done(0);
     } else if (button == ui->buttonBox->button(QDialogButtonBox::Reset)) {
-        m_color = m_oldColor;
         updateColor(m_oldColor);
     } else {
         Q_ASSERT(false);

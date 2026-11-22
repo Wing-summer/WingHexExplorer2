@@ -18,12 +18,10 @@
 #ifndef SCRIPTSETTINGDIALOG_H
 #define SCRIPTSETTINGDIALOG_H
 
+#include <QListWidgetItem>
 #include <QWidget>
 
 #include "WingPlugin/settingpage.h"
-
-#include "class/util/changedstringlist.h"
-#include "luau/runtime/scriptmanager.h"
 
 namespace Ui {
 class ScriptSettingDialog;
@@ -39,18 +37,11 @@ public:
 private:
     Ui::ScriptSettingDialog *ui;
 
-    QStringList m_originalUsrHideCats;
-    QStringList m_originalSysHideCats;
-
-    ChangedStringList m_usrHideCats;
-    ChangedStringList m_sysHideCats;
-
-private:
     void loadData();
-    bool addCatagory(const ScriptManager::ScriptDirMeta &meta, bool isUser,
-                     bool hidden);
-
-    void createPluginStandardMenu();
+    void saveCategories();
+    void updateCategoryDetails(QListWidgetItem *item);
+    void updateSaveButton();
+    void createCategoryMenu();
 
     // SettingPage interface
 public:

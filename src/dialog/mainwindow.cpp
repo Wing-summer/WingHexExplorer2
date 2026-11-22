@@ -17,6 +17,7 @@
 
 #include "mainwindow.h"
 
+#include <algorithm>
 #include <initializer_list>
 
 #include <QAction>
@@ -54,6 +55,7 @@
 #include "class/application/startuptrace.h"
 #include "class/application/uiservices.h"
 #include "class/application/wingupdater.h"
+#include "class/file/recenthistory.h"
 #include "class/file/workspacemanager.h"
 #include "class/layout/layoutmanager.h"
 #include "class/plugin/pluginsystem.h"
@@ -78,6 +80,7 @@
 #include "finddialog.h"
 #include "luau/luauvariableregistry.h"
 #include "luau/runtime/scriptmachine.h"
+#include "luau/runtime/scriptmanager.h"
 #include "metadialog.h"
 #include "metaheaderdialog.h"
 #include "settings/diffsettingdialog.h"
@@ -288,7 +291,7 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
         splash->setInfoText(tr("Initializing recent files"));
     }
 
-    m_recentmanager = new RecentFileManager(m_recentMenu, false);
+    m_recentmanager = RecentHistory::createHexHistory(m_recentMenu, this);
     connect(m_recentmanager, &RecentFileManager::sigOnRecentFileTriggered, this,
             [this](const RecentFileManager::RecentInfo &rinfo) {
                 EditorView *editor = nullptr;
@@ -319,7 +322,7 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
                     if (ret != ErrFile::AlreadyOpened) {
                         Q_ASSERT(editor);
                         editor->setTabToolTip(
-                            RecentFileManager::getDisplayTooltip(rinfo, false));
+                            RecentHistory::getDisplayTooltip(rinfo, false));
                         editor->setStringEncoding(QStringConverter::Encoding(
                             qBound(0u, rinfo.lastUseEncoding,
                                    uint(QStringConverter::LastEncoding) - 1)));
@@ -332,7 +335,7 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
                     }
                 }
             });
-    m_recentmanager->apply(this, SettingManager::instance().recentHexFiles());
+    m_recentmanager->apply(SettingManager::instance().recentHexFiles());
     startupPhases.checkpoint("mainwindow.recent_files");
 
     // Don't setup it too early, because the plugin can register script
@@ -431,13 +434,6 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
                 m_decstrlim = v;
                 on_selectionChanged();
             });
-
-    // ok, build up the dialog of setting
-    if (splash) {
-        splash->setInfoText(tr("Initializing settings"));
-    }
-    buildUpSettingDialog();
-    startupPhases.checkpoint("mainwindow.settings_pages");
 
     // we start to installing plugin widgets
     if (splash) {
@@ -1746,13 +1742,6 @@ RibbonTabContent *MainWindow::buildPluginPage(RibbonTabContent *tab) {
             shortcuts.keySequence(QKeySequences::Key::SETTING_PLUGIN));
     }
 
-    {
-        auto pannel = tab->addGroup(tr("Plugin actions"));
-        pannel->setVisible(false);
-        connect(pannel, &RibbonButtonGroup::sigOnEmptyStatusChanged, this,
-                [pannel](bool isEmpty) { pannel->setVisible(!isEmpty); });
-        m_pluginSettingsGroup = pannel;
-    }
     return tab;
 }
 
@@ -1781,6 +1770,7 @@ RibbonTabContent *MainWindow::buildSettingPage(RibbonTabContent *tab) {
 
     if (set.enablePlugin()) {
         auto pannel = tab->addGroup(tr("Plugin settings"));
+        m_pluginSettingsGroup = pannel;
         pannel->setVisible(false);
         connect(pannel, &RibbonButtonGroup::sigOnEmptyStatusChanged, this,
                 [pannel](bool isEmpty) { pannel->setVisible(!isEmpty); });
@@ -1819,63 +1809,67 @@ RibbonTabContent *MainWindow::buildAboutPage(RibbonTabContent *tab) {
     return tab;
 }
 
-void MainWindow::buildUpSettingDialog() {
-    // Plugin registration is complete here. Freeze page order and Ribbon
-    // actions now; construct the host settings tree only on first use.
-    QStringList usedIDs{"General", "Editor", "Plugin", "Script", "Others"};
-    QList<SettingPage *> acceptedPages;
-    for (const auto &page : std::as_const(m_settingPages)) {
-        auto name = page->name();
-        auto id = page->id();
-
-        // check
-        if (id.isEmpty()) {
-            id = name;
-            auto plg = reinterpret_cast<IWingPlugin *>(
-                page->property("__PLG__").value<quintptr>());
-            Logger::warning(QStringLiteral("[") +
-                            QString::fromUtf8(plg->metaObject()->className()) +
-                            QStringLiteral("::") + name + QStringLiteral("] ") +
-                            QStringLiteral(":") +
-                            tr("The page ID is empty. Attempting to use the "
-                               "name as the ID."));
-        }
-
-        if (usedIDs.contains(id, Qt::CaseInsensitive)) {
-            auto plg = reinterpret_cast<IWingPlugin *>(
-                page->property("__PLG__").value<quintptr>());
-            Logger::critical(QStringLiteral("[") +
-                             QString::fromUtf8(plg->metaObject()->className()) +
-                             QStringLiteral("::") + name +
-                             QStringLiteral("] ") + QStringLiteral(":") +
-                             tr("Duplicate ID names on the settings page have "
-                                "been ignored during loading."));
-            continue;
-        }
-
-        // Retain ownership until the deferred settings stack adopts it.
-        page->setParent(this);
-        page->hide();
-        // Registration-time notifications must also work before the lazy
-        // dialog exists. Keep the existing translation context and toast.
-        connect(page, &SettingPage::optionNeedRestartChanged, this,
-                [this, page] {
-                    Toast::toast(m_setdialog ? m_setdialog->window() : this,
-                                 page->categoryIcon().pixmap(200, 200),
-                                 SettingDialog::tr("Restart the application to "
-                                                   "apply these changes"));
-                });
-        acceptedPages.append(page);
-        if (page->showInRibbon()) {
-            auto icon = page->categoryIcon();
-            addPannelAction(m_pluginSettingsGroup, icon, name, [this, page] {
-                ensureSettingsDialog();
-                m_setdialog->showConfig(page);
-            });
-        }
-        usedIDs.append(id);
+void MainWindow::registerPluginSettingPage(IWingPlugin *plugin,
+                                           SettingPage *page) {
+    const auto name = page->name();
+    const auto declaredId = page->id();
+    const auto id = declaredId.isEmpty() ? name : declaredId;
+    const auto logPrefix =
+        QStringLiteral("[%1::%2] ")
+            .arg(QString::fromUtf8(plugin->metaObject()->className()), name);
+    if (declaredId.isEmpty()) {
+        Logger::warning(logPrefix +
+                        tr("The page ID is empty. Attempting to use the "
+                           "name as the ID."));
     }
-    m_settingPages = acceptedPages;
+
+    const QStringList builtInIds{
+        QStringLiteral("General"), QStringLiteral("Editor"),
+        QStringLiteral("Plugin"),  QStringLiteral("Script"),
+        QStringLiteral("Diff"),    QStringLiteral("Others")};
+    const auto matchesId = [&id](const SettingPage *registered) {
+        return id.compare(SettingDialog::pageId(registered),
+                          Qt::CaseInsensitive) == 0;
+    };
+    if (builtInIds.contains(id, Qt::CaseInsensitive) ||
+        std::any_of(m_settingPages.cbegin(), m_settingPages.cend(),
+                    matchesId)) {
+        Logger::critical(logPrefix +
+                         tr("Duplicate ID names on the settings page have "
+                            "been ignored during loading."));
+        return;
+    }
+
+    // The settings dialog adopts the page when it is first opened.
+    page->setParent(this);
+    page->hide();
+    connect(page, &SettingPage::optionNeedRestartChanged,
+            &m_pluginSettingConnections, [this, page] {
+                if (!m_setdialog) {
+                    SettingDialog::showRestartNotice(
+                        this, page->categoryIcon().pixmap(200, 200));
+                }
+            });
+    m_settingPages.append(page);
+    if (m_setdialog) {
+        m_setdialog->addPage(page, m_otherSettingsPage);
+    }
+    QPointer<QToolButton> button;
+    if (m_pluginSettingsGroup && page->showInRibbon()) {
+        button = addPannelAction(m_pluginSettingsGroup, page->categoryIcon(),
+                                 name, [this, page] {
+                                     ensureSettingsDialog();
+                                     m_setdialog->showConfig(page);
+                                 });
+    }
+    connect(page, &QObject::destroyed, &m_pluginSettingConnections,
+            [this, page, button] {
+                m_settingPages.removeAll(page);
+                if (button) {
+                    m_pluginSettingsGroup->removeButton(button);
+                    delete button.data();
+                }
+            });
 }
 
 void MainWindow::ensureSettingsDialog() {
@@ -1888,40 +1882,16 @@ void MainWindow::ensureSettingsDialog() {
                                         ThemeManager::StandardIcon::Settings),
                                     tr("Application settings"), this);
 
-    auto generalPage = new GeneralSettingDialog(m_setdialog);
-    connect(generalPage, &SettingPage::optionNeedRestartChanged, m_setdialog,
-            QOverload<>::of(&SettingDialog::toastTakeEffectReboot));
-    m_setdialog->addPage(generalPage);
-
-    auto editorPage = new EditorSettingDialog(m_setdialog);
-    connect(editorPage, &SettingPage::optionNeedRestartChanged, m_setdialog,
-            QOverload<>::of(&SettingDialog::toastTakeEffectReboot));
-    m_setdialog->addPage(editorPage);
-
-    auto plgPage = new PluginSettingDialog(m_setdialog);
-    connect(plgPage, &SettingPage::optionNeedRestartChanged, m_setdialog,
-            QOverload<>::of(&SettingDialog::toastTakeEffectReboot));
-    m_setdialog->addPage(plgPage);
-
-    auto scriptPage = new ScriptSettingDialog(m_setdialog);
-    connect(scriptPage, &SettingPage::optionNeedRestartChanged, m_setdialog,
-            QOverload<>::of(&SettingDialog::toastTakeEffectReboot));
-    m_setdialog->addPage(scriptPage);
-
-    auto diffPage = new DiffSettingDialog(m_setdialog);
-    m_setdialog->addPage(diffPage);
-
-    auto otherPage = new OtherSettingsDialog(m_setdialog);
-
-    for (const auto &page : std::as_const(m_settingPages)) {
+    m_setdialog->addPage(new GeneralSettingDialog(m_setdialog));
+    m_setdialog->addPage(new EditorSettingDialog(m_setdialog));
+    m_setdialog->addPage(new PluginSettingDialog(m_setdialog));
+    m_setdialog->addPage(new ScriptSettingDialog(m_setdialog));
+    m_setdialog->addPage(new DiffSettingDialog(m_setdialog));
+    for (auto *page : std::as_const(m_settingPages)) {
         m_setdialog->addPage(page);
     }
-    m_settingPages.clear();
-    m_settingPages.squeeze();
-
-    connect(otherPage, &SettingPage::optionNeedRestartChanged, m_setdialog,
-            QOverload<>::of(&SettingDialog::toastTakeEffectReboot));
-    m_setdialog->addPage(otherPage);
+    m_otherSettingsPage = new OtherSettingsDialog(m_setdialog);
+    m_setdialog->addPage(m_otherSettingsPage);
 
     m_setdialog->build();
     auto ge = set.settingsLayout();
@@ -1931,9 +1901,6 @@ void MainWindow::ensureSettingsDialog() {
     connect(m_setdialog, &SettingDialog::sigOnClosing, this, [this]() {
         SettingManager::instance().setSettingsLayout(m_setdialog->saveLayout());
     });
-
-    // Script settings contain two complete editor previews. Construct them
-    // only when the scripting window or its settings are actually requested.
 }
 
 void MainWindow::ensureScriptSettingsDialog() {
@@ -1944,58 +1911,79 @@ void MainWindow::ensureScriptSettingsDialog() {
 }
 
 void MainWindow::installPluginEditorWidgets() {
-    QMap<QString, QPair<IWingPlugin *, QAction *>> names;
-
-    auto &log = Logger::instance();
-    auto menu = m_toolBtneditors[EDITOR_WINS]->menu();
-
-    decltype(m_editorViewWidgets) newEditorViewWidgets;
-    for (auto p = m_editorViewWidgets.constKeyValueBegin();
-         p != m_editorViewWidgets.constKeyValueEnd(); ++p) {
-        decltype(newEditorViewWidgets)::mapped_type newCreatorList;
-        for (const auto &wctor : p->second) {
-            updateUI();
-
-            auto id = wctor->id();
-            if (names.contains(id)) {
-                log.critical(tr("Plugin %1 contains a duplicate ID (%2) that "
-                                "is already registered by plugin %3")
-                                 .arg(p->first->pluginName(), id,
-                                      names[id].first->pluginName()));
-                continue;
-            }
-
-            auto icon = wctor->icon();
-            if (icon.isNull()) {
-                icon = ThemeManager::instance().standardIcon(
-                    ThemeManager::StandardIcon::Window);
-            }
-            auto name = wctor->name().trimmed();
-            if (name.isEmpty()) {
-                name = p->first->pluginName();
-            }
-            auto a = newAction(icon, name, [this, id] {
-                auto editor = currentEditor();
-                if (editor == nullptr) {
-                    return;
-                }
-                editor->switchView(id);
-            });
-            a->setProperty("__ID__", id);
-
-            names.insert(id, qMakePair(p->first, a));
-            newCreatorList.append(wctor);
-        }
-
-        for (const auto &item : std::as_const(names)) {
-            menu->addAction(item.second);
-        }
-
-        newEditorViewWidgets.insert(p->first, newCreatorList);
-        updateUI();
+    const auto pending = std::exchange(m_editorViewWidgets, {});
+    for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
+        registerPluginEditorWidgets(it.key(), it.value());
     }
+}
 
-    m_editorViewWidgets = newEditorViewWidgets;
+void MainWindow::registerPluginEditorWidgets(
+    IWingPlugin *plugin,
+    const QList<QSharedPointer<WingEditorViewWidget::Creator>> &creators) {
+    QMap<QString, IWingPlugin *> names;
+    for (auto it = m_editorViewWidgets.cbegin();
+         it != m_editorViewWidgets.cend(); ++it) {
+        for (const auto &creator : it.value()) {
+            names.insert(creator->id(), it.key());
+        }
+    }
+    auto *menu = m_toolBtneditors[EDITOR_WINS]->menu();
+    for (const auto &creator : creators) {
+        const auto id = creator->id();
+        if (names.contains(id)) {
+            Logger::critical(tr("Plugin %1 contains a duplicate ID (%2) that "
+                                "is already registered by plugin %3")
+                                 .arg(plugin->pluginName(), id,
+                                      names.value(id)->pluginName()));
+            continue;
+        }
+        auto icon = creator->icon();
+        if (icon.isNull()) {
+            icon = ThemeManager::instance().standardIcon(
+                ThemeManager::StandardIcon::Window);
+        }
+        auto name = creator->name().trimmed();
+        if (name.isEmpty()) {
+            name = plugin->pluginName();
+        }
+        auto *action = newAction(icon, name, [this, id] {
+            if (auto *editor = currentEditor()) {
+                editor->switchView(id);
+            }
+        });
+        action->setProperty("__ID__", id);
+        action->setProperty("__WING_SCRIPT_PLUGIN__", quintptr(plugin));
+        menu->addAction(action);
+        names.insert(id, plugin);
+        m_editorViewWidgets[plugin].append(creator);
+        if (!m_initializing) {
+            for (auto *editor : EditorView::instances()) {
+                installEditorViewWidget(editor, creator);
+            }
+        }
+    }
+}
+
+void MainWindow::installEditorViewWidget(
+    EditorView *editor,
+    const QSharedPointer<WingEditorViewWidget::Creator> &creator) {
+    auto *view = creator->create(editor);
+    if (!view) {
+        return;
+    }
+    if (view->creator() != creator) {
+        Logger::warning(
+            tr("[%1|%2] The editor view widget has an unexpected creator")
+                .arg(creator->id(), creator->name()));
+        view->deleteLater();
+        return;
+    }
+    auto icon = creator->icon();
+    if (icon.isNull()) {
+        icon = ThemeManager::instance().standardIcon(
+            ThemeManager::StandardIcon::Window);
+    }
+    editor->registerView(creator->id(), view, icon);
 }
 
 void MainWindow::registerGlobalSwitchViewLoop() {
@@ -3244,7 +3232,7 @@ void MainWindow::on_settingCompare() {
 
 void MainWindow::on_settingGeneral() {
     ensureSettingsDialog();
-    m_setdialog->showConfig(0);
+    m_setdialog->showConfig(QStringLiteral("General"));
 }
 
 void MainWindow::on_settingScript() {
@@ -3254,7 +3242,7 @@ void MainWindow::on_settingScript() {
 
 void MainWindow::on_settingPlugin() {
     ensureSettingsDialog();
-    m_setdialog->showConfig(2);
+    m_setdialog->showConfig(QStringLiteral("Plugin"));
 }
 
 void MainWindow::on_about() { AboutSoftwareDialog().exec(); }
@@ -3410,21 +3398,7 @@ void MainWindow::registerEditorView(EditorView *editor, const QString &ws) {
     for (auto p = m_editorViewWidgets.constKeyValueBegin();
          p != m_editorViewWidgets.constKeyValueEnd(); p++) {
         for (const auto &w : p->second) {
-            auto v = w->create(editor);
-            if (v->creator() != w) {
-                Logger::warning(tr("[%1|%2] The editor view widget has an "
-                                   "unexpected creator")
-                                    .arg(w->id(), w->name()));
-                v->deleteLater();
-                continue;
-            }
-            auto id = w->id();
-            auto icon = w->icon();
-            if (icon.isNull()) {
-                icon = ThemeManager::instance().standardIcon(
-                    ThemeManager::StandardIcon::Window);
-            }
-            editor->registerView(id, v, icon);
+            installEditorViewWidget(editor, w);
         }
     }
 
@@ -4102,11 +4076,9 @@ ErrFile MainWindow::closeEditor(EditorView *editor, bool force) {
     return ErrFile::Success;
 }
 
-void MainWindow::openScriptFile(const QString &filename, SplashDialog *splash) {
+void MainWindow::openScriptDocument(const QString &path, SplashDialog *splash) {
     createScriptDialog(splash);
-    if (auto e = m_scriptDialog->openFileWithFeedback(filename)) {
-        m_scriptDialog->addRecentFile(e, filename);
-    }
+    m_scriptDialog->openDocumentWithHistory(path);
     QTimer::singleShot(100, this, [this] { m_scriptDialog->raise(); });
 }
 
@@ -4666,8 +4638,7 @@ void MainWindow::addRecentFile(EditorView *editor, const QString &fileName,
     info.isWorkSpace = isWorkspace;
     if (editor) {
         info.lastUseEncoding = editor->stringEncoding();
-        editor->setTabToolTip(
-            RecentFileManager::getDisplayTooltip(info, false));
+        editor->setTabToolTip(RecentHistory::getDisplayTooltip(info, false));
     }
     m_recentmanager->addRecentFile(info);
 }
@@ -4775,6 +4746,14 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         return;
     }
     auto &sm = ScriptMachine::instance();
+    if (sm.hasPluginSession()) {
+        if (ScriptingDialog::requestStop(sm, this) && sm.isPluginStopping()) {
+            connect(&sm, &ScriptMachine::sigOnPluginSessionStopped, this,
+                    &QWidget::close, Qt::SingleShotConnection);
+        }
+        event->ignore();
+        return;
+    }
     const bool approved = m_backgroundCloseState == BackgroundCloseState::Ready;
     m_backgroundCloseState = BackgroundCloseState::Idle;
     if (!approved) {

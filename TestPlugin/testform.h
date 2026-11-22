@@ -49,45 +49,45 @@ public:
     ~TestForm();
 
 private slots:
-    void on_btnSendLog_clicked();
+    void sendLog();
 
-    void on_btnSendToast_clicked();
+    void sendToast();
 
-    void on_btnAboutQt_clicked();
+    void showAboutQt();
 
-    void on_btnQuestion_clicked();
+    void showQuestion();
 
-    void on_btnWarning_clicked();
+    void showWarning();
 
-    void on_btnCritical_clicked();
+    void showCritical();
 
-    void on_btnAbout_clicked();
+    void showAbout();
 
-    void on_btnMsgBox_clicked();
+    void showMsgBox();
 
-    void on_btnText_clicked();
+    void showText();
 
-    void on_btnMultiLineText_clicked();
+    void showMultiLineText();
 
-    void on_btnItem_clicked();
+    void showItem();
 
-    void on_btnInt_clicked();
+    void showInt();
 
-    void on_btnDouble_clicked();
+    void showDouble();
 
-    void on_btnExistingDirectory_clicked();
+    void showExistingDirectory();
 
-    void on_btnOpenFileName_clicked();
+    void showOpenFileName();
 
-    void on_btnOpenFileNames_clicked();
+    void showOpenFileNames();
 
-    void on_btnSaveFileName_clicked();
+    void showSaveFileName();
 
-    void on_btnGetColor_clicked();
+    void showGetColor();
 
-    void on_btnStatusVisible_clicked();
+    void showStatusVisible();
 
-    void on_btnStatusInvisible_clicked();
+    void showStatusInvisible();
 
 private:
     void initLogCombo();

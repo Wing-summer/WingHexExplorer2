@@ -122,8 +122,9 @@ QVector<QPair<int, int>> LuauFile::addRef(LuaFileRef ref) {
     }
 
     for (auto &[_, bp] : m_breakpoints) {
-        const auto originLine = bp.enable(ref.state, ref.fileRef, true);
-        if (originLine >= 0) {
+        const auto originLine = bp.line();
+        const auto enabled = bp.enable(ref.state, ref.fileRef, true);
+        if (enabled >= 0) {
             if (originLine != bp.line()) {
                 adjustedLines.append(qMakePair(originLine, bp.line()));
             }

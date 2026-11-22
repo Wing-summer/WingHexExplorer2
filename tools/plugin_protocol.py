@@ -6,7 +6,7 @@ import pathlib
 import re
 
 
-def generate(root: pathlib.Path, output: pathlib.Path) -> None:
+def generate(root: pathlib.Path, output: pathlib.Path) -> str:
     """Emit a validated callback contract, helpers and deployable definitions."""
     protocol = json.loads((root / "codegen/plugin_protocol.json").read_text())
     callbacks = protocol["callbacks"]
@@ -18,7 +18,7 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> None:
         flags = [str(entry.get(key, False)).lower() for key in ("required", "device_only", "ordinary_only")]
         header.append('{"' + entry["name"] + '", ' + ", ".join(flags) + ', "' + entry["returns"] + '"},')
     header.append("};")
-    base = ["local Base = {}", "Base.__index = Base", "function Base:extend() local child = {}; child.__index = child; return setmetatable(child, self) end", "function Base:new() return setmetatable({}, self) end"]
+    base = ["local plugin = ...", "local Base = {}", "Base.__index = Base", "function Base:extend() local child = {}; child.__index = child; return setmetatable(child, self) end", "function Base:new() return setmetatable({}, self) end"]
     base.extend(["local Ordinary = Base:extend()", "local Device = Base:extend()"] )
     for entry in callbacks:
         if "default" in entry:
@@ -53,9 +53,9 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> None:
     definitions.extend([
         "type WingRibbonDescription = {category: string, display_name: string, toolboxes: {{name: string, tools: {_qt_QToolButton}}}}",
         "type WingDockDescription = {id: string, name: string, widget: _qt_QWidget, area: number?}",
-        "type WingSettingDescription = {id: string, name: string, widget: _qt_QWidget, restore: ((self: WingSettingDescription) -> ())?, discard: ((self: WingSettingDescription) -> ())?, contain_unsaved_changes: ((self: WingSettingDescription) -> boolean)?, highlight_unsaved_change: ((self: WingSettingDescription) -> ())?}",
-        "type WingViewState = {widget: _qt_QWidget, load_state: ((self: WingViewState, state: string | bytearray) -> ())?, save_state: ((self: WingViewState) -> (string | bytearray))?, has_unsaved_state: ((self: WingViewState) -> boolean)?, set_saved: ((self: WingViewState) -> ())?, toggled: ((self: WingViewState, visible: boolean) -> ())?, on_closing: ((self: WingViewState) -> boolean)?, on_work_space_notify: ((self: WingViewState, workspace: boolean) -> ())?}",
-        "type WingViewFactory = {id: string, name: string, create: (self: WingViewFactory) -> WingViewState}",
+        "export type WingSettingDescription = {read id: string, read name: string, read icon: (host.Icon | string)?, read show_in_ribbon: boolean?, read widget: _qt_QWidget, read restore: ((self: WingSettingDescription) -> ())?, read discard: ((self: WingSettingDescription) -> ())?, read contain_unsaved_changes: ((self: WingSettingDescription) -> boolean)?, read highlight_unsaved_change: ((self: WingSettingDescription) -> ())?}",
+        "export type WingViewState = {read widget: _qt_QWidget, read load_state: ((self: WingViewState, state: string | bytearray) -> ())?, read save_state: ((self: WingViewState) -> (string | bytearray))?, read has_unsaved_state: ((self: WingViewState) -> boolean)?, read set_saved: ((self: WingViewState) -> ())?, read toggled: ((self: WingViewState, visible: boolean) -> ())?, read on_closing: ((self: WingViewState) -> boolean)?, read on_work_space_notify: ((self: WingViewState, workspace: boolean) -> ())?}",
+        "export type WingViewFactory = {read id: string, read name: string, read icon: (host.Icon | string)?, read create: (self: WingViewFactory) -> WingViewState}",
     ])
     for name in ("Plugin", "DevicePlugin"):
         definitions.append("type Wing" + name + " = {")
@@ -66,9 +66,9 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> None:
             definitions.append("    " + entry["name"] + ": (" + ", ".join(arguments) + ") -> " + entry["returns"] + ",")
         definitions.append("}")
         definitions.append("type Wing" + name + "Class = Wing" + name + " & { extend: <T>(self: T) -> T, new: <T>(self: T) -> T }")
-    common = "info: {Id: string, SDK: number | Integer64, Version: string, [string]: unknown}, log: typeof(log), toast: PluginToast, " + ", ".join(helper_types)
-    definitions.append("export type PluginAPI = { Plugin: WingPluginClass, reader: typeof(reader), ctl: typeof(ctl), " + common + " }")
-    definitions.append("export type DevicePluginAPI = { DevicePlugin: WingDevicePluginClass, " + common + ", io: {open_file: (path: string | ustring, mode: number) -> _ext__plugin_device_types_IODevice, wrap: (handle: string | ustring) -> _ext__plugin_device_types_IODevice}, IODevice: {} }")
+    common = "info: {Id: string, SDK: number | Integer64, Version: string, name: string?, description: string?, [string]: unknown}, log: typeof(log), toast: PluginToast, " + ", ".join(helper_types)
+    definitions.append("export type PluginAPI = { Plugin: WingPluginClass, DevicePlugin: nil, io: nil, IODevice: nil, reader: typeof(reader), ctl: typeof(ctl), " + common + " }")
+    definitions.append("export type DevicePluginAPI = { DevicePlugin: WingDevicePluginClass, Plugin: nil, reader: nil, ctl: nil, " + common + ", io: {open_file: (path: string | ustring, mode: number) -> _ext__plugin_device_types_IODevice, wrap: (handle: string | ustring) -> _ext__plugin_device_types_IODevice}, IODevice: {} }")
     manifest = json.loads((output / "manifest.json").read_text()) if (output / "manifest.json").exists() else {}
     preload = set(manifest.get("definition_preload", []))
     required = set(re.findall(r"\b_(?:qt|ext)_[A-Za-z0-9_]+", "\n".join(definitions)))
@@ -95,14 +95,9 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> None:
             modules[provider] = "pluginTypes" + str(len(modules))
             imports.append('local ' + modules[provider] + ' = require("./' + provider + '")')
         imports.append("type " + symbol + " = " + modules[provider] + "." + symbol)
-    definitions = imports + definitions + ["return {}"]
+    definitions = ["--!strict", 'local host = require("@b/winghex")', *imports,
+                   *definitions,
+                   "return (nil :: any) :: (PluginAPI | DevicePluginAPI)"]
     filename = "WingLuauBind_plugin_protocol.d.luau"
     (output / "definitions" / filename).write_text("\n".join(definitions) + "\n")
-    copy = output / "copy_definitions.cmake"
-    source = copy.read_text()
-    addition = 'list(APPEND _expected "' + filename + '")\n'
-    if addition not in source:
-        source = source.replace("file(GLOB", addition + "file(GLOB", 1)
-        if addition not in source:
-            source = source.replace("foreach(_file", addition + "foreach(_file", 1)
-    copy.write_text(source)
+    return filename

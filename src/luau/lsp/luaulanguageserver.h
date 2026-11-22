@@ -20,28 +20,29 @@
 
 #include <functional>
 #include <memory>
+#include <type_traits>
 #include <unordered_map>
 
 #include <QFileInfo>
+#include <QFuture>
 #include <QHash>
+#include <QMutex>
 #include <QSet>
 #include <QStringList>
 #include <QTextDocument>
+#include <QThread>
 
 #include "Luau/Autocomplete.h"
 #include "Luau/Documentation.h"
 #include "Luau/Frontend.h"
+#include "Luau/ToString.h"
 #include "Luau/TypeCheckLimits.h"
 
 #include "lsp.h"
+#include "luau/luaumoduleresolver.h"
 #include "luau/scriptsymbol.h"
-#include "luau/wingluaurequire.h"
 #include "semantictokensvisitor.h"
 #include "typedisplay.h"
-
-namespace Luau {
-struct ToStringOptions;
-}
 
 class LuauLanguageServer : public QObject,
                            Luau::FileResolver,
@@ -55,6 +56,7 @@ public:
     struct InitializationOptions {
         Luau::Mode defaultMode = Luau::Mode::Nonstrict;
         QStringList readCfgRoots;
+        QStringList scriptStoreRoots;
         QHash<QString, QString> definitionsFiles;
         QHash<QString, QString> builtinModuleFiles;
         QString symbolCatalogFile;
@@ -65,6 +67,7 @@ public:
     };
 
     explicit LuauLanguageServer();
+    virtual ~LuauLanguageServer() override;
     static LuauLanguageServer &instance();
 
 public:
@@ -72,24 +75,39 @@ public:
     void onSaveDocument(const lsp::DocumentUri &uri);
     void onCloseDocument(const lsp::DocumentUri &uri);
     void onUpdateDocument(const lsp::DocumentUri &uri, QTextDocument *document);
+    void postDocumentAnalysis(const lsp::DocumentUri &uri, QString source,
+                              std::optional<quint64> revision = std::nullopt);
+    void postCloseDocument(const lsp::DocumentUri &uri);
+    void postProjectRoot(const QString &root);
 
 signals:
     void sigOnInitialized();
-    void sigOnPublishDiagnostic(const lsp::DocumentUri &,
-                                const QVector<lsp::Diagnostic> &);
+    void sigOnPublishDiagnostic(const lsp::DocumentUri &uri,
+                                const QVector<lsp::Diagnostic> &diagnostics,
+                                quint64 revision);
+    void sigOnDocumentAnalyzed(const lsp::DocumentUri &uri, quint64 revision,
+                               const QVector<SemanticToken> &tokens);
 
 public:
     QVector<lsp::CompletionItem>
     completion(const lsp::CompletionParams &params,
                const LSPCancellationToken &cancellationToken);
 
+    QFuture<QVector<lsp::CompletionItem>>
+    requestCompletion(lsp::CompletionParams params,
+                      LSPCancellationToken cancellationToken);
+
     std::optional<lsp::SignatureHelp>
     signatureHelp(const lsp::SignatureHelpParams &params,
                   const LSPCancellationToken &cancellationToken);
 
+    QFuture<std::optional<lsp::SignatureHelp>>
+    requestSignatureHelp(lsp::SignatureHelpParams params);
+
     std::optional<lsp::Hover>
     hover(const lsp::HoverParams &params,
           const LSPCancellationToken &cancellationToken);
+    QFuture<std::optional<lsp::Hover>> requestHover(lsp::HoverParams params);
 
     QVector<SemanticToken>
     semanticTokens(const lsp::SemanticTokensParams &params,
@@ -105,8 +123,13 @@ public:
 
 public:
     void initialize(const InitializationOptions &options);
+    void setDevelopmentDefinitions(
+        const QStringList &files,
+        const WingScriptBind::ScriptSymbolCatalog &symbols);
+    void setProjectRoot(const QString &root);
 
-    enum class SymbolSource { Catalog, Global, Plugin };
+public:
+    enum class SymbolSource { Catalog, Global, Plugin, System };
     enum class SymbolCategory {
         Standard,
         Document,
@@ -136,6 +159,7 @@ public:
         bool hasChildren = false;
     };
 
+public:
     // A value snapshot of registered globals and types, independent of the
     // frontend type graph. Empty until initialization completes.
     QList<Symbol> globalSymbols();
@@ -143,6 +167,32 @@ public:
     QList<Symbol> symbolChildren(const Symbol &symbol);
 
 private:
+    template <typename Function>
+    inline auto invokeOnServer(Function function) {
+        if (QThread::currentThread() == thread()) {
+            return function();
+        }
+        using Result = decltype(function());
+        if constexpr (std::is_void_v<Result>) {
+            QMetaObject::invokeMethod(this, function,
+                                      Qt::BlockingQueuedConnection);
+        } else {
+            Result result;
+            QMetaObject::invokeMethod(
+                this, [&] { result = function(); },
+                Qt::BlockingQueuedConnection);
+            return result;
+        }
+    }
+
+    void updateDocument(const lsp::DocumentUri &uri, const QString &source,
+                        std::optional<quint64> revision = std::nullopt);
+    void invalidateDocument(const Luau::ModuleName &moduleName);
+    void scheduleAnalysis(const lsp::DocumentUri &uri);
+    void interruptAnalysis();
+    void publishAnalysis(const lsp::DocumentUri &uri,
+                         std::optional<quint64> revision,
+                         const LSPCancellationToken &token = {});
     Symbol createGlobalSymbol(const QString &name, Luau::TypeId type,
                               lsp::CompletionItemKind kind,
                               LuauLsp::TypeDisplayOptions &options,
@@ -156,12 +206,12 @@ private:
         QTextDocument *document = nullptr;
         std::unique_ptr<QTextDocument> ownedDocument;
 
-        DocumentHandle() = default;
+        inline DocumentHandle() = default;
         DocumentHandle(lsp::DocumentUri uri, QTextDocument *document);
         DocumentHandle(lsp::DocumentUri uri,
                        std::unique_ptr<QTextDocument> document);
 
-        explicit operator bool() const { return document != nullptr; }
+        inline explicit operator bool() const { return document != nullptr; }
     };
 
     QTextDocument *getTextDocument(const Luau::ModuleName &moduleName);
@@ -191,15 +241,27 @@ private:
 
     QHash<QString, QString> m_builtinModuleFiles;
     QString m_symbolCatalogFile;
+
+    struct DefinitionScopeSnapshot {
+        decltype(Luau::Scope::bindings) bindings;
+        decltype(Luau::Scope::exportedTypeBindings) types;
+        decltype(Luau::Scope::privateTypeBindings) privateTypes;
+    };
+
+    std::optional<DefinitionScopeSnapshot> m_developmentScope;
+    QStringList m_developmentDefinitions;
     QStringList m_pluginDefinitionFiles;
     QHash<QString, QString> m_typeDisplayNames;
     QHash<QString, QList<Symbol>> m_symbolPages;
     QList<Symbol> m_pluginRoots;
     QHash<QString, QList<Symbol>> m_pluginPages;
     QList<Symbol> m_catalogRoots;
+    QList<Symbol> m_systemRoots;
     std::optional<QList<Symbol>> m_builtinRoots;
+    QString m_projectRoot;
     QStringList m_readAllowedCfgRoots;
-    std::unique_ptr<WingLuauRequire::ResolutionSession> m_requireResolver;
+    QStringList m_scriptStoreRoots;
+    std::unique_ptr<LuauModuleResolver> m_requireResolver;
     /// A registered definitions file passed by the client
     std::unordered_map<std::string, QString> m_definitionsFiles;
     /// A registered documentation file passed by the client
@@ -212,9 +274,34 @@ private:
     /// prepare it then.
     bool m_isReady = false;
 
+private:
     // Currently opened files where content is managed by client
-    mutable std::unordered_map<Luau::ModuleName, QTextDocument *>
-        m_managedFiles{};
+    struct CompletionSnapshot {
+        QString source;
+        lsp::Position position;
+        QVector<lsp::CompletionItem> items;
+    };
+
+    struct ManagedDocument {
+        std::unique_ptr<QTextDocument> snapshot;
+        std::optional<quint64> revision;
+        std::vector<Luau::ModuleName> dirtyDependents;
+        std::optional<CompletionSnapshot> completion;
+        bool analysisScheduled = false;
+    };
+
+    struct PendingDocument {
+        QString source;
+        std::optional<quint64> revision;
+    };
+
+private:
+    std::unordered_map<Luau::ModuleName, ManagedDocument> m_managedFiles;
+    QMutex m_pendingDocumentsMutex;
+    LSPCancellationToken m_activeAnalysis;
+    QHash<lsp::DocumentUri, std::shared_ptr<PendingDocument>>
+        m_pendingDocuments;
+    QSet<QString> m_definitionModuleDirectories;
     mutable std::unordered_map<QString, Luau::Config> m_configCache{};
 
     /// Whether the first-time configuration (platform, global types) have been
@@ -238,7 +325,8 @@ private:
               const Luau::TypeCheckLimits &limits) const override;
 
 private:
-    void documentDiagnostics(const Luau::ModuleName &moduleName);
+    void documentDiagnostics(const Luau::ModuleName &moduleName,
+                             const LSPCancellationToken &token = {});
 
     /// Compute a document diagnostics report for a single file (and potentially
     /// related files) By default, this is called by the client for an open
@@ -265,7 +353,8 @@ private:
                 const LSPCancellationToken &cancellationToken);
 
     void publishDiagnostics(const lsp::DocumentUri &uri,
-                            const QVector<lsp::Diagnostic> &diagnostic) const;
+                            const QVector<lsp::Diagnostic> &diagnostic,
+                            quint64 revision = 0) const;
 
 private:
     std::optional<QString> getDocumentationForAutocompleteEntry(
@@ -282,6 +371,7 @@ private:
 
     void
     initializeSymbolCatalog(const WingScriptBind::ScriptSymbolCatalog &plugins);
+    void initializeSystemSymbols(const QString &root);
     void configureTypeDisplay(LuauLsp::TypeDisplayOptions &options) const;
     void formatSymbolDeclaration(Symbol &symbol, Luau::TypeId type,
                                  LuauLsp::TypeDisplayOptions options);
@@ -324,7 +414,7 @@ private:
                   const Luau::TypeCheckLimits &limits) const;
 
     void loadConfig(
-        const Luau::Config &cfg, const QString &filePath,
+        const QString &filePath,
         const std::function<std::optional<std::string>(const std::string &)>
             &parse) const;
 

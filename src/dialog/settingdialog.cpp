@@ -24,6 +24,7 @@
 #include <QDataStream>
 #include <QMenu>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTimer>
 
 #include "class/settings/thememanager.h"
@@ -120,27 +121,77 @@ SettingDialog::SettingDialog(const QIcon &icon, const QString &title,
 }
 
 SettingDialog::~SettingDialog() {
+    for (auto *page : std::as_const(m_pages)) {
+        QObject::disconnect(page, nullptr, this, nullptr);
+    }
     delete ui;
     m_dialog->deleteLater();
 }
 
-void SettingDialog::addPage(WingHex::SettingPage *page) {
-    if (page == nullptr) {
+void SettingDialog::addPage(WingHex::SettingPage *page,
+                            WingHex::SettingPage *before) {
+    if (!page || m_pages.contains(page)) {
         return;
     }
-    m_pages << page;
+    const auto beforeRow = m_pages.indexOf(before);
+    const auto row = beforeRow >= 0 ? beforeRow : m_pages.size();
+    m_pages.insert(row, page);
+    connect(page, &QObject::destroyed, this,
+            [this, page] { removePage(page); });
+    connect(page, &WingHex::SettingPage::optionNeedRestartChanged, this,
+            &SettingDialog::onPageRestartRequired);
+    if (m_built) {
+        const QSignalBlocker blocker(ui->listWidget);
+        installPage(page, row);
+    }
+}
+
+void SettingDialog::removePage(WingHex::SettingPage *page) {
+    const auto row = m_pages.indexOf(page);
+    if (row < 0) {
+        return;
+    }
+    m_pages.removeAt(row);
+    if (m_built) {
+        const QSignalBlocker blocker(ui->listWidget);
+        delete ui->listWidget->takeItem(row);
+        ui->stackedWidget->removeWidget(page);
+        const auto current = ui->listWidget->currentRow();
+        if (current >= 0 && current < m_pages.size()) {
+            ui->stackedWidget->setCurrentWidget(m_pages.at(current));
+        }
+    }
+}
+
+QStringList SettingDialog::pageIds() const {
+    QStringList result;
+    for (const auto *page : m_pages) {
+        result.append(pageId(page));
+    }
+    return result;
+}
+
+QString SettingDialog::pageId(const WingHex::SettingPage *page) {
+    const auto id = page->id();
+    return id.isEmpty() ? page->name() : id;
+}
+
+void SettingDialog::installPage(WingHex::SettingPage *page, qsizetype row) {
+    auto *item = new QListWidgetItem(page->categoryIcon(), page->name());
+    item->setSizeHint(QSize(0, 40));
+    ui->listWidget->insertItem(row, item);
+    ui->stackedWidget->insertWidget(row, page);
 }
 
 void SettingDialog::build() {
-    for (const auto &page : std::as_const(m_pages)) {
-        auto name = page->name();
-        auto icon = page->categoryIcon();
-        auto item = new QListWidgetItem(icon, name);
-        item->setSizeHint(QSize(0, 40));
-        ui->listWidget->addItem(item);
-        ui->stackedWidget->addWidget(page);
+    if (m_built) {
+        return;
     }
-    if (m_pages.size()) {
+    m_built = true;
+    for (qsizetype row = 0; row < m_pages.size(); ++row) {
+        installPage(m_pages.at(row), row);
+    }
+    if (!m_pages.isEmpty()) {
         ui->listWidget->setCurrentRow(0);
     }
 }
@@ -158,19 +209,15 @@ void SettingDialog::showConfig(WingHex::SettingPage *page) {
 }
 
 void SettingDialog::showConfig(const QString &id) {
-    if (id.isEmpty()) {
-        ui->listWidget->setCurrentRow(0);
+    if (!id.isEmpty()) {
+        for (qsizetype row = 0; row < m_pages.size(); ++row) {
+            if (id.compare(pageId(m_pages.at(row)), Qt::CaseInsensitive) == 0) {
+                showConfig(row);
+                return;
+            }
+        }
     }
-    auto r = std::find_if(
-        m_pages.begin(), m_pages.end(), [id](const WingHex::SettingPage *page) {
-            return id.compare(page->id(), Qt::CaseInsensitive) == 0;
-        });
-    if (r == m_pages.end()) {
-        ui->listWidget->setCurrentRow(0);
-    }
-    ui->listWidget->setCurrentRow(m_pages.indexOf(*r));
-    Utilities::moveToCenter(this);
-    m_dialog->exec();
+    showConfig(0);
 }
 
 QByteArray SettingDialog::saveLayout() {
@@ -216,24 +263,18 @@ bool SettingDialog::eventFilter(QObject *, QEvent *event) {
     return false;
 }
 
-void SettingDialog::toastTakeEffectReboot() {
-    auto page = qobject_cast<WingHex::SettingPage *>(sender());
-    if (page) {
-        auto icon = page->categoryIcon();
-        Toast::toast(m_dialog, icon.pixmap(200, 200),
-                     tr("Restart the application to apply these changes"));
-    }
+void SettingDialog::onPageRestartRequired() {
+    toastTakeEffectReboot(qobject_cast<WingHex::SettingPage *>(sender()));
 }
 
 void SettingDialog::toastTakeEffectReboot(WingHex::SettingPage *page) {
-    if (page) {
-        auto icon = page->categoryIcon();
-        Toast::toast(m_dialog, icon.pixmap(200, 200),
-                     tr("Restart the application to apply these changes"));
-    } else {
-        Toast::toast(m_dialog,
-                     ThemeManager::instance().standardPixmap(
-                         ThemeManager::StandardIcon::Settings),
-                     tr("Restart the application to apply these changes"));
-    }
+    const auto icon = page ? page->categoryIcon().pixmap(200, 200)
+                           : ThemeManager::instance().standardPixmap(
+                                 ThemeManager::StandardIcon::Settings);
+    showRestartNotice(m_dialog, icon);
+}
+
+void SettingDialog::showRestartNotice(QWidget *parent, const QPixmap &icon) {
+    Toast::toast(parent, icon,
+                 tr("Restart the application to apply these changes"));
 }

@@ -50,6 +50,10 @@ public:
     void collectGarbage() override;
     ScriptSymbolCatalog symbolCatalog() const;
     QStringList definitionFiles() const;
+    void
+    registerNamespace(const QString &name,
+                      const std::function<void(ScopeBuilder)> &registration);
+    void removeNamespace(const QString &name);
 
 private:
     class Impl;

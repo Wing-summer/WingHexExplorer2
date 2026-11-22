@@ -17,11 +17,9 @@
 
 #include "wingluaurequire.h"
 
-#include <algorithm>
-#include <set>
+#include <cstring>
 #include <string>
-#include <string_view>
-#include <vector>
+#include <utility>
 
 #include <QCryptographicHash>
 #include <QDebug>
@@ -31,8 +29,13 @@
 #include "lua.h"
 #include "lualib.h"
 
-#include "Luau/Compiler.h"
-#include "Luau/StringUtils.h"
+#include "Luau/Common.h"
+
+#include "class/file/fileutilities.h"
+#include "luauconfigfiles.h"
+#include "runtime/scriptrepository.h"
+
+LUAU_FASTFLAG(LuauCyclicRequireShortCircuit)
 
 namespace {
 
@@ -54,309 +57,13 @@ void freezeModule(lua_State *L, int index, QSet<const void *> &seen) {
     lua_setreadonly(L, index, true);
 }
 
-void appendRequireAlias(QStringList &aliases, const QString &alias) {
-    if (!aliases.contains(alias)) {
-        aliases.append(alias);
-    }
-}
-
-void appendPackageAliases(QStringList &aliases, const QString &root,
-                          const QString &source) {
-    if (root.isEmpty()) {
-        return;
-    }
-    appendRequireAlias(aliases, source);
-    const auto packages = QDir(root).entryInfoList(
-        QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot, QDir::Name);
-    for (const auto &package : packages) {
-        QString name;
-        if (package.isDir()) {
-            name = package.fileName().toLower();
-        } else if (package.suffix().compare(QLatin1String("luau"),
-                                            Qt::CaseInsensitive) == 0 ||
-                   package.suffix().compare(QLatin1String("lua"),
-                                            Qt::CaseInsensitive) == 0) {
-            name = package.completeBaseName().toLower();
-        } else {
-            continue;
-        }
-        appendRequireAlias(aliases, name);
-        appendRequireAlias(aliases, source + QLatin1Char('/') + name);
-    }
-}
-
-class WingRequirePathNode final : public Luau::RequireNode {
-public:
-    WingRequirePathNode(QString basePath, QString contextPath,
-                        std::string pathComponent,
-                        const std::vector<Luau::RequireAlias> &aliases,
-                        const std::vector<std::string> &builtinModules,
-                        WingLuauRequire::ResolutionSession *resolver,
-                        bool isDirectory, std::string builtinPath = {},
-                        bool isBuiltinNamespace = false)
-        : m_basePath(std::move(basePath)),
-          m_contextPath(std::move(contextPath)),
-          m_pathComponent(std::move(pathComponent)), m_aliases(aliases),
-          m_builtinModules(builtinModules), m_resolver(resolver),
-          m_isDirectory(isDirectory), m_builtinPath(std::move(builtinPath)),
-          m_isBuiltinNamespace(isBuiltinNamespace) {}
-
-    virtual std::string getPathComponent() const override {
-        return m_pathComponent;
-    }
-
-    virtual std::vector<std::string> getTags() const override {
-        return m_isDirectory ? std::vector<std::string>{"Directory"}
-                             : std::vector<std::string>{};
-    }
-
-    virtual std::unique_ptr<Luau::RequireNode>
-    resolvePathToNode(const std::string &path) const override {
-        const std::string_view pathView(path);
-        if (Luau::equalsLower(path, "@b") ||
-            (pathView.size() >= 3 &&
-             Luau::equalsLower(pathView.substr(0, 3), "@b/"))) {
-            auto builtinPath =
-                pathView.size() > 3 ? pathView.substr(3) : std::string_view{};
-            if (!builtinPath.empty() && builtinPath.back() == '/') {
-                builtinPath.remove_suffix(1);
-            }
-            const auto separator = builtinPath.find_last_of('/');
-            const auto label = separator == std::string_view::npos
-                                   ? builtinPath
-                                   : builtinPath.substr(separator + 1);
-            return makeBuiltinNode(builtinPath, label);
-        }
-        const auto requested = QString::fromStdString(path);
-        const auto resolution =
-            Luau::startsWith(path, "@")
-                ? (m_resolver
-                       ? m_resolver->resolve(m_contextPath, requested, true)
-                       : WingLuauRequire::FileModuleResolution{})
-                : WingLuauRequire::resolveFileModule(m_basePath, requested);
-        return nodeForResolution(path, resolution);
-    }
-
-    virtual std::vector<std::unique_ptr<Luau::RequireNode>>
-    getChildren() const override {
-        std::vector<std::unique_ptr<Luau::RequireNode>> children;
-        if (!m_isDirectory) {
-            return children;
-        }
-
-        if (m_isBuiltinNamespace) {
-            std::set<std::string> components;
-            const auto prefixSize =
-                m_builtinPath.empty() ? 0 : m_builtinPath.size() + 1;
-            for (const auto &module : m_builtinModules) {
-                if (module.size() < prefixSize) {
-                    continue;
-                }
-                if (!m_builtinPath.empty() &&
-                    (module[m_builtinPath.size()] != '/' ||
-                     !Luau::equalsLower(std::string_view(module).substr(
-                                            0, m_builtinPath.size()),
-                                        m_builtinPath))) {
-                    continue;
-                }
-                const std::string_view moduleView(module);
-                const auto separator = moduleView.find('/', prefixSize);
-                const auto component = moduleView.substr(
-                    prefixSize, separator == std::string_view::npos
-                                    ? std::string_view::npos
-                                    : separator - prefixSize);
-                if (!component.empty()) {
-                    components.emplace(component);
-                }
-            }
-            for (const auto &component : components) {
-                const auto childPath = m_builtinPath.empty()
-                                           ? component
-                                           : m_builtinPath + '/' + component;
-                auto child = makeBuiltinNode(childPath, component);
-                if (child) {
-                    children.emplace_back(std::move(child));
-                }
-            }
-            return children;
-        }
-
-        QDir directory(m_basePath);
-        directory.setFilter(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot);
-        directory.setSorting(QDir::Name);
-        QSet<QString> seenComponents;
-        const auto entries = directory.entryInfoList();
-        for (const auto &entry : entries) {
-            QString component;
-            auto suffix = entry.suffix();
-            if (entry.isDir()) {
-                component = entry.fileName();
-            } else if (suffix.compare(QLatin1String("luau"),
-                                      Qt::CaseInsensitive) == 0 ||
-                       suffix.compare(QLatin1String("lua"),
-                                      Qt::CaseInsensitive) == 0) {
-                component = entry.completeBaseName();
-                if (component.compare(QLatin1String("init"),
-                                      Qt::CaseInsensitive) == 0) {
-                    continue;
-                }
-            } else {
-                continue;
-            }
-
-            if (component.isEmpty() || seenComponents.contains(component)) {
-                continue;
-            }
-            seenComponents.insert(component);
-            const auto resolution =
-                WingLuauRequire::resolveFileModule(m_basePath, component);
-            auto child = nodeForResolution(component.toStdString(), resolution);
-            if (child) {
-                children.emplace_back(std::move(child));
-            }
-        }
-        return children;
-    }
-
-    virtual std::vector<Luau::RequireAlias>
-    getAvailableAliases() const override {
-        return m_aliases;
-    }
-
-private:
-    std::unique_ptr<WingRequirePathNode>
-    makeBuiltinNode(std::string_view builtinPath,
-                    std::string_view label) const {
-        bool registered = false;
-        for (const auto &module : m_builtinModules) {
-            if (Luau::equalsLower(module, builtinPath)) {
-                registered = true;
-                break;
-            }
-        }
-        const auto prefixSize =
-            builtinPath.empty() ? 0 : builtinPath.size() + 1;
-        bool hasChildren = false;
-        for (const auto &module : m_builtinModules) {
-            if (module.size() > prefixSize &&
-                (builtinPath.empty() ||
-                 (module[builtinPath.size()] == '/' &&
-                  Luau::equalsLower(
-                      std::string_view(module).substr(0, builtinPath.size()),
-                      builtinPath)))) {
-                hasChildren = true;
-                break;
-            }
-        }
-        if (!registered && !hasChildren) {
-            return nullptr;
-        }
-        return std::make_unique<WingRequirePathNode>(
-            QString(), m_contextPath, std::string(label), m_aliases,
-            m_builtinModules, m_resolver, hasChildren, std::string(builtinPath),
-            true);
-    }
-
-    std::unique_ptr<WingRequirePathNode> nodeForResolution(
-        std::string pathComponent,
-        const WingLuauRequire::FileModuleResolution &resolution) const {
-        using Kind = WingLuauRequire::FileModuleResolution::Kind;
-        QString resolvedPath;
-        bool isDirectory = false;
-        switch (resolution.kind) {
-        case Kind::File:
-            resolvedPath = resolution.path;
-            break;
-        case Kind::ModuleDirectory:
-            resolvedPath = QFileInfo(resolution.path).absolutePath();
-            isDirectory = true;
-            break;
-        case Kind::NamespaceDirectory:
-            resolvedPath = resolution.path;
-            isDirectory = true;
-            break;
-        case Kind::Builtin:
-            return makeBuiltinNode(resolution.path.toStdString(),
-                                   std::move(pathComponent));
-        case Kind::NotFound:
-        case Kind::Ambiguous:
-            return nullptr;
-        }
-
-        return std::make_unique<WingRequirePathNode>(
-            std::move(resolvedPath), m_contextPath, std::move(pathComponent),
-            m_aliases, m_builtinModules, m_resolver, isDirectory);
-    }
-
-    QString m_basePath;
-    QString m_contextPath;
-    std::string m_pathComponent;
-    const std::vector<Luau::RequireAlias> &m_aliases;
-    const std::vector<std::string> &m_builtinModules;
-    WingLuauRequire::ResolutionSession *m_resolver = nullptr;
-    bool m_isDirectory = false;
-    std::string m_builtinPath;
-    bool m_isBuiltinNamespace = false;
-};
-
-class WingRequireSuggester final : public Luau::RequireSuggester {
-public:
-    WingRequireSuggester(std::vector<Luau::RequireAlias> aliases,
-                         std::vector<std::string> builtinModules,
-                         WingLuauRequire::ResolutionSession *resolver)
-        : m_aliases(std::move(aliases)),
-          m_builtinModules(std::move(builtinModules)), m_resolver(resolver) {}
-
-private:
-    virtual std::unique_ptr<Luau::RequireNode>
-    getNode(const Luau::ModuleName &name) const override {
-        const auto contextPath = QString::fromStdString(name);
-        if (!QFileInfo(contextPath).isAbsolute()) {
-            return nullptr;
-        }
-        return std::make_unique<WingRequirePathNode>(
-            QFileInfo(contextPath).absolutePath(), contextPath, std::string(),
-            m_aliases, m_builtinModules, m_resolver, true);
-    }
-
-    std::vector<Luau::RequireAlias> m_aliases;
-    std::vector<std::string> m_builtinModules;
-    WingLuauRequire::ResolutionSession *m_resolver = nullptr;
-};
-
 } // namespace
 
 std::shared_ptr<Luau::RequireSuggester> WingLuauRequire::createPathSuggester(
     const QStringList &builtinModules, const QString &userModuleRoot,
     const QString &systemModuleRoot, ResolutionSession *resolver) {
-    QStringList requireAliases;
-    if (!builtinModules.isEmpty()) {
-        appendRequireAlias(requireAliases, QStringLiteral("b"));
-    }
-    for (const auto &module : builtinModules) {
-        QString prefix;
-        const auto parts = module.split(QLatin1Char('/'));
-        for (const auto &part : parts) {
-            prefix = prefix.isEmpty() ? part : prefix + QLatin1Char('/') + part;
-            appendRequireAlias(requireAliases, prefix);
-        }
-    }
-    appendPackageAliases(requireAliases, userModuleRoot, QStringLiteral("u"));
-    appendPackageAliases(requireAliases, systemModuleRoot, QStringLiteral("s"));
-
-    std::vector<Luau::RequireAlias> aliases;
-    aliases.reserve(std::size_t(requireAliases.size()));
-    for (const auto &alias : std::as_const(requireAliases)) {
-        aliases.emplace_back(alias.toStdString());
-    }
-
-    std::vector<std::string> builtinModulePaths;
-    builtinModulePaths.reserve(std::size_t(builtinModules.size()));
-    for (const auto &module : builtinModules) {
-        builtinModulePaths.emplace_back(module.toStdString());
-    }
-    return std::make_shared<WingRequireSuggester>(
-        std::move(aliases), std::move(builtinModulePaths), resolver);
+    return LuauModuleResolver::createPathSuggester(
+        builtinModules, userModuleRoot, systemModuleRoot, resolver);
 }
 
 WingLuauRequire::WingLuauRequire() {}
@@ -556,21 +263,7 @@ QString WingLuauRequire::callerChunkname(lua_State *L) {
 }
 
 QString WingLuauRequire::normalizeRoot(const QString &input) {
-    if (input.isEmpty()) {
-        return {};
-    }
-
-    QFileInfo info(input);
-    QString path = QDir::cleanPath(info.absoluteFilePath());
-    path = QDir::fromNativeSeparators(path);
-
-    // Prefer canonical paths when they already exist. This makes cache keys
-    // stable across symlinked package roots.
-    const QString canonical = info.canonicalFilePath();
-    if (!canonical.isEmpty()) {
-        path = QDir::fromNativeSeparators(canonical);
-    }
-
+    auto path = FileUtilities::normalizedPath(input);
 #ifdef Q_OS_WIN
     path = path.toLower();
 #endif
@@ -578,61 +271,30 @@ QString WingLuauRequire::normalizeRoot(const QString &input) {
 }
 
 QString WingLuauRequire::normalizeExistingPath(const QString &input) {
-    if (input.isEmpty()) {
-        return {};
-    }
-
-    QFileInfo info(input);
-    QString path;
-    if (info.exists()) {
-        path = info.canonicalFilePath();
-    }
-    if (path.isEmpty()) {
-        path = info.absoluteFilePath();
-    }
-    path = QDir::cleanPath(QDir::fromNativeSeparators(path));
-#ifdef Q_OS_WIN
-    path = path.toLower();
-#endif
-    return path;
+    return normalizeRoot(input);
 }
 
 QString WingLuauRequire::joinPath(const QString &base, const QString &name) {
-    return QDir::cleanPath(QDir(base).filePath(name));
+    return QDir::cleanPath(FileUtilities::filePath(base, name));
 }
 
 bool WingLuauRequire::pathEqualOrBelow(const QString &path,
                                        const QString &root) {
-    if (root.isEmpty()) {
-        return false;
-    }
-
-    const auto p = normalizeExistingPath(path);
-    const auto r = normalizeExistingPath(root);
-    if (p.isEmpty() || r.isEmpty()) {
-        return false;
-    }
-
-    if (p == r) {
-        return true;
-    }
-
-    auto prefix = r;
-    if (!prefix.endsWith('/')) {
-        prefix += '/';
-    }
-
-    return p.startsWith(prefix);
+    return FileUtilities::containsPath(root, path);
 }
 
 bool WingLuauRequire::canReadPath(const QString &path) const {
     return m_options.readRoot.isEmpty() ||
-           pathEqualOrBelow(path, m_options.readRoot);
+           pathEqualOrBelow(path, m_options.readRoot) ||
+           (!m_options.systemRoot.isEmpty() &&
+            pathEqualOrBelow(path, m_options.systemRoot)) ||
+           (!m_options.userRoot.isEmpty() &&
+            pathEqualOrBelow(path, m_options.userRoot));
 }
 
 QString WingLuauRequire::relativePath(const QString &root,
                                       const QString &path) {
-    QString relative = QDir(root).relativeFilePath(path);
+    QString relative = FileUtilities::relativeFilePath(root, path);
     relative = QDir::cleanPath(QDir::fromNativeSeparators(relative));
     if (relative == QLatin1String(".")) {
         relative.clear();
@@ -658,6 +320,27 @@ WingLuauRequire::resolveFileModule(const QString &basePath,
             return {FileModuleResolution::Kind::File,
                     normalizeExistingPath(targetPath)};
         }
+        // Compiled projects replace source extensions while retaining the
+        // module layout. Preserve explicit source imports after compilation.
+        if (!targetInfo.exists() &&
+            scriptChunkFormat(targetPath) == ScriptChunkFormat::Source) {
+            QStringList compiledCandidates;
+            for (auto &candidate :
+                 scriptFileCandidates(stripScriptFileSuffix(targetPath))) {
+                if (scriptChunkFormat(candidate) ==
+                        ScriptChunkFormat::Bytecode &&
+                    isFileModuleCandidate(QFileInfo(candidate))) {
+                    compiledCandidates.append(candidate);
+                }
+            }
+            if (compiledCandidates.size() > 1) {
+                return {FileModuleResolution::Kind::Ambiguous, {}};
+            }
+            if (compiledCandidates.size() == 1) {
+                return {FileModuleResolution::Kind::File,
+                        normalizeExistingPath(compiledCandidates.first())};
+            }
+        }
         if (targetInfo.exists() && targetInfo.isDir()) {
             QString initPath;
             const auto initStatus = directoryInitStatus(targetPath, &initPath);
@@ -674,7 +357,7 @@ WingLuauRequire::resolveFileModule(const QString &basePath,
     }
 
     QStringList candidates;
-    for (const auto &candidate : scriptFileCandidates(targetPath)) {
+    for (auto &candidate : scriptFileCandidates(targetPath)) {
         if (isFileModuleCandidate(QFileInfo(candidate))) {
             candidates.append(candidate);
         }
@@ -711,191 +394,6 @@ WingLuauRequire::resolveModule(const QString &contextPath,
                                const QStringList &configRoots) {
     return ResolutionSession(options, builtinModules, configRoots)
         .resolve(contextPath, requested);
-}
-
-struct WingLuauRequire::ResolutionSession::Impl {
-    WingLuauRequire navigator;
-    ResolutionQuery query;
-    std::unique_ptr<lua_State, decltype(&lua_close)> state{luaL_newstate(),
-                                                           &lua_close};
-};
-
-WingLuauRequire::ResolutionSession::ResolutionSession(
-    const Options &options, const QSet<QString> &builtinModules,
-    const QStringList &configRoots)
-    : m_impl(std::make_unique<Impl>()) {
-    auto &navigator = m_impl->navigator;
-    navigator.m_resolutionQuery = &m_impl->query;
-    m_impl->query.roots = configRoots;
-    if (!m_impl->state ||
-        !navigator.initRequire(m_impl->state.get(), options)) {
-        throw std::runtime_error("Cannot initialize module resolution session");
-    }
-    luaL_openlibs(m_impl->state.get());
-    for (const auto &name : builtinModules) {
-        const QString normalized = name.toLower();
-        navigator.m_builtinModules.insert(normalized);
-        QString prefix;
-        for (auto &part : normalized.split('/')) {
-            prefix = prefix.isEmpty() ? part : prefix + '/' + part;
-            navigator.m_builtinNamespaces.insert(prefix);
-        }
-    }
-}
-
-WingLuauRequire::ResolutionSession::~ResolutionSession() = default;
-
-WingLuauRequire::FileModuleResolution
-WingLuauRequire::ResolutionSession::resolve(const QString &contextPath,
-                                            const QString &requested,
-                                            bool includeDirectories) {
-    if (requested.isEmpty() || requested.contains(':')) {
-        return {};
-    }
-    const bool physicalContext = QFileInfo(contextPath).isAbsolute();
-    if (!requested.startsWith('@')) {
-        return resolveFileModule(physicalContext
-                                     ? QFileInfo(contextPath).absolutePath()
-                                     : QDir::currentPath(),
-                                 requested);
-    }
-    // Use the runtime's native resolver, including configuration aliases.
-    // Analysis records the destination without executing the resolved module.
-    auto &navigator = m_impl->navigator;
-    auto &query = m_impl->query;
-    auto &state = m_impl->state;
-    query.resolution = {};
-    query.includeDirectories = includeDirectories;
-    navigator.m_knownChunks.clear();
-    lua_settop(state.get(), 0);
-    // Require's result cache would skip the destination-recording load
-    // callback. Reuse the VM, but resolve every query against the current
-    // filesystem.
-    navigator.clearRequireCache();
-    const QString chunk =
-        physicalContext ? '@' + contextPath : QStringLiteral("=wing-analysis");
-    if (physicalContext) {
-        Node source;
-        source.scope = Scope::External;
-        source.kind = NodeKind::ExternalFile;
-        source.physicalPath = normalizeExistingPath(contextPath);
-        if (const auto owned = navigator.mapAbsolutePathToNode(
-                Scope::User, navigator.m_options.userRoot, source.physicalPath,
-                false)) {
-            source = *owned;
-        } else if (const auto owned = navigator.mapAbsolutePathToNode(
-                       Scope::System, navigator.m_options.systemRoot,
-                       source.physicalPath, false)) {
-            source = *owned;
-        }
-        navigator.m_knownChunks.insert(chunk, source);
-    }
-    const auto initialize = +[](luarequire_Configuration *config) {
-        configInit(config);
-        config->reset = +[](lua_State *L, void *context, const char *chunk) {
-            auto *navigator = static_cast<WingLuauRequire *>(context);
-            const auto known =
-                navigator->m_knownChunks.constFind(QString::fromUtf8(chunk));
-            if (known != navigator->m_knownChunks.cend()) {
-                // The requiring document may exist only in the editor buffer.
-                navigator->m_current = known.value();
-                return NAVIGATE_SUCCESS;
-            }
-            return cbReset(L, context, chunk);
-        };
-        config->get_config_status = +[](lua_State *L, void *context) {
-            auto *navigator = static_cast<WingLuauRequire *>(context);
-            auto *query = navigator->m_resolutionQuery;
-            const auto directory = navigator->configDirectory();
-            if (!query->roots.isEmpty() &&
-                std::none_of(query->roots.cbegin(), query->roots.cend(),
-                             [&directory](const QString &root) {
-                                 return pathEqualOrBelow(directory, root);
-                             })) {
-                return CONFIG_ABSENT;
-            }
-            const auto status = cbGetConfigStatus(L, context);
-            if (status == CONFIG_AMBIGUOUS) {
-                query->resolution.kind = FileModuleResolution::Kind::Ambiguous;
-            }
-            return status;
-        };
-        config->to_alias_fallback =
-            +[](lua_State *L, void *context, const char *alias) {
-                const auto result = cbToAliasFallback(L, context, alias);
-                if (result == NAVIGATE_AMBIGUOUS) {
-                    static_cast<WingLuauRequire *>(context)
-                        ->m_resolutionQuery->resolution.kind =
-                        FileModuleResolution::Kind::Ambiguous;
-                }
-                return result;
-            };
-        config->to_child = +[](lua_State *L, void *context, const char *name) {
-            const auto result = cbToChild(L, context, name);
-            if (result == NAVIGATE_AMBIGUOUS) {
-                static_cast<WingLuauRequire *>(context)
-                    ->m_resolutionQuery->resolution.kind =
-                    FileModuleResolution::Kind::Ambiguous;
-            }
-            return result;
-        };
-        config->is_module_present = +[](lua_State *L, void *context) {
-            auto *navigator = static_cast<WingLuauRequire *>(context);
-            auto *query = navigator->m_resolutionQuery;
-            if (!query->includeDirectories) {
-                return cbIsModulePresent(L, context);
-            }
-
-            // Completion needs the navigated node even when it cannot be
-            // loaded (for example @u or an alias to a namespace directory).
-            const auto &node = navigator->m_current;
-            using Kind = FileModuleResolution::Kind;
-            if (node.kind == NodeKind::Builtin) {
-                query->resolution = {Kind::Builtin, node.builtinPath};
-            } else if (node.kind == NodeKind::ModuleFile ||
-                       node.kind == NodeKind::ExternalFile) {
-                query->resolution = {Kind::File, node.physicalPath};
-            } else if (node.kind == NodeKind::ScopeRoot) {
-                query->resolution = {Kind::NamespaceDirectory,
-                                     navigator->rootForScope(node.scope)};
-            } else if (node.kind == NodeKind::ModuleDirectory) {
-                query->resolution = {Kind::ModuleDirectory,
-                                     navigator->loadPathForNode(node)};
-            } else {
-                query->resolution = {Kind::NamespaceDirectory,
-                                     node.physicalPath};
-            }
-            // Stop before require tries to load or cache this query result.
-            return false;
-        };
-        config->load = +[](lua_State *L, void *context, const char *,
-                           const char *, const char *) {
-            auto *navigator = static_cast<WingLuauRequire *>(context);
-            auto *query = navigator->m_resolutionQuery;
-            if (navigator->m_current.kind == NodeKind::Builtin) {
-                query->resolution = {FileModuleResolution::Kind::Builtin,
-                                     navigator->m_current.builtinPath};
-            } else {
-                query->resolution = {
-                    FileModuleResolution::Kind::File,
-                    navigator->loadPathForNode(navigator->m_current)};
-            }
-            lua_pushboolean(L, true);
-            return 1;
-        };
-    };
-    luarequire_pushproxyrequire(state.get(), initialize,
-                                static_cast<WingLuauRequire *>(&navigator));
-    const auto requestBytes = requested.toUtf8();
-    const auto contextBytes = chunk.toUtf8();
-    lua_pushlstring(state.get(), requestBytes.constData(), requestBytes.size());
-    lua_pushlstring(state.get(), contextBytes.constData(), contextBytes.size());
-    if (lua_pcall(state.get(), 2, 1, 0) != LUA_OK &&
-        query.resolution.kind != FileModuleResolution::Kind::Ambiguous &&
-        !includeDirectories) {
-        return {};
-    }
-    return query.resolution;
 }
 
 bool WingLuauRequire::isSafeModulePath(const QString &input) {
@@ -1032,7 +530,7 @@ WingLuauRequire::InitStatus
 WingLuauRequire::directoryInitStatus(const QString &directory,
                                      QString *loadPath) {
     QStringList candidates;
-    for (const auto &candidate :
+    for (auto &candidate :
          scriptFileCandidates(joinPath(directory, QStringLiteral("init")))) {
         if (isFileModuleCandidate(QFileInfo(candidate))) {
             candidates.append(candidate);
@@ -1339,25 +837,18 @@ QString WingLuauRequire::configDirectory() const {
 }
 
 WingLuauRequire::ConfigFile WingLuauRequire::configFile() const {
-    const auto dir = configDirectory();
-    if (dir.isEmpty() || !canReadPath(dir)) {
-        return {};
+    const auto files = LuauConfigFiles::find(
+        configDirectory(), m_configBoundary, m_options.readRoot);
+    if (files.isAmbiguous()) {
+        return {CONFIG_AMBIGUOUS, {}};
     }
-    ConfigFile result;
-    const std::pair<QString, luarequire_ConfigStatus> candidates[] = {
-        {QStringLiteral(".luaurc"), CONFIG_PRESENT_JSON},
-        {QStringLiteral(".config.luau"), CONFIG_PRESENT_LUAU}};
-    for (const auto &candidate : candidates) {
-        const auto path = joinPath(dir, candidate.first);
-        if (!canReadPath(path) || !QFileInfo(path).isFile()) {
-            continue;
-        }
-        if (result.status != CONFIG_ABSENT) {
-            return {CONFIG_AMBIGUOUS, {}};
-        }
-        result = {candidate.second, path};
+    if (!files.jsonPath.isEmpty()) {
+        return {CONFIG_PRESENT_JSON, files.jsonPath};
     }
-    return result;
+    if (!files.luauPath.isEmpty()) {
+        return {CONFIG_PRESENT_LUAU, files.luauPath};
+    }
+    return {};
 }
 
 std::optional<WingLuauRequire::Node>
@@ -1732,11 +1223,22 @@ bool WingLuauRequire::cbIsRequireAllowed(lua_State *, void *ctx,
 }
 
 luarequire_NavigateResult
-WingLuauRequire::cbReset(lua_State *, void *ctx,
+WingLuauRequire::cbReset(lua_State *L, void *ctx,
                          const char *requirerChunkname) {
     auto *self = static_cast<WingLuauRequire *>(ctx);
-    return self ? self->resetToChunkname(requirerChunkname)
-                : NAVIGATE_NOT_FOUND;
+    if (!self) {
+        return NAVIGATE_NOT_FOUND;
+    }
+    const auto result = self->resetToChunkname(requirerChunkname);
+    self->m_configBoundary =
+        result == NAVIGATE_SUCCESS
+            ? ScriptRepository::rootForPath(self->configDirectory(),
+                                            self->m_options.scriptStoreRoots)
+            : QString();
+    if (self->m_options.configurationRoot) {
+        self->m_configBoundary = self->m_options.configurationRoot(L);
+    }
+    return result;
 }
 
 luarequire_NavigateResult WingLuauRequire::cbJumpToAlias(lua_State *, void *ctx,
@@ -2021,9 +1523,16 @@ luarequire_WriteResult WingLuauRequire::cbGetCacheKey(lua_State *L, void *ctx,
     return writeString(cacheKey, buffer, bufferSize, sizeOut);
 }
 
-luarequire_ConfigStatus WingLuauRequire::cbGetConfigStatus(lua_State *,
+luarequire_ConfigStatus WingLuauRequire::cbGetConfigStatus(lua_State *L,
                                                            void *ctx) {
     auto *self = static_cast<WingLuauRequire *>(ctx);
+    if (self && self->m_options.configurationRoot) {
+        const auto root = self->m_options.configurationRoot(L);
+        if (root.isEmpty() ||
+            !FileUtilities::containsPath(root, self->configDirectory())) {
+            return CONFIG_ABSENT;
+        }
+    }
     return self ? self->configFile().status : CONFIG_ABSENT;
 }
 
@@ -2160,10 +1669,20 @@ int WingLuauRequire::cbLoad(lua_State *L, void *ctx, const char *,
             luaL_error(L, "failed to load module '%s'", loadname);
         }
         const auto loaded = loadScriptChunk(
-            ml, file.bytes, QString::fromUtf8(chunkname), file.format);
+            ml, file.bytes, QString::fromUtf8(chunkname), file.format,
+            self->m_options.compilationOptions
+                ? self->m_options.compilationOptions(L)
+                : Luau::CompileOptions{});
         if (!loaded) {
             lua_pushstring(ml, loaded.message.toUtf8().constData());
             loadStatus = LUA_ERRSYNTAX;
+        } else {
+            if (self->m_options.onChunkLoaded) {
+                self->m_options.onChunkLoaded(ml);
+            }
+            if (self->m_options.onLuauFileLoaded) {
+                self->m_options.onLuauFileLoaded(ml, loadName, file.bytes);
+            }
         }
     }
 

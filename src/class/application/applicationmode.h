@@ -18,12 +18,11 @@
 #ifndef APPLICATIONMODE_H
 #define APPLICATIONMODE_H
 
+#include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QStringList>
 
-class QCommandLineParser;
-
-enum class StartupMode { Full, Headless, Diff, Script };
+enum class StartupMode { Full, Headless, Diff, Script, Compile, Package };
 
 class StartupOptions {
     Q_DECLARE_TR_FUNCTIONS(StartupOptions)
@@ -35,6 +34,26 @@ public:
                                 const QStringList &arguments);
 
     inline StartupMode mode() const { return m_mode; }
+
+    inline bool buildRequested() const {
+        return m_mode == StartupMode::Compile || m_mode == StartupMode::Package;
+    }
+
+    inline const QString &output() const { return m_output; }
+
+    inline bool bytecode() const { return m_bytecode; }
+
+    inline const QString &signKey() const { return m_signKey; }
+
+    inline bool optimizationSpecified() const {
+        return m_optimizationSpecified;
+    }
+
+    inline bool debugSpecified() const { return m_debugSpecified; }
+
+    inline int optimizationLevel() const { return m_optimizationLevel; }
+
+    inline int debugLevel() const { return m_debugLevel; }
 
     inline bool live() const { return m_live; }
 
@@ -53,6 +72,13 @@ public:
     inline const QString &error() const { return m_error; }
 
 private:
+    bool m_bytecode = false;
+    bool m_optimizationSpecified = false;
+    bool m_debugSpecified = false;
+    QString m_signKey;
+    QString m_output;
+    int m_optimizationLevel = 1;
+    int m_debugLevel = 1;
     QString m_address = QStringLiteral("127.0.0.1");
     quint16 m_port = 18888;
     QString m_certificate;

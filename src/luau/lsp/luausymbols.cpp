@@ -16,8 +16,8 @@
 */
 
 #include <algorithm>
+#include <utility>
 
-#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QJsonArray>
@@ -25,7 +25,10 @@
 #include <QJsonObject>
 
 #include "Luau/ToString.h"
+#include "Luau/TypePack.h"
 #include "Luau/TypeUtils.h"
+
+#include "qtluau/module_catalog.hpp"
 
 #include "luaulanguageserver.h"
 #include "typehelpers.h"
@@ -314,7 +317,15 @@ void LuauLanguageServer::initializeSymbolCatalog(
         }
         const auto roots = catalog.value(QStringLiteral("roots")).toArray();
         for (const auto &entry : roots) {
-            m_catalogRoots.append(catalogSymbol(entry.toObject()));
+            auto symbol = catalogSymbol(entry.toObject());
+            if (symbol.item.label.startsWith(QLatin1Char('_'))) {
+                continue;
+            }
+            if (symbol.requiresImport &&
+                m_builtinModuleFiles.contains(symbol.item.label)) {
+                symbol.importPath = QStringLiteral("@b/") + symbol.item.label;
+            }
+            m_catalogRoots.append(std::move(symbol));
         }
     }
     QSet<QString> parents;
@@ -356,7 +367,44 @@ void LuauLanguageServer::initializeSymbolCatalog(
     }
 }
 
+void LuauLanguageServer::initializeSystemSymbols(const QString &root) {
+    const auto names = qtluau::publicModuleNames(root);
+    QSet<QString> catalogImports;
+    for (const auto &symbol : std::as_const(m_catalogRoots)) {
+        if (!symbol.importPath.isEmpty()) {
+            catalogImports.insert(symbol.importPath);
+        }
+    }
+    const Luau::ModuleInfo context{};
+    for (const auto &name : names) {
+        const QString import = QStringLiteral("@s/") + name;
+        if (catalogImports.contains(import)) {
+            continue;
+        }
+        const auto module =
+            resolveStringRequire(&context, import.toStdString(), {});
+        if (!module) {
+            continue;
+        }
+        Symbol symbol;
+        symbol.id = QStringLiteral("system:") + name;
+        symbol.item.label = name;
+        symbol.item.kind = lsp::CompletionItemKind::Module;
+        symbol.source = SymbolSource::System;
+        symbol.category = SymbolCategory::Standard;
+        symbol.path = {QString::fromStdString(module->name)};
+        symbol.importPath = import;
+        symbol.requiresImport = true;
+        symbol.moduleRoot = true;
+        symbol.hasChildren = true;
+        m_systemRoots.append(std::move(symbol));
+    }
+}
+
 QList<LuauLanguageServer::Symbol> LuauLanguageServer::builtinSymbols() {
+    if (QThread::currentThread() != thread()) {
+        return invokeOnServer([&] { return builtinSymbols(); });
+    }
     if (!m_isReady) {
         return {};
     }
@@ -369,7 +417,9 @@ QList<LuauLanguageServer::Symbol> LuauLanguageServer::builtinSymbols() {
         names.insert(symbol.item.label);
         result.append(symbol);
     }
-    for (auto symbol : std::as_const(m_pluginRoots)) {
+    result.append(m_systemRoots);
+    for (const auto &root : std::as_const(m_pluginRoots)) {
+        auto symbol = root;
         names.insert(symbol.item.label);
         symbol.path = {symbol.item.label};
         result.append(symbol);
@@ -402,6 +452,9 @@ QList<LuauLanguageServer::Symbol> LuauLanguageServer::builtinSymbols() {
 
 QList<LuauLanguageServer::Symbol>
 LuauLanguageServer::symbolChildren(const Symbol &symbol) {
+    if (QThread::currentThread() != thread()) {
+        return invokeOnServer([&] { return symbolChildren(symbol); });
+    }
     if (m_symbolPages.contains(symbol.id)) {
         return m_symbolPages.value(symbol.id);
     }
@@ -422,7 +475,7 @@ LuauLanguageServer::symbolChildren(const Symbol &symbol) {
             Symbol declaration = symbol;
             declaration.id = symbol.id + QStringLiteral("/definitions");
             declaration.source = SymbolSource::Global;
-            for (auto child : symbolChildren(declaration)) {
+            for (auto &&child : symbolChildren(declaration)) {
                 const auto existing = std::find_if(
                     result.begin(), result.end(), [&child](const Symbol &item) {
                         return item.item.label == child.item.label;
@@ -445,14 +498,26 @@ LuauLanguageServer::symbolChildren(const Symbol &symbol) {
             child.path = symbol.path;
             child.path.append(child.item.label);
         }
-    } else if (symbol.source == SymbolSource::Global) {
+    } else if (symbol.source == SymbolSource::Global ||
+               symbol.source == SymbolSource::System) {
         const auto &path = symbol.path;
         if (path.isEmpty()) {
             return {};
         }
         const auto scope = m_frontend.globals.globalScope;
-        const auto binding =
-            scope->lookup(Luau::AstName(path.front().toUtf8().constData()));
+        Luau::ModulePtr module;
+        std::optional<Luau::TypeId> binding;
+        if (symbol.source == SymbolSource::System) {
+            const auto moduleName = path.front().toStdString();
+            checkSimple(moduleName, nullptr);
+            module = getModule(moduleName);
+            if (module && module->returnType) {
+                binding = Luau::first(module->returnType);
+            }
+        } else {
+            binding =
+                scope->lookup(Luau::AstName(path.front().toUtf8().constData()));
+        }
         if (binding) {
             auto type = *binding;
             for (qsizetype i = 1; i < path.size(); ++i) {
@@ -470,17 +535,45 @@ LuauLanguageServer::symbolChildren(const Symbol &symbol) {
             options.scope = scope;
             options.maxTableLength = 48;
             options.maxTypeLength = 200;
+            Luau::TableType::Props properties;
+            QSet<Luau::TypeId> visited;
+            collectSymbolProperties(type, properties, visited);
             QSet<Luau::TypeId> ancestors;
-            auto parent = createGlobalSymbol(symbol.item.label, type,
-                                             lsp::CompletionItemKind::Module,
-                                             options, ancestors, 1);
-            result = std::move(parent.children);
-            for (auto &child : result) {
+            const auto kind =
+                module && symbol.item.kind != lsp::CompletionItemKind::Class
+                    ? lsp::CompletionItemKind::Variable
+                    : lsp::CompletionItemKind::Property;
+            for (const auto &[name, property] : properties) {
+                const auto propertyType =
+                    property.readTy ? property.readTy : property.writeTy;
+                if (!propertyType) {
+                    continue;
+                }
+                auto child = createGlobalSymbol(QString::fromStdString(name),
+                                                *propertyType, kind, options,
+                                                ancestors, 0);
                 child.id = symbol.id + '/' + child.item.label;
-                child.source = SymbolSource::Global;
+                child.source = symbol.source;
                 child.category = symbol.category;
                 child.path = path;
                 child.path.append(child.item.label);
+                result.append(std::move(child));
+            }
+            if (module && symbol.moduleRoot) {
+                for (const auto &[name, type] : module->exportedTypeBindings) {
+                    Symbol alias;
+                    alias.item.label = QString::fromStdString(name);
+                    alias.id =
+                        symbol.id + QStringLiteral("/type:") + alias.item.label;
+                    alias.item.kind = lsp::CompletionItemKind::Interface;
+                    alias.item.detail =
+                        QStringLiteral("type ") + alias.item.label;
+                    alias.fullDeclaration =
+                        *alias.item.detail + QStringLiteral(" = ") +
+                        QString::fromStdString(
+                            LuauLsp::displayType(type.type, options));
+                    result.append(std::move(alias));
+                }
             }
         }
     }

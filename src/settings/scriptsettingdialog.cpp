@@ -19,10 +19,33 @@
 #include "ui_scriptsettingdialog.h"
 
 #include <QListWidgetItem>
+#include <QSignalBlocker>
 
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
+#include "luau/runtime/scriptmanager.h"
 #include "utilities.h"
+
+namespace {
+enum CategoryRole { MetadataRole = Qt::UserRole, SavedCheckStateRole };
+
+void appendCategory(QListWidget &list, const ScriptManager::ScriptDirMeta &meta,
+                    bool hidden) {
+    auto name = meta.name;
+    if (meta.isEmptyDir) {
+        name.append(' ').append(ScriptSettingDialog::tr("[Empty]"));
+    }
+    using Icon = ThemeManager::StandardIcon;
+    auto *item = new QListWidgetItem(
+        ThemeManager::instance().standardIcon(
+            meta.isSys ? Icon::ScriptFolder : Icon::UserScriptFolder),
+        name, &list);
+    const auto state = hidden ? Qt::Unchecked : Qt::Checked;
+    item->setData(MetadataRole, QVariant::fromValue(meta));
+    item->setData(SavedCheckStateRole, int(state));
+    item->setCheckState(state);
+}
+} // namespace
 
 ScriptSettingDialog::ScriptSettingDialog(QWidget *parent)
     : WingHex::SettingPage(parent), ui(new Ui::ScriptSettingDialog) {
@@ -33,49 +56,12 @@ ScriptSettingDialog::ScriptSettingDialog(QWidget *parent)
 
     loadData();
 
-    connect(ui->cbEnable,
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-            &QCheckBox::checkStateChanged,
-#else
-            &QCheckBox::stateChanged,
-#endif
-            this, &ScriptSettingDialog::optionNeedRestartChanged);
-    connect(ui->cbAllowUsrScript,
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-            &QCheckBox::checkStateChanged,
-#else
-            &QCheckBox::stateChanged,
-#endif
-            this, &ScriptSettingDialog::optionNeedRestartChanged);
-
+    connect(ui->cbEnable, &QCheckBox::toggled, this,
+            &ScriptSettingDialog::optionNeedRestartChanged);
+    connect(ui->cbAllowUsrScript, &QCheckBox::toggled, this,
+            &ScriptSettingDialog::optionNeedRestartChanged);
     connect(ui->listWidget, &QListWidget::itemChanged, this,
-            [this](QListWidgetItem *item) {
-                auto var = item->data(Qt::UserRole);
-                if (var.isValid()) {
-                    auto meta = var.value<ScriptManager::ScriptDirMeta>();
-                    switch (item->checkState()) {
-                    case Qt::Unchecked: {
-                        if (meta.isSys) {
-                            m_sysHideCats.pushAddItem(meta.rawName);
-                        } else {
-                            m_usrHideCats.pushAddItem(meta.rawName);
-                        }
-                    } break;
-                    case Qt::Checked: {
-                        if (meta.isSys) {
-                            m_sysHideCats.pushRemoveItem(meta.rawName);
-                        } else {
-                            m_usrHideCats.pushRemoveItem(meta.rawName);
-                        }
-                    } break;
-                    case Qt::PartiallyChecked:
-                        break;
-                    }
-
-                    ui->btnSave->setEnabled(containUnsavedChanges());
-                }
-            });
-
+            &ScriptSettingDialog::updateSaveButton);
     auto set = &SettingManager::instance();
     connect(ui->cbEnable, &QCheckBox::toggled, set,
             &SettingManager::setScriptEnabled);
@@ -86,97 +72,85 @@ ScriptSettingDialog::ScriptSettingDialog(QWidget *parent)
     connect(ui->cbFileSysWrite, &QCheckBox::toggled, set,
             &SettingManager::setScriptFileSystemWrite);
 
-    connect(ui->btnSave, &QPushButton::clicked, this, [this]() {
-        auto &set = SettingManager::instance();
-        set.setUsrHideCats(m_usrHideCats.getContents());
-        set.setSysHideCats(m_sysHideCats.getContents());
-        m_sysHideCats.clear();
-        m_usrHideCats.clear();
-        ui->btnSave->setEnabled(false);
-        Q_EMIT optionNeedRestartChanged();
-    });
-
-    connect(ui->listWidget, &QListWidget::currentRowChanged, this,
-            [this](int currentRow) {
-                if (currentRow < 0) {
-                    ui->textBrowser->clear();
-                    return;
-                }
-                auto lw = ui->listWidget->item(currentRow);
-                auto var = lw->data(Qt::UserRole);
-                if (var.isValid()) {
-                    auto meta = var.value<ScriptManager::ScriptDirMeta>();
-                    ui->textBrowser->updateData(meta);
-                }
-            });
-
-    createPluginStandardMenu();
+    connect(ui->btnSave, &QPushButton::clicked, this,
+            &ScriptSettingDialog::saveCategories);
+    connect(ui->listWidget, &QListWidget::currentItemChanged, this,
+            &ScriptSettingDialog::updateCategoryDetails);
+    createCategoryMenu();
 }
 
 ScriptSettingDialog::~ScriptSettingDialog() { delete ui; }
 
 void ScriptSettingDialog::loadData() {
-    auto &set = SettingManager::instance();
-
-    this->blockSignals(true);
+    const auto &settings = SettingManager::instance();
+    const bool enabled = settings.scriptEnabled();
+    for (const auto &[option, checked] :
+         {qMakePair(ui->cbEnable, enabled),
+          qMakePair(ui->cbAllowUsrScript, settings.allowUsrScriptInRoot()),
+          qMakePair(ui->cbFileWrite, settings.scriptFileEnableOverwrite()),
+          qMakePair(ui->cbFileSysWrite, settings.scriptFileSystemWrite())}) {
+        const QSignalBlocker blocker(option);
+        option->setChecked(checked);
+    }
+    ui->cbAllowUsrScript->setEnabled(enabled);
+    ui->cbFileWrite->setEnabled(enabled);
+    ui->cbFileSysWrite->setEnabled(enabled);
+    ui->groupBox_2->setEnabled(enabled);
+    updateCategoryDetails(nullptr);
+    const QSignalBlocker blocker(ui->listWidget);
     ui->listWidget->clear();
-    ui->cbEnable->setChecked(set.scriptEnabled());
-    ui->cbAllowUsrScript->setChecked(set.allowUsrScriptInRoot());
-    ui->cbFileWrite->setChecked(set.scriptFileEnableOverwrite());
-    ui->cbFileSysWrite->setChecked(set.scriptFileSystemWrite());
-    this->blockSignals(false);
-
-    if (set.scriptEnabled()) {
-        auto &sm = ScriptManager::instance();
-        const auto usrCats = sm.usrScriptsDbCats();
-        auto hidden = set.usrHideCats();
-
-        QStringList buffer;
-        for (const auto &cat : usrCats) {
-            if (addCatagory(sm.usrDirMeta(cat), true, hidden.contains(cat))) {
-                buffer.append(cat);
-            }
-        }
-        m_originalUsrHideCats = buffer;
-        m_usrHideCats.setContents(buffer);
-
-        buffer.clear();
-        const auto sysCats = sm.sysScriptsDbCats();
-        hidden = set.sysHideCats();
-        for (const auto &cat : sysCats) {
-            if (addCatagory(sm.sysDirMeta(cat), false, hidden.contains(cat))) {
-                buffer.append(cat);
-            }
-        }
-        m_originalSysHideCats = buffer;
-        m_sysHideCats.setContents(buffer);
-    } else {
-        ui->cbAllowUsrScript->setEnabled(false);
-        ui->cbFileWrite->setEnabled(false);
-        ui->cbFileSysWrite->setEnabled(false);
-        ui->groupBox_2->setEnabled(false);
+    ui->btnSave->setEnabled(false);
+    if (!enabled) {
+        return;
+    }
+    auto &scripts = ScriptManager::instance();
+    const auto hiddenUser = settings.usrHideCats();
+    const auto hiddenSystem = settings.sysHideCats();
+    for (auto &&category : scripts.usrScriptsDbCats()) {
+        appendCategory(*ui->listWidget, scripts.usrDirMeta(category),
+                       hiddenUser.contains(category));
+    }
+    for (auto &&category : scripts.sysScriptsDbCats()) {
+        appendCategory(*ui->listWidget, scripts.sysDirMeta(category),
+                       hiddenSystem.contains(category));
     }
 }
 
-bool ScriptSettingDialog::addCatagory(const ScriptManager::ScriptDirMeta &meta,
-                                      bool isUser, bool hidden) {
-    auto name = meta.name;
-    if (meta.isEmptyDir) {
-        name.append(' ').append(tr("[Empty]"));
+void ScriptSettingDialog::updateCategoryDetails(QListWidgetItem *item) {
+    if (!item) {
+        ui->textBrowser->clear();
+        return;
     }
-
-    auto &theme = ThemeManager::instance();
-    auto lw = new QListWidgetItem(
-        isUser
-            ? theme.standardIcon(ThemeManager::StandardIcon::UserScriptFolder)
-            : theme.standardIcon(ThemeManager::StandardIcon::ScriptFolder),
-        name, ui->listWidget);
-    lw->setData(Qt::UserRole, QVariant::fromValue(meta));
-    lw->setCheckState(hidden ? Qt::Unchecked : Qt::Checked);
-    return hidden;
+    ui->textBrowser->updateData(
+        item->data(MetadataRole).value<ScriptManager::ScriptDirMeta>());
 }
 
-void ScriptSettingDialog::createPluginStandardMenu() {
+void ScriptSettingDialog::updateSaveButton() {
+    ui->btnSave->setEnabled(containUnsavedChanges());
+}
+
+void ScriptSettingDialog::saveCategories() {
+    QStringList hiddenUser;
+    QStringList hiddenSystem;
+    const QSignalBlocker blocker(ui->listWidget);
+    for (int row = 0; row < ui->listWidget->count(); ++row) {
+        auto *item = ui->listWidget->item(row);
+        const auto state = item->checkState();
+        if (state == Qt::Unchecked) {
+            const auto meta =
+                item->data(MetadataRole).value<ScriptManager::ScriptDirMeta>();
+            (meta.isSys ? hiddenSystem : hiddenUser).append(meta.rawName);
+        }
+        item->setData(SavedCheckStateRole, int(state));
+    }
+    auto &settings = SettingManager::instance();
+    settings.setUsrHideCats(hiddenUser);
+    settings.setSysHideCats(hiddenSystem);
+    updateSaveButton();
+    Q_EMIT optionNeedRestartChanged();
+}
+
+void ScriptSettingDialog::createCategoryMenu() {
     auto widget = ui->listWidget;
     widget->setSelectionMode(QListWidget::ExtendedSelection);
     widget->setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -215,7 +189,13 @@ QString ScriptSettingDialog::name() const { return tr("Script"); }
 QString ScriptSettingDialog::id() const { return QStringLiteral("Script"); }
 
 bool ScriptSettingDialog::containUnsavedChanges() const {
-    return m_usrHideCats.containChanges() || m_sysHideCats.containChanges();
+    for (int row = 0; row < ui->listWidget->count(); ++row) {
+        const auto *item = ui->listWidget->item(row);
+        if (item->data(SavedCheckStateRole).toInt() != item->checkState()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void ScriptSettingDialog::restore() {
@@ -225,30 +205,11 @@ void ScriptSettingDialog::restore() {
 }
 
 void ScriptSettingDialog::discard() {
-    m_usrHideCats.setContents(m_originalUsrHideCats);
-    m_sysHideCats.setContents(m_originalSysHideCats);
-
-    ui->listWidget->blockSignals(true);
-    for (int i = 0; i < ui->listWidget->count(); ++i) {
-        auto item = ui->listWidget->item(i);
-        auto var = item->data(Qt::UserRole);
-        if (var.isValid()) {
-            auto meta = var.value<ScriptManager::ScriptDirMeta>();
-            if (meta.isSys) {
-                if (m_originalSysHideCats.contains(meta.rawName)) {
-                    item->setCheckState(Qt::Unchecked);
-                } else {
-                    item->setCheckState(Qt::Checked);
-                }
-            } else {
-                if (m_originalUsrHideCats.contains(meta.rawName)) {
-                    item->setCheckState(Qt::Unchecked);
-                } else {
-                    item->setCheckState(Qt::Checked);
-                }
-            }
-        }
+    const QSignalBlocker blocker(ui->listWidget);
+    for (int row = 0; row < ui->listWidget->count(); ++row) {
+        auto *item = ui->listWidget->item(row);
+        item->setCheckState(
+            Qt::CheckState(item->data(SavedCheckStateRole).toInt()));
     }
-    ui->btnSave->setEnabled(false);
-    ui->listWidget->blockSignals(false);
+    updateSaveButton();
 }

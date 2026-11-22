@@ -17,11 +17,8 @@ foreach(component IN ITEMS Require Config Compiler Ast Bytecode VM Common Analys
   list(APPEND _luau_libraries "${LUAU_${component}}")
 endforeach()
 add_executable(WingHexRegistrationSmoke ../registration.cpp
-  "${HOST_SOURCE_DIR}/src/luau/runtime/scriptfilesystem.cpp"
   "${HOST_SOURCE_DIR}/3rdparty/WingLuauQt/support/execute_luau.cpp"
-  "${HOST_SOURCE_DIR}/src/luau/wingluaurequire.cpp"
-  "${HOST_SOURCE_DIR}/src/luau/runtime/scriptchunk.cpp"
-  "${HOST_SOURCE_DIR}/src/dialog/framelessdialogbase.cpp"
+        "${HOST_SOURCE_DIR}/src/dialog/framelessdialogbase.cpp"
   "${HOST_SOURCE_DIR}/src/dialog/framelessmainwindow.cpp")
 target_compile_features(WingHexRegistrationSmoke PRIVATE cxx_std_17)
 target_compile_definitions(WingHexRegistrationSmoke PRIVATE WING_CFFI_REPORT="${BINDINGS_DIR}/lua_c_api_report.json")
@@ -75,10 +72,7 @@ endif()
 
 # Socket integration uses the same real generated archive and existing dependencies.
 add_executable(WingHexNetworkSmoke ../network.cpp
-  "${HOST_SOURCE_DIR}/src/luau/runtime/scriptfilesystem.cpp"
-  "${HOST_SOURCE_DIR}/src/luau/wingluaurequire.cpp"
-  "${HOST_SOURCE_DIR}/src/luau/runtime/scriptchunk.cpp"
-  "${HOST_SOURCE_DIR}/3rdparty/WingLuauQt/support/execute_luau.cpp")
+        "${HOST_SOURCE_DIR}/3rdparty/WingLuauQt/support/execute_luau.cpp")
 get_target_property(_network_includes WingHexRegistrationSmoke INCLUDE_DIRECTORIES)
 get_target_property(_network_libraries WingHexRegistrationSmoke LINK_LIBRARIES)
 target_include_directories(WingHexNetworkSmoke PRIVATE ${_network_includes})
@@ -92,7 +86,7 @@ set_tests_properties(network PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" 
 add_executable(WingHexNumberSmoke ../numbers.cpp
   "${HOST_SOURCE_DIR}/src/luau/scriptbindingengine.cpp"
   "${HOST_SOURCE_DIR}/src/luau/luauformatter.cpp"
-  "${HOST_SOURCE_DIR}/src/luau/runtime/scriptfilesystem.cpp")
+)
 target_include_directories(WingHexNumberSmoke PRIVATE ${_network_includes})
 target_link_libraries(WingHexNumberSmoke PRIVATE ${_network_libraries})
 target_compile_features(WingHexNumberSmoke PRIVATE cxx_std_17)
@@ -108,3 +102,34 @@ target_compile_features(WingHexInteger64Smoke PRIVATE cxx_std_17)
 target_compile_definitions(WingHexInteger64Smoke PRIVATE
   WING_NUMBER_SCRIPT="${HOST_SOURCE_DIR}/tests/luaubindings/numbers.luau")
 add_test(NAME integers64 COMMAND WingHexInteger64Smoke)
+
+# Share the production resolver, project/bundle support and generated binding
+# adapters across the standalone probes.
+find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
+find_package(OpenSSL REQUIRED)
+add_library(WingScriptSmokeSupport STATIC
+    "${HOST_SOURCE_DIR}/src/luau/runtime/scriptfilesystem.cpp"
+    "${HOST_SOURCE_DIR}/src/luau/wingluaurequire.cpp"
+    "${HOST_SOURCE_DIR}/src/luau/luaumoduleresolver.cpp"
+    "${HOST_SOURCE_DIR}/src/luau/runtime/scriptchunk.cpp"
+    "${HOST_SOURCE_DIR}/src/luau/runtime/scriptfile.cpp"
+    "${HOST_SOURCE_DIR}/src/class/file/fileutilities.cpp"
+    "${HOST_SOURCE_DIR}/src/luau/luauconfigfiles.cpp"
+    "${HOST_SOURCE_DIR}/src/luau/runtime/scriptrepository.cpp"
+    "${HOST_SOURCE_DIR}/src/luau/plugin/scriptpluginpackage.cpp"
+    "${HOST_SOURCE_DIR}/src/luau/scriptbuild.cpp"
+    "${HOST_SOURCE_DIR}/src/class/file/memoryfilesystem.cpp"
+    "${HOST_SOURCE_DIR}/src/class/file/fileaccesscheck.cpp"
+    "${HOST_SOURCE_DIR}/src/class/security/wingcert.cpp"
+    "${HOST_SOURCE_DIR}/src/luau/plugin/pluginiodevice.cpp"
+    "${HOST_SOURCE_DIR}/src/luau/plugin/pluginpaintcontext.cpp"
+)
+target_include_directories(WingScriptSmokeSupport PRIVATE ${_network_includes})
+target_compile_features(WingScriptSmokeSupport PUBLIC cxx_std_17)
+include("${HOST_SOURCE_DIR}/cmake/QMicroz.cmake")
+target_link_libraries(WingScriptSmokeSupport PUBLIC
+    Qt6::Core qmicroz Qt6::CorePrivate Qt6::Gui Qt6::Network
+    OpenSSL::SSL OpenSSL::Crypto ${_luau_libraries})
+foreach(probe IN ITEMS WingHexRegistrationSmoke WingHexNetworkSmoke WingHexNumberSmoke)
+    target_link_libraries(${probe} PRIVATE WingScriptSmokeSupport)
+endforeach()

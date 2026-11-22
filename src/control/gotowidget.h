@@ -48,9 +48,6 @@ signals:
     void sigOnJumpToLine(qsizetype pos, bool isline);
     void sigOnEscapePressed();
 
-private slots:
-    void on_btnClose_clicked();
-
 private:
     qsizetype convert2Pos(const QString &value, SeekPos &ps, bool isline);
 

@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -34,11 +34,6 @@ public:
 
 public:
     QStringList getResult() const;
-
-private slots:
-    void on_buttonBox_accepted();
-
-    void on_buttonBox_rejected();
 
 public slots:
     int exec();

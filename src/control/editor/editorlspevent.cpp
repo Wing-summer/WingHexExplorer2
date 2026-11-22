@@ -17,13 +17,22 @@
 
 #include "editorlspevent.h"
 
-#include <QJsonArray>
+#include <QColor>
+#include <QCursor>
+#include <QFont>
+#include <QHelpEvent>
+#include <QTextCharFormat>
 #include <QTextDocument>
+#include <QTextEdit>
 #include <QToolTip>
+
+#include "WingCodeEdit/wingcodeedit.h"
+#include <KSyntaxHighlighting/Theme>
 
 #include "luau/lsp/luaulanguageserver.h"
 
-bool EditorLspEvent::processEvent(QEvent *event, LspEditorInterace *editor) {
+bool EditorLspEvent::processEvent(QEvent *event, LspEditorInterace *editor,
+                                  WingCodeEdit *widget) {
     auto type = event->type();
     if (type == QEvent::ToolTip) {
         auto uri = editor->lspFileNameURL();
@@ -33,79 +42,40 @@ bool EditorLspEvent::processEvent(QEvent *event, LspEditorInterace *editor) {
 
         auto helpEvent = static_cast<QHelpEvent *>(event);
         auto point = helpEvent->pos();
-        auto eptr = editor->editorPtr();
-        point.setX(point.x() - eptr->lineMarginWidth());
-        auto cursor = eptr->cursorForPosition(point);
+        point.setX(point.x() - widget->lineMarginWidth());
+        auto cursor = widget->cursorForPosition(point);
         auto pos = editor->cursorPosition(cursor);
 
-        auto line = pos.blockNumber;
-        auto character = pos.positionInBlock;
         if (pos.blockNumber < 0 || pos.positionInBlock < 0) {
             return false;
         }
 
         lsp::HoverParams params{
             uri, {uint(pos.blockNumber), uint(pos.positionInBlock)}};
-        auto hover = LuauLanguageServer::instance().hover(params, nullptr);
-        if (!hover || hover->contents.value.isEmpty()) {
-            QToolTip::hideText();
-            return false;
-        }
-
-        const auto value = hover->contents.value;
-        if (hover->contents.kind == lsp::MarkupKind::Markdown) {
-            QTextDocument markdown;
-            markdown.setMarkdown(value);
-            QToolTip::showText(helpEvent->globalPos(), markdown.toHtml());
-        } else {
-            QToolTip::showText(helpEvent->globalPos(), value);
-        }
+        const auto globalPosition = helpEvent->globalPos();
+        const auto pointerPosition = QCursor::pos();
+        const auto revision = widget->document()->revision();
+        QToolTip::hideText();
+        LuauLanguageServer::instance().requestHover(params).then(
+            widget, [editor, widget, uri, globalPosition, pointerPosition,
+                     revision](const std::optional<lsp::Hover> &hover) {
+                if (!hover || hover->contents.value.isEmpty() ||
+                    !widget->isVisible() || uri != editor->lspFileNameURL() ||
+                    revision != widget->document()->revision() ||
+                    pointerPosition != QCursor::pos()) {
+                    return;
+                }
+                auto text = hover->contents.value;
+                if (hover->contents.kind == lsp::MarkupKind::Markdown) {
+                    QTextDocument markdown;
+                    markdown.setMarkdown(text);
+                    text = markdown.toHtml();
+                }
+                QToolTip::showText(globalPosition, text, widget);
+            });
         return true;
     }
     return false;
-}
-
-bool EditorLspEvent::showSignatureHelp(LspEditorInterace *editor) {
-    if (!editor) {
-        return false;
-    }
-    const auto documentUrl = editor->lspFileNameURL();
-    if (documentUrl.isEmpty()) {
-        editor->clearFunctionTip();
-        return false;
-    }
-
-    const auto position = editor->currentPosition();
-    if (position.blockNumber < 0 || position.positionInBlock < 0) {
-        editor->clearFunctionTip();
-        return false;
-    }
-
-    editor->syncDocChange();
-
-    lsp::SignatureHelpParams params{
-        documentUrl,
-        {uint(position.blockNumber), uint(position.positionInBlock)}};
-    const auto signatureHelp =
-        LuauLanguageServer::instance().signatureHelp(params, nullptr);
-    if (!signatureHelp) {
-        editor->clearFunctionTip();
-        return false;
-    }
-
-    QList<WingSignatureTooltip::Signature> signatures;
-    for (const auto &signature : signatureHelp->signatures) {
-        WingSignatureTooltip::Signature item;
-        item.label = signature.label;
-        item.doc = signature.documentation.value;
-        signatures.append(std::move(item));
-    }
-    if (signatures.isEmpty()) {
-        editor->clearFunctionTip();
-        return false;
-    }
-    editor->showFunctionTip(signatures);
-    return true;
 }
 
 int EditorLspEvent::absolutePositionForLineCharacter(const QTextDocument *doc,
@@ -129,59 +99,93 @@ int EditorLspEvent::absolutePositionForLineCharacter(const QTextDocument *doc,
     return blockStart + character;
 }
 
-QList<QTextEdit::ExtraSelection>
-EditorLspEvent::semanticTokensToExtraSelections(
-    QTextDocument *doc, const QVector<lsp::SemanticToken> &tokens,
-    const std::function<QTextCharFormat(const QString &, const QStringList &)>
-        &formatForToken) {
-    Q_ASSERT(formatForToken);
+WingCodeEdit::SeverityLevel
+EditorLspEvent::severityLevel(lsp::DiagnosticSeverity severity) {
+    switch (severity) {
+    case lsp::DiagnosticSeverity::Error:
+        return WingCodeEdit::SeverityLevel::Error;
+    case lsp::DiagnosticSeverity::Warning:
+        return WingCodeEdit::SeverityLevel::Warning;
+    case lsp::DiagnosticSeverity::Information:
+        return WingCodeEdit::SeverityLevel::Information;
+    case lsp::DiagnosticSeverity::Hint:
+        return WingCodeEdit::SeverityLevel::Hint;
+    }
+    return WingCodeEdit::SeverityLevel::Information;
+}
 
-    QList<QTextEdit::ExtraSelection> out;
-    if (!doc) {
-        return out;
+namespace {
+
+QTextCharFormat semanticTokenFormat(const KSyntaxHighlighting::Theme &theme,
+                                    lsp::SemanticTokenTypes type) {
+    using TokenType = lsp::SemanticTokenTypes;
+    using TextStyle = KSyntaxHighlighting::Theme::TextStyle;
+
+    QTextCharFormat format;
+    auto style = TextStyle::Normal;
+    switch (type) {
+    case TokenType::Class:
+    case TokenType::Enum:
+    case TokenType::Namespace:
+        format.setFontWeight(QFont::Bold);
+        [[fallthrough]];
+    case TokenType::Type:
+        style = TextStyle::DataType;
+        break;
+    case TokenType::Variable:
+        style = TextStyle::Variable;
+        break;
+    case TokenType::Function:
+    case TokenType::Method:
+        style = TextStyle::Function;
+        break;
+    default:
+        break;
     }
 
-    const int maxPos = qMax(0, doc->characterCount() - 1);
+    format.setForeground(QColor::fromRgb(theme.textColor(style)));
+    if (theme.isBold(style)) {
+        format.setFontWeight(QFont::Bold);
+    }
+    if (theme.isItalic(style)) {
+        format.setFontItalic(true);
+    }
+    if (theme.isUnderline(style)) {
+        format.setFontUnderline(true);
+    }
+    if (theme.isStrikeThrough(style)) {
+        format.setFontStrikeOut(true);
+    }
+    return format;
+}
 
-    for (const auto &t : tokens) {
-        if (t.length <= 0) {
+} // namespace
+
+void EditorLspEvent::applySemanticTokens(WingCodeEdit *editor,
+                                         const QVector<SemanticToken> &tokens) {
+    Q_ASSERT(editor);
+    auto *document = editor->document();
+    const auto maxPosition = document->characterCount() - 1;
+    const auto theme = editor->theme();
+    QList<QTextEdit::ExtraSelection> selections;
+    selections.reserve(tokens.size());
+    for (const auto &token : tokens) {
+        if (token.start.line != token.end.line ||
+            token.end.column <= token.start.column) {
             continue;
         }
-
-        if (!t.modifiers.contains("inactive")) {
-            if (t.tokenType == QStringLiteral("keyword") ||
-                t.tokenType == QStringLiteral("operator") ||
-                t.tokenType == QStringLiteral("comment") ||
-                t.tokenType == QStringLiteral("string") ||
-                t.tokenType == QStringLiteral("number") ||
-                t.tokenType == QStringLiteral("regexp")) {
-                continue;
-            }
-        }
-
-        const int start =
-            absolutePositionForLineCharacter(doc, t.line, t.character);
-        if (start < 0 || start >= maxPos) {
+        const auto start = absolutePositionForLineCharacter(
+            document, int(token.start.line), int(token.start.column));
+        if (start < 0 || start >= maxPosition) {
             continue;
         }
-
-        const int end = qMin(start + t.length, maxPos);
-        if (end <= start) {
-            continue;
-        }
-
-        QTextCursor cursor(doc);
+        const auto length = qMin<qsizetype>(
+            token.end.column - token.start.column, maxPosition - start);
+        QTextCursor cursor(document);
         cursor.setPosition(start);
-        cursor.setPosition(end, QTextCursor::KeepAnchor);
-        if (!cursor.hasSelection()) {
-            continue;
-        }
-
-        QTextEdit::ExtraSelection sel;
-        sel.cursor = cursor;
-        sel.format = formatForToken(t.tokenType, t.modifiers);
-        out.append(sel);
+        cursor.setPosition(start + int(length), QTextCursor::KeepAnchor);
+        selections.append(
+            {cursor, semanticTokenFormat(theme, token.tokenType)});
     }
-
-    return out;
+    editor->setExtraSelections(selections);
 }

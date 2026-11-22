@@ -18,8 +18,13 @@
 #include "scriptmachine.h"
 
 #include "class/application/startuptrace.h"
+#include "class/file/fileutilities.h"
+#include "luau/plugin/scriptpluginpackage.h"
+#include "luau/scriptbuild.h"
+#include "scriptbundleapi.h"
 #include SCRIPTMACHINE_LUAU_BINDING
 
+#include <optional>
 #include <utility>
 
 #include <QDebug>
@@ -90,14 +95,14 @@ WingHex::StandardIcon checkedStandardIcon(int id) {
     return static_cast<WingHex::StandardIcon>(id);
 }
 
-qtluau::QtArgument<QIcon> scriptStandardIcon(int id) {
+qtluau::VariantBox scriptStandardIcon(int id) {
     const auto icon = checkedStandardIcon(id);
-    return {ThemeManager::instance().standardIcon(icon)};
+    return {QVariant::fromValue(ThemeManager::instance().standardIcon(icon))};
 }
 
-qtluau::QtArgument<QPixmap> scriptStandardPixmap(int id) {
+qtluau::VariantBox scriptStandardPixmap(int id) {
     const auto icon = checkedStandardIcon(id);
-    return {ThemeManager::instance().standardPixmap(icon)};
+    return {QVariant::fromValue(ThemeManager::instance().standardPixmap(icon))};
 }
 
 qtluau::QtArgument<QByteArray> scriptStandardIconData(int id) {
@@ -113,6 +118,25 @@ void watchScriptSocket(qtluau::QtArgument<QTcpSocket *> argument) {
     }
 }
 
+qtluau::QtArgument<QUrl> scriptFileUrl(qtluau::QtArgument<QString> path) {
+    return {WingHex::fileUrl(path.value)};
+}
+
+qtluau::QtArgument<QUrl> scriptDeviceUrl(qtluau::QtArgument<QString> extension,
+                                         qtluau::QtArgument<QString> path) {
+    return {WingHex::deviceUrl(extension.value, path.value)};
+}
+
+qtluau::QtArgument<QUrl> scriptWorkspaceUrl(qtluau::QtArgument<QString> path) {
+    return {WingHex::workspaceUrl(path.value)};
+}
+
+QColor scriptGetColor(qtluau::QtArgument<QString> caption,
+                      qtluau::QtArgument<QWidget *> parent) {
+    return PluginSystem::instance().dlgGetColor(nullptr, caption.value,
+                                                parent.value);
+}
+
 void registerStandardLibrary(lua_State *state, WingLuauRequire &require,
                              bool ui) {
     luabridge::getGlobalNamespace(state)
@@ -120,6 +144,10 @@ void registerStandardLibrary(lua_State *state, WingLuauRequire &require,
         .addFunction("standard_icon", &scriptStandardIcon)
         .addFunction("standard_pixmap", &scriptStandardPixmap)
         .addFunction("standard_icon_data", &scriptStandardIconData)
+        .addFunction("get_color", &scriptGetColor)
+        .addFunction("file_url", &scriptFileUrl)
+        .addFunction("device_url", &scriptDeviceUrl)
+        .addFunction("workspace_url", &scriptWorkspaceUrl)
         .addFunction("release_socket_on_disconnect", &watchScriptSocket)
         .endNamespace();
     lua_getglobal(state, "winghex");
@@ -154,6 +182,7 @@ void registerStandardLibrary(lua_State *state, WingLuauRequire &require,
     }
     lua_setreadonly(state, -1, true);
     lua_rawsetfield(state, -2, "StandardIcon");
+    installScriptBundleApi(state);
     lua_setreadonly(state, -1, true);
     if (!require.registerBuiltinValue("winghex")) {
         throw std::runtime_error("Cannot register winghex host module");
@@ -305,13 +334,11 @@ void ScriptMachine::finishScriptRegistration() {
     opts.pluginSymbols = m_bindings->symbolCatalog();
     const auto &ropts = m_luaReq.options();
     opts.readCfgRoots = {ropts.userRoot, ropts.systemRoot};
+    opts.scriptStoreRoots = ropts.scriptStoreRoots;
     opts.userModuleRoot = ropts.userRoot;
     opts.systemModuleRoot = ropts.systemRoot;
     opts.definitionsFiles = ScriptMachineBindings::definitions();
-    opts.builtinModuleFiles = bindings::moduleFiles();
-    opts.builtinModuleFiles.insert(
-        QStringLiteral("winghex"),
-        QDir(ropts.systemRoot).filePath(QStringLiteral("winghex.d.luau")));
+    opts.builtinModuleFiles = builtinModuleDefinitionFiles();
     opts.symbolCatalogFile = bindings::symbolCatalogFile();
     QSet<QString> loadedDefinitions;
     for (const auto &file : std::as_const(opts.definitionsFiles)) {
@@ -331,6 +358,39 @@ void ScriptMachine::finishScriptRegistration() {
     m_scriptRegistrationFinished = true;
 }
 
+void ScriptMachine::registerPluginNamespace(WingHex::IWingPluginBase *plugin,
+                                            const QString &id) {
+    m_bindings->registerNamespace(id,
+                                  [plugin](WingScriptBind::ScopeBuilder scope) {
+                                      plugin->onRegisterScriptObj(scope);
+                                  });
+    if (m_runtimeOptions.languageServer) {
+        LuauLanguageServer::instance().setDevelopmentDefinitions(
+            m_bindings->definitionFiles(), m_bindings->symbolCatalog());
+    }
+}
+
+void ScriptMachine::removePluginNamespace(const QString &id) {
+    m_bindings->removeNamespace(id);
+    if (m_runtimeOptions.languageServer) {
+        LuauLanguageServer::instance().setDevelopmentDefinitions(
+            {}, m_bindings->symbolCatalog());
+    }
+}
+
+void ScriptMachine::finishPluginSession(bool succeeded) {
+    const auto result = m_pluginStopRequested ? ExecutionResult::Aborted
+                        : !succeeded          ? ExecutionResult::Failed
+                                              : m_pluginResult;
+    m_pluginSession = false;
+    m_pluginDebug = false;
+    auto finished = std::exchange(m_pluginFinished, {});
+    if (finished) {
+        finished(result);
+    }
+    Q_EMIT sigOnPluginSessionStopped();
+}
+
 bool ScriptMachine::isInited() const { return m_inited; }
 
 bool ScriptMachine::scriptRegistrationFinished() const noexcept {
@@ -343,6 +403,9 @@ WingScriptBind::IScriptEngine *ScriptMachine::scriptEngine() const noexcept {
 
 bool ScriptMachine::isRunning(ConsoleMode mode) const {
     Q_ASSERT(mode > Console_Begin && mode < Console_End);
+    if (mode == Scripting && m_pluginSession) {
+        return true;
+    }
     return mode == Background ? activeBackgroundTasks() > 0
                               : context(mode)->isRunning;
 }
@@ -374,6 +437,21 @@ bool ScriptMachine::configureEngine(
     });
 
     WingLuauRequire::Options ropts;
+    ropts.configurationRoot = [](lua_State *state) {
+        const auto *data = contextData(state);
+        if (!data) {
+            return QString();
+        }
+        if (const auto *bundle = data->bundle()) {
+            return bundle->rootPath();
+        }
+        const auto *project = data->project();
+        return project ? project->root : QString();
+    };
+    ropts.onChunkLoaded = &ScriptMachine::compileNativeChunk;
+    ropts.compilationOptions = [](lua_State *state) {
+        return sourceCompileOptions(state);
+    };
     ropts.readonlyBuiltins = m_runtimeOptions.retainContext;
     ropts.moduleCacheKey = [this](lua_State *thread, const QString &key) {
         auto *data = contextData(thread);
@@ -397,23 +475,11 @@ bool ScriptMachine::configureEngine(
     ropts.systemRoot = appDir.absoluteFilePath(lualib);
     QDir usrDir(Utilities::getAppDataPath());
     ropts.userRoot = usrDir.absoluteFilePath(QStringLiteral("luaulib"));
-    ropts.onLuauFileLoading = [](lua_State *L, lua_State *ml,
-                                 const QString &path, const QByteArray &source,
-                                 ScriptChunkFormat format) -> bool {
-        auto data = contextData(L);
-        if (data == nullptr) {
-            return false;
-        }
-
-        // set the thread data for the new thread
-        lua_setthreaddata(ml, data);
-
-        auto dbg = data->debugger;
-        if (dbg && format == ScriptChunkFormat::Source) {
-            dbg->onLuaFileLoaded(L, path, source);
-        }
-        return true;
-    };
+    ropts.scriptStoreRoots = {
+        appDir.absoluteFilePath(QStringLiteral("scripts")),
+        usrDir.absoluteFilePath(QStringLiteral("scripts"))};
+    ropts.onLuauFileLoading = &ScriptMachine::onModuleLoading;
+    ropts.onLuauFileLoaded = &ScriptMachine::onModuleLoaded;
 
     if (!m_luaReq.initRequire(L, ropts)) {
         return false;
@@ -506,6 +572,9 @@ int ScriptMachine::resumeThread(LuauThread *thread, int arguments) {
 }
 
 void ScriptMachine::destoryMachine() {
+    m_pluginSession = false;
+    m_pluginDebug = false;
+    m_pluginFinished = {};
     m_callbackFailure = {};
     m_backgroundInput = {};
     m_consoleModuleCacheKeys.clear();
@@ -745,7 +814,9 @@ void ScriptMachine::onLuauInterrupt(lua_State *L, int gc) {
         return;
     }
 
-    if (lua_isyieldable(L)) {
+    // Only the scheduler invocation can yield for a time slice. A module
+    // loaded by synchronous require() runs on a child with the same context.
+    if (d->parent && d->parent->state == L && lua_isyieldable(L)) {
         constexpr auto TimeSliceMs = 10;
         if (nowTime - lastTime >= TimeSliceMs) {
             lua_yield(L, 0);
@@ -795,15 +866,79 @@ void ScriptMachine::executeScript(ConsoleMode mode, const QString &fileName,
                             });
 }
 
+namespace {
+std::shared_ptr<const LuauProjectContext>
+makeProjectContext(const ScriptProject &project,
+                   ScriptProjectFiles &&collected) {
+    return std::make_shared<LuauProjectContext>(LuauProjectContext{
+        project.root, project.metadata, project.options,
+        std::move(collected.modules), std::move(collected.resources)});
+}
+
+struct ScriptEntry {
+    QString path;
+    ScriptFileResult file;
+};
+
+ScriptEntry readEntry(LuauThreadData &data, const QString &path,
+                      const ScriptProjectResult *opened = nullptr) {
+    data.scriptContext = std::monostate{};
+    const auto kind = ScriptFiles::kind(path);
+    if (kind == ScriptFiles::Kind::ScriptBundle) {
+        auto bundle = std::make_shared<ScriptPluginPackage>();
+        const auto loaded = bundle->load(path);
+        if (!loaded) {
+            return {path, {{ScriptChunkError::Read, loaded.message, {}}}};
+        }
+        const auto entry = bundle->entryPath();
+        auto file = readScriptFile(entry);
+        if (file) {
+            data.scriptContext = std::move(bundle);
+        }
+        return {entry, std::move(file)};
+    }
+    if (kind == ScriptFiles::Kind::Project) {
+        Q_ASSERT(opened);
+        if (!*opened || opened->project.kind != QStringLiteral("script")) {
+            const auto message =
+                *opened ? QStringLiteral("Plugin projects must be packaged")
+                        : opened->message;
+            return {path, {{ScriptChunkError::Read, message, {}}}};
+        }
+        const auto &project = opened->project;
+        auto collected = ScriptBuild::collect(project);
+        if (!collected) {
+            return {path, {{ScriptChunkError::Read, collected.message, {}}}};
+        }
+        auto source = collected.files.take(project.entry);
+        data.scriptContext = makeProjectContext(project, std::move(collected));
+        return {FileUtilities::filePath(project.root, project.entry),
+                {{ScriptChunkError::None, {}, std::move(source)}}};
+    }
+    if (scriptChunkFormat(path) != ScriptChunkFormat::Source) {
+        return {path,
+                {{ScriptChunkError::Format,
+                  QStringLiteral("Run source files or .wscr bundles; loose "
+                                 "bytecode is not executable"),
+                  {}}}};
+    }
+    return {path, readScriptFile(path)};
+}
+} // namespace
+
 ScriptMachine::ScriptLoadResult
 ScriptMachine::loadScript(lua_State *thread, const QString &path,
                           ConsoleMode mode, bool debug, bool native) {
-    const auto file = readScriptFile(path);
-    if (!file) {
-        return {ExecutionResult::FileError, {}, file.message};
+    const auto opened = ScriptFiles::isProject(path)
+                            ? std::optional(ScriptBuild::openProject(path))
+                            : std::nullopt;
+    const auto entry =
+        readEntry(*contextData(thread), path, opened ? &*opened : nullptr);
+    if (!entry.file) {
+        return {ExecutionResult::FileError, {}, entry.file.message};
     }
-    return loadChunk(thread, file.bytes, path, file.format, mode, debug,
-                     native);
+    return loadChunk(thread, entry.file.bytes, entry.path, entry.file.format,
+                     mode, debug, native);
 }
 
 ScriptMachine::ScriptLoadResult
@@ -815,26 +950,44 @@ ScriptMachine::loadChunk(lua_State *thread, const QByteArray &source,
                 {},
                 QStringLiteral("Source debugging is unavailable for bytecode")};
     }
-    Luau::CompileOptions options;
-    if (mode == Scripting) {
-        options.debugLevel = debug ? 2 : 0;
-        options.optimizationLevel = debug ? 1 : 2;
-    }
+    const auto options = sourceCompileOptions(thread, debug);
     const auto loaded = loadScriptChunk(
         thread, source, QStringLiteral("@") + path, format, options);
     if (!loaded) {
         return {ExecutionResult::Failed, {}, loaded.message};
     }
     if (native && Luau::CodeGen::isSupported()) {
-        Luau::CodeGen::CompilationOptions nativeOptions;
-        Luau::CodeGen::compile(thread, -1, nativeOptions);
+        compileNativeChunk(thread);
     }
     return {ExecutionResult::Success, source, {}};
+}
+
+bool ScriptMachine::canExecuteScript(ConsoleMode mode, bool debug) const {
+    if (!qApp || QThread::currentThread() != qApp->thread()) {
+        qWarning("Code must execute on the main thread");
+        return false;
+    }
+    if (!m_main || !m_scriptRegistrationFinished) {
+        qWarning("The script engine is not initialized");
+        return false;
+    }
+    if (mode != Scripting && mode != Background) {
+        return false;
+    }
+    if (mode == Scripting && (!context(mode)->data || (debug && !m_debugger))) {
+        qWarning("The requested script execution context is unavailable");
+        return false;
+    }
+    return true;
 }
 
 void ScriptMachine::executeScriptWithResult(
     ConsoleMode mode, const QString &fileName, bool isInDebug,
     const std::function<void(ExecutionResult)> &onFinished) {
+    if (!canExecuteScript(mode, isInDebug)) {
+        onFinished(ExecutionResult::Failed);
+        return;
+    }
     if (mode == Background) {
         const auto created = createBackgroundExecution(
             fileName, ScriptExecution::Lifetime::OneShot);
@@ -847,14 +1000,79 @@ void ScriptMachine::executeScriptWithResult(
         execution->start();
         return;
     }
-    const auto file = readScriptFile(fileName);
-    if (!file) {
-        outputError(mode, file.message, fileName);
+    if (isRunning(mode)) {
+        onFinished(ExecutionResult::Busy);
+        return;
+    }
+    const auto opened = ScriptFiles::isProject(fileName)
+                            ? std::optional(ScriptBuild::openProject(fileName))
+                            : std::nullopt;
+    if (opened) {
+        const auto &project = *opened;
+        if (project && project.project.kind != QStringLiteral("script")) {
+            auto package = std::make_shared<ScriptPluginPackage>();
+            const auto loaded = package->loadProject(project.project);
+            if (!loaded) {
+                outputError(mode, loaded.message, fileName);
+                onFinished(ExecutionResult::FileError);
+                return;
+            }
+            m_pluginResult = ExecutionResult::Success;
+            m_pluginStopRequested = false;
+            m_pluginSession = true;
+            m_pluginDebug = isInDebug;
+            m_pluginFinished = onFinished;
+            auto &plugins = PluginSystem::instance();
+            connect(&plugins, &PluginSystem::sigOnDevelopmentPluginStopped,
+                    this, &ScriptMachine::finishPluginSession,
+                    Qt::SingleShotConnection);
+            // Return to the UI before entering plugin callbacks, which may
+            // pause.
+            QTimer::singleShot(0, this, [this, package, isInDebug, fileName] {
+                if (!m_inited || !m_pluginSession) {
+                    return;
+                }
+                auto &plugins = PluginSystem::instance();
+                if (m_pluginStopRequested) {
+                    disconnect(&plugins,
+                               &PluginSystem::sigOnDevelopmentPluginStopped,
+                               this, &ScriptMachine::finishPluginSession);
+                    finishPluginSession(true);
+                    return;
+                }
+                const auto loaded = plugins.startDevelopmentPlugin(
+                    package, isInDebug ? m_debugger : nullptr);
+                if (!loaded) {
+                    m_pluginResult = ExecutionResult::Failed;
+                    outputError(Scripting, loaded.message, fileName);
+                    if (!plugins.hasDevelopmentPlugin()) {
+                        disconnect(&plugins,
+                                   &PluginSystem::sigOnDevelopmentPluginStopped,
+                                   this, &ScriptMachine::finishPluginSession);
+                        finishPluginSession(true);
+                    }
+                } else if (isInDebug && !m_pluginStopRequested) {
+                    MessageInfo info;
+                    info.type = MessageType::Info;
+                    info.mode = Scripting;
+                    info.section = fileName;
+                    info.message = tr("Plugin loaded for debugging. Trigger a "
+                                      "plugin action to reach a breakpoint.");
+                    outputMessage(info);
+                }
+            });
+            return;
+        }
+    }
+    const auto entry =
+        readEntry(*context(mode)->data, fileName, opened ? &*opened : nullptr);
+    if (!entry.file) {
+        outputError(mode, entry.file.message, entry.path);
         onFinished(ExecutionResult::FileError);
         return;
     }
-    executeChunkWithResult(mode, file.bytes, fileName, file.format, isInDebug,
-                           onFinished);
+    executeChunkWithResult(mode, entry.file.bytes, entry.path,
+                           entry.file.format, isInDebug, onFinished);
 }
 
 void ScriptMachine::executeChunk(ConsoleMode mode, const QByteArray &bytes,
@@ -873,26 +1091,7 @@ void ScriptMachine::executeChunkWithResult(
     ScriptChunkFormat format, bool isInDebug,
     const std::function<void(ExecutionResult)> &onFinished) {
     Q_ASSERT(onFinished);
-    if (m_main == nullptr || !m_scriptRegistrationFinished) {
-        qWarning("The script engine is not initialized");
-        onFinished(ExecutionResult::Failed);
-        return;
-    }
-
-    WING_ASSERT(mode != Interactive);
-    // script-running is not allowed in interactive mode
-    if (mode == Interactive) {
-        onFinished(ExecutionResult::Failed);
-        return;
-    }
-
-    if (fileName.isEmpty()) {
-        onFinished(ExecutionResult::Failed);
-        return;
-    }
-
-    if (QThread::currentThread() != qApp->thread()) {
-        qWarning("Code must execute on the main thread");
+    if (!canExecuteScript(mode, isInDebug) || fileName.isEmpty()) {
         onFinished(ExecutionResult::Failed);
         return;
     }
@@ -1026,6 +1225,15 @@ void ScriptMachine::executeChunkWithResult(
 }
 
 void ScriptMachine::abortDbgScript() {
+    if (m_pluginSession) {
+        m_pluginStopRequested = true;
+        const auto stopped = PluginSystem::instance().stopDevelopmentPlugin();
+        if (!stopped) {
+            m_pluginStopRequested = false;
+            outputError(Scripting, stopped.message, {});
+        }
+        return;
+    }
     if (m_debugger) {
         m_debugger->terminate();
     }
@@ -1169,6 +1377,9 @@ void ScriptMachine::registerCallBack(ConsoleMode mode,
 }
 
 bool ScriptMachine::isDebugMode(ConsoleMode mode) {
+    if (mode == Scripting && m_pluginSession) {
+        return m_pluginDebug;
+    }
     if (mode == Scripting) {
         auto thd = contextData(mode);
         if (thd) {
@@ -1270,4 +1481,99 @@ void ScriptMachine::executeCode(ConsoleMode mode, const QString &code,
         Qt::SingleShotConnection);
 
     runner->start();
+}
+
+QHash<QString, QString> ScriptMachine::builtinModuleDefinitionFiles() {
+    auto files = bindings::moduleFiles();
+    const QDir appDir(QCoreApplication::applicationDirPath());
+    const QDir directory(
+        appDir.absoluteFilePath(QStringLiteral(WINGHEX_LUAU_DEFINITIONS_DIR)));
+#include "host_module_definitions.inc"
+    return files;
+}
+
+void ScriptMachine::installStandardLibrary(lua_State *state,
+                                           WingLuauRequire &require, bool ui) {
+    registerStandardLibrary(state, require, ui);
+}
+
+Luau::CompileOptions ScriptMachine::sourceCompileOptions(lua_State *state,
+                                                         bool debug) {
+    Luau::CompileOptions options;
+    const auto *data = contextData(state);
+    if (data) {
+        if (const auto *project = data->project()) {
+            options = project->options;
+        } else if (const auto *bundle = data->bundle()) {
+            const auto build =
+                bundle->metadata().value(QStringLiteral("build")).toObject();
+            options.optimizationLevel =
+                build.value(QStringLiteral("optimizationLevel")).toInt(1);
+            options.debugLevel =
+                build.value(QStringLiteral("debugLevel")).toInt(1);
+        }
+    }
+    if (debug || (data && data->debugger)) {
+        options.optimizationLevel = 1;
+        options.debugLevel = 2;
+    }
+    return options;
+}
+
+void ScriptMachine::compileNativeChunk(lua_State *state) {
+    const auto *data = contextData(state);
+    if ((data && data->debugger) || !Luau::CodeGen::isSupported()) {
+        return;
+    }
+    Luau::CodeGen::CompilationOptions options;
+    options.flags = Luau::CodeGen::CodeGen_OnlyNativeModules;
+    const auto result = Luau::CodeGen::compile(state, -1, options);
+    if (result.result != Luau::CodeGen::CodeGenCompilationResult::Success &&
+        result.result !=
+            Luau::CodeGen::CodeGenCompilationResult::NotNativeModule &&
+        result.result !=
+            Luau::CodeGen::CodeGenCompilationResult::NothingToCompile) {
+        qWarning("Native compilation failed; using the interpreter");
+    }
+}
+
+void ScriptMachine::onModuleLoaded(lua_State *module, const QString &path,
+                                   const QByteArray &source) {
+    const auto *data = contextData(module);
+    if (data && data->debugger) {
+        data->debugger->onLuaFileLoaded(module, path, source);
+    }
+}
+
+bool ScriptMachine::onModuleLoading(lua_State *caller, lua_State *module,
+                                    const QString &path,
+                                    const QByteArray &source,
+                                    ScriptChunkFormat format) {
+
+    Q_UNUSED(source);
+    auto data = contextData(caller);
+    if (data == nullptr) {
+        return false;
+    }
+
+    // set the thread data for the new thread
+    lua_setthreaddata(module, data);
+
+    if (const auto *bundle = data->bundle()) {
+        const auto root = bundle->rootPath();
+        if (FileUtilities::containsPath(root, path)) {
+            return bundle->isModule(
+                FileUtilities::relativeFilePath(root, path));
+        }
+        return format != ScriptChunkFormat::Bytecode;
+    }
+    if (format == ScriptChunkFormat::Bytecode) {
+        return false;
+    }
+    if (const auto *project = data->project();
+        project && FileUtilities::containsPath(project->root, path)) {
+        return project->modules.contains(
+            FileUtilities::relativeFilePath(project->root, path));
+    }
+    return true;
 }

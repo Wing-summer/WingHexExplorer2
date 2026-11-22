@@ -34,6 +34,7 @@ if(Qt6_VERSION VERSION_GREATER_EQUAL 6.10.0)
 endif()
 
 find_package(OpenSSL REQUIRED)
+include(cmake/QMicroz.cmake)
 
 message("Build ${PROJECT_NAME} with ${CMAKE_BUILD_TYPE}.")
 
@@ -148,6 +149,7 @@ set(CFFI_LIBFFI_GIT_REPOSITORY
     "https://github.com/Wing-summer/ffi"
     CACHE INTERNAL "Git URL of the CMake-buildable libffi fork to fetch" FORCE)
 add_subdirectory(3rdparty/cffi-luau)
+
 target_compile_definitions(libffi PRIVATE NO_JAVA_RAW_API)
 
 if(WIN32)
@@ -221,6 +223,15 @@ set(DIALOG_SRC
     src/dialog/mutisavedialog.cpp
     src/dialog/mutisavedialog.h
     src/dialog/mutisavedialog.ui
+    src/dialog/scriptprojectwidgets.cpp
+    src/dialog/scriptprojectwidgets.h
+    src/dialog/scriptprojectwidgets.ui
+    src/dialog/scriptprojectdialog.cpp
+    src/dialog/scriptprojectdialog.h
+    src/dialog/scriptprojectdialog.ui
+    src/dialog/scriptpackagedialog.cpp
+    src/dialog/scriptpackagedialog.h
+    src/dialog/scriptpackagedialog.ui
     src/dialog/scriptingdialog.cpp
     src/dialog/scriptingdialog.h
     src/dialog/settingdialog.cpp
@@ -271,6 +282,10 @@ set(CONTROL_SRC
     src/control/editor/luaucompletion.h
     src/control/editor/luauindentation.cpp
     src/control/editor/luauindentation.h
+    src/control/editor/scriptprojectfilter.cpp
+    src/control/editor/scriptprojectfilter.h
+    src/control/editor/scriptprojectview.cpp
+    src/control/editor/scriptprojectview.h
     src/control/editor/scripteditor.cpp
     src/control/editor/scripteditor.h
     src/control/editor/scriptinfobroswer.cpp
@@ -361,6 +376,8 @@ set(CLASS_SRC
     src/class/file/fileaccesscheck.cpp
     src/class/file/fileaccesscheck.h
     src/class/file/recentfilemanager.cpp
+    src/class/file/recenthistory.cpp
+    src/class/file/recenthistory.h
     src/class/file/recentfilemanager.h
     src/class/file/showinshell.cpp
     src/class/file/showinshell.h
@@ -379,8 +396,11 @@ set(CLASS_SRC
     src/class/settings/languagemanager.h
     src/class/settings/settingmanager.cpp
     src/class/settings/settingmanager.h
+    src/class/settings/themeiconstyle.cpp
+    src/class/settings/themeiconstyle.h
     src/class/settings/thememanager.cpp
     src/class/settings/thememanager.h
+    src/class/settings/themestylesheet.cpp
     src/class/settings/themestylesheet.h
     src/class/util/changedstringlist.cpp
     src/class/util/changedstringlist.h
@@ -388,6 +408,7 @@ set(CLASS_SRC
     src/class/util/cryptographichash.h
     src/class/util/qkeysequences.cpp
     src/class/util/qkeysequences.h
+    src/class/util/requestgeneration.h
     src/class/util/resettabletimer.cpp
     src/class/util/resettabletimer.h)
 
@@ -431,12 +452,18 @@ set(LUAU_MOD_SRC
     src/luau/luauvariable.h
     src/luau/luauvariableregistry.cpp
     src/luau/luauvariableregistry.h
+    src/luau/runtime/scriptbundleapi.cpp
+    src/luau/runtime/scriptbundleapi.h
+    src/luau/scriptbuild.cpp
+    src/luau/scriptbuild.h
     src/luau/runtime/luauscheduler.cpp
     src/luau/runtime/luauscheduler.h
     src/luau/plugin/pluginpaintcontext.h
     src/luau/plugin/pluginpaintcontext.cpp
     src/luau/plugin/scriptplugin.h
     src/luau/plugin/scriptplugin.cpp
+    src/luau/plugin/scriptpluginadapters.cpp
+    src/luau/plugin/scriptpluginadapters.h
     src/luau/plugin/scriptpluginruntime.h
     src/luau/plugin/scriptpluginruntime.cpp
     src/luau/plugin/scriptpluginpackage.h
@@ -446,7 +473,16 @@ set(LUAU_MOD_SRC
     src/luau/plugin/pluginiodevice.h
     src/luau/plugin/pluginiodevice.cpp
     src/luau/runtime/scriptchunk.cpp
+    src/luau/runtime/scriptfile.cpp
+    src/class/file/fileutilities.cpp
+    src/luau/runtime/scriptrepository.cpp
+    src/luau/luauconfigfiles.cpp
+    src/luau/luauconfigfiles.h
+    src/luau/luaumoduleresolver.h
+    src/luau/runtime/scriptrepository.h
     src/luau/runtime/scriptchunk.h
+    src/luau/runtime/scriptfile.h
+    src/class/file/fileutilities.h
     src/luau/runtime/scriptmachine.cpp
     src/luau/runtime/scriptmachine.h
     src/luau/runtime/scriptmanager.cpp
@@ -465,6 +501,7 @@ set(LUAU_MOD_SRC
     src/luau/runtime/scriptfilesystem.cpp
     src/luau/scriptbindingengine.h
     src/luau/wingluaurequire.cpp
+    src/luau/luaumoduleresolver.cpp
     src/luau/wingluaurequire.h)
 
 if(WINGHEX_USE_FRAMELESS)
@@ -491,6 +528,8 @@ set(MODEL_SRC
     src/model/checksummodel.h
     src/model/codecompletionmodel.cpp
     src/model/codecompletionmodel.h
+    src/model/scriptfilesystemmodel.cpp
+    src/model/scriptfilesystemmodel.h
     src/model/dbgcallstackmodel.cpp
     src/model/dbgcallstackmodel.h
     src/model/diffresultmodel.cpp
@@ -549,8 +588,7 @@ set(TRANSLATION_PATH
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/QHexView
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/Qt-Advanced-Docking-System/src
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/QWingRibbon
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/tools/luaucompile.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 qt_create_translation(QM_FILES ${TRANSLATION_PATH} ${TS_FILES} OPTIONS
                       -no-obsolete)
@@ -663,6 +701,7 @@ target_link_libraries(
             Qt6::CorePrivate
             OpenSSL::SSL
             OpenSSL::Crypto
+            qmicroz
             QtSingleApplication::QtSingleApplication
             cpptrace::cpptrace
             Luau.Compiler
@@ -741,73 +780,24 @@ wingluauqt_integrate(TARGET WingHexExplorer2
   CONFIG "${WINGHEX_BINDINGS_GENERATION_CONFIG}"
   ${_binding_output_arguments})
 
-# Host-owned Luau modules and generated support files.
-get_target_property(_binding_definitions_dir WingLuauBind
-                    QTLUAU_DEFINITION_SOURCES)
-get_filename_component(_binding_output_dir "${_binding_definitions_dir}"
-                       DIRECTORY)
-set(_hexdoc_module_source
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/luau/modules/hexdoc.luau")
-set(_hexdoc_api_source "${_binding_output_dir}/generated/hexdoc_api.luau")
+# Host-provided module types are deployed with the generated binding definitions.
+set_property(SOURCE src/luau/runtime/scriptmachine.cpp APPEND
+    PROPERTY COMPILE_DEFINITIONS
+    WINGHEX_LUAU_DEFINITIONS_DIR="${WingLuauBind_DEFINITIONS_DIR}")
 
-# Deploy modules for the normal @s/ resolver used by runtime and LSP.
 set(WINGHEX_LUAULIB_DEPLOY_DIR "" CACHE PATH
     "System Luau module deployment directory (default: beside the executable)")
-if(WINGHEX_LUAULIB_DEPLOY_DIR)
-    get_filename_component(_luau_modules_runtime_dir "${WINGHEX_LUAULIB_DEPLOY_DIR}"
-                           ABSOLUTE BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
-    target_compile_definitions(WingHexExplorer2 PRIVATE
-        WINGHEX_LUAULIB_DIR="${_luau_modules_runtime_dir}")
-else()
-    set(_luau_modules_runtime_dir "$<TARGET_FILE_DIR:WingHexExplorer2>/luaulib")
-    target_compile_definitions(WingHexExplorer2 PRIVATE WINGHEX_LUAULIB_DIR="luaulib")
-endif()
-set(_luau_modules_stage "${CMAKE_CURRENT_BINARY_DIR}/luau-system-modules")
-file(GLOB_RECURSE _luau_modules_sources CONFIGURE_DEPENDS
-     "${CMAKE_CURRENT_SOURCE_DIR}/luaulib/*")
-
-add_custom_target(
-    WingHexSystemModules ALL
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/luaulib_codegen.py"
-            --source "${CMAKE_CURRENT_SOURCE_DIR}/luaulib"
-            --output "${_luau_modules_stage}"
-            --icons "${CMAKE_CURRENT_SOURCE_DIR}/WingPlugin/wingplugin_global.h"
-            --deploy "${_luau_modules_runtime_dir}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_luau_modules_runtime_dir}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_hexdoc_module_source}"
-            "${_hexdoc_api_source}" "${_luau_modules_runtime_dir}"
-    VERBATIM)
-# Host-generated browser pages accompany the generated root catalog.
-file(GLOB _hexdoc_symbol_pages CONFIGURE_DEPENDS
-     "${_binding_definitions_dir}/hexdoc_symbols_*.json")
-if(IS_ABSOLUTE "${WingLuauBind_DEFINITIONS_DIR}")
-    set(_symbol_catalog_runtime_dir "${WingLuauBind_DEFINITIONS_DIR}")
-else()
-    set(_symbol_catalog_runtime_dir
-        "$<TARGET_FILE_DIR:WingHexExplorer2>/${WingLuauBind_DEFINITIONS_DIR}")
-endif()
-add_custom_target(
-    WingHexSymbolCatalog ALL
-    COMMAND "${CMAKE_COMMAND}" -E make_directory
-            "${_symbol_catalog_runtime_dir}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_hexdoc_symbol_pages}
-            "${_symbol_catalog_runtime_dir}"
-    VERBATIM)
-add_dependencies(WingHexExplorer2 WingHexSystemModules WingHexSymbolCatalog)
-# WingLuauQt's install glob includes these host-generated symbol pages.
-
-# Install the same modules beside the executable.
-if(APPLE)
-    set(_luau_modules_install_dir "${PROJECT_NAME}.app/Contents/MacOS/luaulib")
-else()
-    set(_luau_modules_install_dir "luaulib")
-endif()
-install(
-    FILES "${_hexdoc_module_source}" "${_hexdoc_api_source}"
-    DESTINATION "${_luau_modules_install_dir}"
-    COMPONENT LuauModules)
-install(DIRECTORY "${_luau_modules_stage}/"
-        DESTINATION "${_luau_modules_install_dir}" COMPONENT LuauModules)
+get_target_property(_binding_output_dir WingLuauBind SOURCE_DIR)
+wingluauqt_deploy_modules(
+    TARGET WingHexExplorer2
+    DEPLOY_TARGET WingHexSystemModules
+    SOURCE_DIR luaulib
+    GENERATOR tools/luaulib_codegen.py
+    DEPLOY_DIR "${WINGHEX_LUAULIB_DEPLOY_DIR}"
+    PATH_DEFINE WINGHEX_LUAULIB_DIR
+    PUBLIC_MODULES hexdoc
+    EXTRA_FILES src/luau/modules/hexdoc.luau
+                "${_binding_output_dir}/generated/hexdoc_api.luau")
 
 target_compile_options(
     WingHexExplorer2
@@ -840,9 +830,3 @@ target_link_options(
     $<$<AND:$<CONFIG:Release>,$<CXX_COMPILER_ID:Clang>>:-Wl,--gc-sections>)
 
 enable_reproducible_paths(WingHexExplorer2)
-
-# Matching bytecode compiler for .wingplg/.wingdrv package tooling.
-add_executable(WingLuauCompile tools/luaucompile.cpp)
-target_link_libraries(WingLuauCompile PRIVATE Luau.Compiler Qt6::Core)
-target_compile_features(WingLuauCompile PRIVATE cxx_std_17)
-set_target_properties(WingLuauCompile PROPERTIES OUTPUT_NAME wing-luau-compile)

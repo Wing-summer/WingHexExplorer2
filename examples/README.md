@@ -1,8 +1,8 @@
 # 脚本示例 / Script examples
 
-本目录的示例使用 [BSD-3-Clause](LICENSE)。先构建宿主以部署 `luaulib`；标准库通过
+除目录内另有声明外，本目录的示例使用 [BSD-3-Clause](LICENSE)。先构建宿主以部署 `luaulib`；标准库通过
 `require("@s/...")` 加载。脚本函数名使用 `snake_case`，公开宿主 API 保持原契约。
-These examples use [BSD-3-Clause](LICENSE). Build the host first to deploy its
+Unless a subdirectory states otherwise, these examples use [BSD-3-Clause](LICENSE). Build the host first to deploy its
 `luaulib`; examples load standard modules through `require("@s/...")`. Script
 functions use `snake_case`, preserving existing host API contracts.
 
@@ -60,5 +60,14 @@ original text. The local file-structure i18n adapter owns its dictionaries and d
 
 `headless/` 的任务及 JSON-RPC 客户端沿用现有网络和定时器接口，见 [无头模式文档](../docs/headless.md)。
 The headless tasks/client use the existing network and timer interfaces; see [headless mode](../docs/headless.md).
-回归方法见 [示例测试](../tests/examples/README.md)。
-See [example tests](../tests/examples/README.md) for validation.
+回归方法见 [示例测试](../tests/scriptexamples/README.md)。
+See [example tests](../tests/scriptexamples/README.md) for validation.
+
+`script-repository/` 展示显式入口与仓库内别名配置，见[脚本仓库](../docs/script-repositories.md)。
+`script-repository/` demonstrates explicit entries and repository-local aliases; see [script repositories](../docs/script-repositories.md).
+
+`luau-project/` 下有三个独立项目，分别演示普通脚本、普通插件和只读设备插件，详见[项目说明](luau-project/README.md)。
+`luau-project/` contains three independent projects for an ordinary script, an ordinary plugin, and a read-only device plugin; see its [guide](luau-project/README.md).
+
+`plugins/` 保留原文档中的最小插件示例；`network/` 提供 TCP、UDP、TLS 和本地套接字示例，运行说明和许可证见各自目录。
+`plugins/` contains the original minimal plugin examples; `network/` contains TCP, UDP, TLS and local-socket examples. See each directory for instructions and licensing.

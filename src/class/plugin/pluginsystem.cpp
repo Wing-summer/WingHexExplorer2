@@ -21,13 +21,18 @@
 #include <utility>
 
 #include <QDir>
-#include <QFileInfoList>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMenu>
 #include <QMessageBox>
-#include <QPluginLoader>
 #include <QStringListModel>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <private/qmetaobject_p.h>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 #include "Qt-Advanced-Docking-System/src/DockAreaWidget.h"
 
@@ -35,7 +40,6 @@
 #include "class/application/logger.h"
 #include "class/file/fileaccesscheck.h"
 #include "class/file/workspacemanager.h"
-#include "class/security/wingcert.h"
 #include "class/settings/languagemanager.h"
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
@@ -67,6 +71,12 @@ QList<Interface *> pluginInterfaces(const QList<IWingPluginBase *> &loaded) {
     return result;
 }
 } // namespace
+
+struct PluginSystem::DevelopmentPluginSession {
+    QTemporaryDir settings;
+    QPointer<IWingPluginBase> plugin;
+    bool stopRequested = false;
+};
 
 int PluginSystem::DocumentHandlePool::acquire() {
     if (!m_releasedIds.isEmpty()) {
@@ -141,7 +151,7 @@ PluginSystem::PluginSystem() : QObject() {
 #endif
 }
 
-PluginSystem::~PluginSystem() {}
+PluginSystem::~PluginSystem() = default;
 
 // =========================================================================
 
@@ -554,26 +564,16 @@ bool PluginSystem::invokeServiceImpl(const QObject *sender, const QString &puid,
         state = None;
     }
 
-    static Cache<QString, IWingPluginBase *> cache(10);
-    IWingPluginBase *rc = nullptr;
-    if (!m_unloading && cache.contains(rpuid)) {
-        rc = cache.object(rpuid);
-    } else {
-        auto r = std::find_if(
-            m_pinfos.keyBegin(), m_pinfos.keyEnd(), [=](IWingPluginBase *plg) {
-                return rpuid.compare(getPUID(plg), Qt::CaseInsensitive) == 0;
-            });
-
-        if (r == m_pinfos.keyEnd()) {
-            return false;
-        }
-        rc = *r;
-        cache.insert(rpuid, rc);
-    }
-
-    if (m_inactivePlugins.contains(rc)) {
+    const auto found = std::find_if(
+        m_pinfos.keyBegin(), m_pinfos.keyEnd(),
+        [this, &rpuid](IWingPluginBase *plugin) {
+            return !m_inactivePlugins.contains(plugin) &&
+                   rpuid.compare(getPUID(plugin), Qt::CaseInsensitive) == 0;
+        });
+    if (found == m_pinfos.keyEnd()) {
         return false;
     }
+    auto *rc = *found;
 
     switch (state) {
     case None:
@@ -2416,7 +2416,11 @@ const QList<PluginSystem::BlockInfo> &PluginSystem::blockedDevPlugins() const {
 }
 
 PluginSystem::DependencyMap PluginSystem::generatePluginsDepMap() const {
-    const auto loaded = plugins();
+    auto loaded = plugins();
+    if (hasDevelopmentPlugin()) {
+        loaded.removeAll(
+            qobject_cast<IWingPlugin *>(m_developmentSession->plugin.data()));
+    }
     const auto ltotal = loaded.size();
     const auto btotal = m_blkplgs.size();
     const size_t total = ltotal + btotal;
@@ -2668,10 +2672,10 @@ PluginSystem::DocumentUrlType PluginSystem::documentUrlType(const QUrl &file) {
     if (!file.isValid()) {
         return DocumentUrlType::Invalid;
     }
-    auto scheme = file.scheme();
-    if (scheme == QLatin1String("wdrv")) {
+    if (IWingDevice::isDeviceUrl(file)) {
         return DocumentUrlType::Device;
     }
+    const auto scheme = file.scheme();
     if (scheme == QLatin1String("file")) {
         return DocumentUrlType::File;
     }
@@ -3217,10 +3221,21 @@ void PluginSystem::dispatchFileSwitchedEvent(const QUrl &newfileName,
 }
 
 void PluginSystem::dispatchAppReadyEvent() {
-    const auto &plgs =
-        m_evplgs[WingHex::IWingPlugin::RegisteredEvent::AppReady];
-    for (const auto &plg : plgs) {
-        plg->eventReady();
+    if (std::exchange(m_appReady, true)) {
+        return;
+    }
+    const auto listeners =
+        m_evplgs.value(IWingPlugin::RegisteredEvent::AppReady);
+    for (auto *plugin : listeners) {
+        notifyAppReady(plugin);
+    }
+}
+
+void PluginSystem::notifyAppReady(IWingPlugin *plugin) {
+    if (plugin && m_loadedPlugins.contains(plugin) &&
+        m_evplgs.value(IWingPlugin::RegisteredEvent::AppReady)
+            .contains(plugin)) {
+        plugin->eventReady();
     }
 }
 
@@ -3272,20 +3287,11 @@ void PluginSystem::dispatchHexEditorViewPaintEvent(QPainter *painter,
 }
 
 IWingDevice *PluginSystem::ext2Device(const QString &ext) {
-    static QHash<QString, IWingDevice *> caches;
-    if (caches.contains(ext)) {
-        return caches.value(ext);
-    }
     const auto loaded = devices();
     auto r = std::find_if(loaded.begin(), loaded.end(), [=](IWingDevice *dev) {
         return ext.compare(getPUID(dev), Qt::CaseInsensitive) == 0;
     });
-    if (r == loaded.end()) {
-        return nullptr;
-    }
-    auto dev = *r;
-    caches.insert(ext, dev);
-    return dev;
+    return r == loaded.end() ? nullptr : *r;
 }
 
 void PluginSystem::installPluginAPI(lua_State *L, IWingPluginBase *plugin) {
@@ -3313,6 +3319,167 @@ PluginInfo PluginSystem::getPluginInfo(IWingPluginBase *plg) const {
 QString PluginSystem::getPluginID(IWingPluginBase *plg) const {
     Q_ASSERT(plg);
     return m_pinfos.value(plg).id;
+}
+
+ScriptPluginResult PluginSystem::startDevelopmentPlugin(
+    std::shared_ptr<ScriptPluginPackage> package, LuauDebugger *debugger) {
+    if (m_unloading || m_developmentSession || !package ||
+        package->kind() == ScriptPluginPackage::Kind::Script) {
+        return {ScriptPluginError::Initialization,
+                tr("A development plugin is already loaded or the project type "
+                   "is invalid."),
+                {}};
+    }
+    auto meta = parsePluginMetadata(package->manifest());
+    if (checkPluginMetadata(meta) != PluginStatus::Valid ||
+        isPluginLoaded(meta.id)) {
+        return {ScriptPluginError::Initialization,
+                tr("Invalid plugin metadata or a plugin with this ID is "
+                   "already loaded."),
+                {}};
+    }
+    for (const auto &dependency : meta.dependencies) {
+        if (!isPluginLoaded(dependency)) {
+            return {
+                ScriptPluginError::Initialization,
+                tr("Required plugin is not loaded: %1").arg(dependency.puid),
+                {}};
+        }
+    }
+    auto session = std::make_unique<DevelopmentPluginSession>();
+    if (!session->settings.isValid()) {
+        return {ScriptPluginError::Initialization,
+                tr("Could not create temporary plugin settings."),
+                {}};
+    }
+    const QDir settingsDir(session->settings.path());
+    const bool device = package->kind() == ScriptPluginPackage::Kind::Device;
+    IWingPluginBase *plugin =
+        device ? static_cast<IWingPluginBase *>(new ScriptDevicePlugin(package))
+               : static_cast<IWingPluginBase *>(new ScriptPlugin(package));
+    session->plugin = plugin;
+    m_developmentSession = std::move(session);
+    m_pinfos.insert(plugin, meta);
+    const auto prepared =
+        device ? static_cast<ScriptDevicePlugin *>(plugin)->prepare(debugger)
+               : static_cast<ScriptPlugin *>(plugin)->prepare(debugger);
+    bool accepted = false;
+    if (prepared && !m_developmentSession->stopRequested) {
+        retranslateMetadata(plugin, meta);
+        accepted = device ? loadPlugin(static_cast<IWingDevice *>(plugin), meta,
+                                       settingsDir)
+                          : loadPlugin(static_cast<IWingPlugin *>(plugin), meta,
+                                       settingsDir);
+    }
+    if (accepted && !m_developmentSession->stopRequested) {
+        try {
+            ScriptMachine::instance().registerPluginNamespace(plugin, meta.id);
+            m_loadedPlugins.append(plugin);
+            Q_EMIT sigOnDevelopmentPluginChanged();
+            if (m_appReady) {
+                notifyAppReady(qobject_cast<IWingPlugin *>(plugin));
+            }
+        } catch (const std::exception &error) {
+            accepted = false;
+            qWarning().noquote() << error.what();
+        }
+    }
+    if (!accepted) {
+        m_developmentSession->stopRequested = true;
+    }
+    // Startup callbacks may process events. Begin polling after they return.
+    QTimer::singleShot(0, this, &PluginSystem::pollDevelopmentPlugin);
+    return accepted
+               ? ScriptPluginResult{}
+               : ScriptPluginResult{
+                     ScriptPluginError::Initialization,
+                     prepared ? tr("Could not initialize development plugin.")
+                              : prepared.message,
+                     {}};
+}
+
+bool PluginSystem::hasDevelopmentPlugin() const {
+    return m_developmentSession && m_developmentSession->plugin;
+}
+
+IWingPluginBase *PluginSystem::developmentPlugin() const {
+    if (!hasDevelopmentPlugin()) {
+        return nullptr;
+    }
+    auto *plugin = m_developmentSession->plugin.data();
+    return m_loadedPlugins.contains(plugin) &&
+                   !m_inactivePlugins.contains(plugin)
+               ? plugin
+               : nullptr;
+}
+
+bool PluginSystem::developmentPluginHandledServiceCall() const {
+    if (!hasDevelopmentPlugin()) {
+        return false;
+    }
+    const auto *runtime = scriptPluginRuntime(m_developmentSession->plugin);
+    return runtime && runtime->hasHandledServiceCall();
+}
+
+ScriptPluginResult PluginSystem::stopDevelopmentPlugin() {
+    if (!hasDevelopmentPlugin()) {
+        return {};
+    }
+    auto *plugin = m_developmentSession->plugin.data();
+    auto *runtime = scriptPluginRuntime(plugin);
+    // Editors retain their driver. Never invalidate a live document's device.
+    if (qobject_cast<IWingDevice *>(plugin)) {
+        const auto id = getPluginID(plugin);
+        for (auto *view : EditorView::instances()) {
+            if (view->isClosed() ||
+                view->documentType() != EditorView::DocumentType::Extension) {
+                continue;
+            }
+            if (view->fileNameUrl().host().compare(id, Qt::CaseInsensitive) ==
+                0) {
+                auto message = tr(
+                    "Close the device documents opened by this plugin first.");
+                if (runtime->isPaused()) {
+                    message +=
+                        QLatin1Char(' ') + tr("Resume the debugger first.");
+                }
+                return {ScriptPluginError::Resource, message, {}};
+            }
+        }
+    }
+    m_developmentSession->stopRequested = true;
+    runtime->requestStop();
+    return {};
+}
+
+void PluginSystem::pollDevelopmentPlugin() {
+    if (m_unloading || !hasDevelopmentPlugin()) {
+        return;
+    }
+    auto *plugin = m_developmentSession->plugin.data();
+    auto *runtime = scriptPluginRuntime(plugin);
+    if (runtime->isExecuting() ||
+        (!m_developmentSession->stopRequested && runtime->active())) {
+        QTimer::singleShot(25, this, &PluginSystem::pollDevelopmentPlugin);
+        return;
+    }
+
+    const bool succeeded = runtime->error().isEmpty();
+    if (m_loadedPlugins.contains(plugin)) {
+        ScriptMachine::instance().removePluginNamespace(getPluginID(plugin));
+    }
+    runtime->stop();
+    if (auto *ordinary = qobject_cast<IWingPlugin *>(plugin)) {
+        cleanUpPluginHandles(ordinary);
+    }
+    m_loadedPlugins.removeAll(plugin);
+    m_pinfos.remove(plugin);
+    m_inactivePlugins.remove(plugin);
+    m_developmentSession->plugin.clear();
+    delete plugin;
+    m_developmentSession.reset();
+    Q_EMIT sigOnDevelopmentPluginChanged();
+    Q_EMIT sigOnDevelopmentPluginStopped(succeeded);
 }
 
 void PluginSystem::removePluginEvents(IWingPluginBase *plugin) {
@@ -3377,60 +3544,68 @@ void PluginSystem::detachPluginUi(IWingPluginBase *plugin) {
     if (!m_win) {
         return;
     }
-    const auto id = quintptr(plugin);
+    const auto owner = quintptr(plugin);
+    auto *viewMenu = m_win->m_toolBtneditors[MainWindow::EDITOR_WINS]->menu();
+    for (auto *action : viewMenu->actions()) {
+        if (action->property("__WING_SCRIPT_PLUGIN__").value<quintptr>() ==
+            owner) {
+            delete action;
+        }
+    }
+    const auto ui = m_pluginUiRegistrations.take(plugin);
+    for (const auto &group : ui.ribbonGroups) {
+        if (group.tab && group.group) {
+            group.tab->removeGroup(group.group);
+        }
+    }
+    for (auto it = m_win->m_ribbonMaps.begin();
+         it != m_win->m_ribbonMaps.end();) {
+        auto *tab = it.value();
+        if (tab->property("__WING_PLUGIN_TAB__").toBool() &&
+            tab->groupCount() == 0) {
+            m_win->m_ribbon->removeTab(tab);
+            it = m_win->m_ribbonMaps.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (const auto &action : ui.actions) {
+        delete action.data();
+    }
     if (auto *ordinary = qobject_cast<IWingPlugin *>(plugin)) {
         m_win->m_editorViewWidgets.remove(ordinary);
     }
-    m_win->m_hexContextMenu.removeIf([id, this](QMenu *menu) {
-        if (menu->property("__WING_SCRIPT_PLUGIN__").value<quintptr>() != id) {
+    m_win->m_hexContextMenu.removeIf([owner, this](QMenu *menu) {
+        if (menu->property("__WING_SCRIPT_PLUGIN__").value<quintptr>() !=
+            owner) {
             return false;
         }
         menu->removeEventFilter(this);
         QObject::disconnect(menu, nullptr, this, nullptr);
         return true;
     });
-    m_win->m_settingPages.removeIf([id](WingHex::SettingPage *page) {
-        return page->property("__WING_SCRIPT_PLUGIN__").value<quintptr>() == id;
-    });
     for (auto it = m_raisedw.begin(); it != m_raisedw.end();) {
         if (it.key()->property("__WING_SCRIPT_PLUGIN__").value<quintptr>() ==
-            id) {
-            it.value()->toggleView(false);
-            it.value()->toggleViewAction()->setVisible(false);
-            it.value()->toggleViewAction()->setEnabled(false);
+            owner) {
+            auto *dock = it.value();
             it = m_raisedw.erase(it);
+            auto *area = dock->dockAreaWidget();
+            if (area && area->dockWidgetsCount() == 1) {
+                for (auto **slot :
+                     {&m_win->m_leftViewArea, &m_win->m_rightViewArea,
+                      &m_win->m_topViewArea, &m_win->m_bottomViewArea}) {
+                    if (*slot == area) {
+                        *slot = nullptr;
+                    }
+                }
+            }
+            m_win->m_dock->removeDockWidget(dock);
+            dock->takeWidget();
+            delete dock;
         } else {
             ++it;
         }
     }
-}
-
-QList<QFileInfo> PluginSystem::findPlugins(const QString &dir,
-                                           const QString &filter) {
-    const auto plgs = QDir(dir).entryInfoList(
-        {filter}, QDir::Files | QDir::Readable | QDir::NoSymLinks, QDir::Name);
-    return plgs;
-}
-
-bool PluginSystem::checkPluginCert(const QFileInfo &item,
-                                   const QByteArray &certID) {
-    return PluginLoader::verifyCertificate(item, certID);
-}
-
-std::optional<PluginInfo> PluginSystem::readPluginMetaHeader(
-    const std::unique_ptr<QPluginLoader> &loader) {
-    Q_ASSERT(loader);
-    auto lmeta = loader->metaData();
-    if (lmeta.contains(QStringLiteral("MetaData"))) {
-        return parsePluginMetadata(
-            lmeta[QStringLiteral("MetaData")].toObject());
-    }
-    return std::nullopt;
-}
-
-QString PluginSystem::packLoadPlgMessage(const QString &header,
-                                         const QString &content) {
-    return QStringLiteral("{ %1 } %2").arg(header, content);
 }
 
 void PluginSystem::registerEvents(IWingPlugin *plg) {
@@ -3497,6 +3672,11 @@ void PluginSystem::registerHexContextMenu(IWingPlugin *plg) {
     if (menu) {
         menu->installEventFilter(this);
         m_win->m_hexContextMenu.append(menu);
+        if (!m_win->m_initializing) {
+            for (auto *editor : EditorView::instances()) {
+                editor->registerQMenu(menu);
+            }
+        }
         connect(menu, &QMenu::aboutToShow, this, [this, menu, plg]() {
             auto pp = menu->property("__CONTEXT__");
             auto ptr =
@@ -3524,7 +3704,7 @@ void PluginSystem::registerHexContextMenu(IWingPlugin *plg) {
             if (ptr) {
                 // QAction::triggered is processed later than QMenu::aboutToHide
                 // so make a delay
-                QTimer::singleShot(0, this, [plg, ptr]() {
+                QTimer::singleShot(0, plg, [plg, ptr]() {
                     plg->finishCallEditorContext(ptr);
                     ptr->setCurrentPluginEditorWidget({});
                 });
@@ -3626,14 +3806,18 @@ bool PluginSystem::loadPlugin(IWingPlugin *p, PluginInfo &meta,
 
         if (m_win) {
             // ensure call only once
-            registerRibbonTools(p->registeredRibbonTools());
+            registerRibbonTools(p->registeredRibbonTools(), p);
             registerPluginDockWidgets(p);
             registerHexContextMenu(p);
 
             {
                 auto vieww = p->registeredEditorViewWidgets();
                 if (!vieww.isEmpty()) {
-                    m_win->m_editorViewWidgets.insert(p, vieww);
+                    if (m_win->m_initializing) {
+                        m_win->m_editorViewWidgets.insert(p, vieww);
+                    } else {
+                        m_win->registerPluginEditorWidgets(p, vieww);
+                    }
                 }
             }
 
@@ -3698,7 +3882,7 @@ bool PluginSystem::loadPlugin(IWingDevice *p, PluginInfo &meta,
             auto menu =
                 m_win->m_toolBtneditors[MainWindow::ToolButtonIndex::OPEN_EXT]
                     ->menu();
-            menu->addAction(m_win->newAction(
+            auto action = m_win->newAction(
                 p->supportedFileIcon(), p->supportedFileExtDisplayName(),
                 [p, this]() {
                     auto file = p->onOpenFileBegin();
@@ -3724,7 +3908,9 @@ bool PluginSystem::loadPlugin(IWingDevice *p, PluginInfo &meta,
                         info.url = WingHex::deviceUrl(ext, file);
                         m_win->m_recentmanager->addRecentFile(info);
                     }
-                }));
+                });
+            menu->addAction(action);
+            m_pluginUiRegistrations[p].actions.append(action);
         }
 
     } catch (const QString &error) {
@@ -3819,56 +4005,28 @@ void PluginSystem::registerPluginDockWidgets(IWingPluginBase *p) {
 }
 
 void PluginSystem::registerRibbonTools(
-    const QList<WingRibbonToolBoxInfo> &tools) {
+    const QList<WingRibbonToolBoxInfo> &tools, IWingPluginBase *owner) {
     if (!m_win) {
         return;
     }
 
-    if (!tools.isEmpty()) {
-        for (const auto &item : tools) {
-            if (m_win->m_ribbonMaps.contains(item.catagory)) {
-                if (!item.toolboxs.isEmpty()) {
-                    auto &cat = m_win->m_ribbonMaps[item.catagory];
-                    for (const auto &group : item.toolboxs) {
-                        if (group.tools.isEmpty()) {
-                            continue;
-                        }
-                        auto g = cat->addGroup(group.name);
-                        for (const auto &tool : group.tools) {
-                            g->addButton(tool);
-                        }
-                    }
-                }
-            } else {
-                if (!item.toolboxs.isEmpty()) {
-                    bool isSys = false;
-                    RibbonTabContent *cat;
-                    if (m_win->m_ribbonMaps.contains(item.catagory)) {
-                        isSys = true;
-                        cat = m_win->m_ribbonMaps.value(item.catagory);
-                    } else {
-                        cat = new RibbonTabContent;
-                    }
-                    bool hasAdded = false;
-                    for (const auto &group : item.toolboxs) {
-                        if (group.tools.isEmpty()) {
-                            continue;
-                        }
-                        auto g = cat->addGroup(group.name);
-                        for (const auto &tool : group.tools) {
-                            g->addButton(tool);
-                        }
-                        hasAdded = true;
-                    }
-                    if (!isSys) {
-                        if (hasAdded) {
-                            m_win->m_ribbon->addTab(cat, item.displayName);
-                            m_win->m_ribbonMaps[item.catagory] = cat;
-                        } else {
-                            delete cat;
-                        }
-                    }
-                }
+    for (const auto &item : tools) {
+        auto *tab = m_win->m_ribbonMaps.value(item.catagory);
+        for (const auto &group : item.toolboxs) {
+            if (group.tools.isEmpty()) {
+                continue;
+            }
+            if (!tab) {
+                tab = new RibbonTabContent;
+                tab->setProperty("__WING_PLUGIN_TAB__", true);
+                m_win->m_ribbon->addTab(tab, item.displayName);
+                m_win->m_ribbonMaps.insert(item.catagory, tab);
+            }
+            auto *ribbonGroup = tab->addGroup(group.name);
+            m_pluginUiRegistrations[owner].ribbonGroups.append(
+                {tab, ribbonGroup});
+            for (const auto &tool : group.tools) {
+                ribbonGroup->addButton(tool);
             }
         }
     }
@@ -3886,7 +4044,9 @@ void PluginSystem::registeredSettingPages(IWingPlugin *p) {
             page->setProperty("__PLG__", quintptr(p));
             page->installEventFilter(this);
         }
-        m_win->m_settingPages.append(pages);
+        for (const auto &page : pages) {
+            m_win->registerPluginSettingPage(p, page);
+        }
     }
 }
 
@@ -4013,6 +4173,7 @@ void PluginSystem::destory() {
         delete plugin;
     }
     m_inactivePlugins.clear();
+    m_appReady = false;
 }
 
 EditorView *PluginSystem::pluginCurrentEditor(IWingPlugin *plg) const {

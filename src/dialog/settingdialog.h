@@ -19,6 +19,7 @@
 #define SETTINGDIALOG_H
 
 #include <QAbstractButton>
+#include <QPixmap>
 
 #include "WingPlugin/settingpage.h"
 
@@ -37,8 +38,14 @@ public:
     virtual ~SettingDialog();
 
 public:
-    void addPage(WingHex::SettingPage *page);
-    void build(); // you can only call once
+    void addPage(WingHex::SettingPage *page,
+                 WingHex::SettingPage *before = nullptr);
+    QStringList pageIds() const;
+    static QString pageId(const WingHex::SettingPage *page);
+    static void showRestartNotice(QWidget *parent, const QPixmap &icon);
+
+public:
+    void build();
     void showConfig(int index = -1);
     void showConfig(WingHex::SettingPage *page);
     void showConfig(const QString &id);
@@ -54,14 +61,18 @@ signals:
 public:
     virtual bool eventFilter(QObject *watched, QEvent *event) override;
 
-public slots:
-    void toastTakeEffectReboot();
-
 private:
+    void removePage(WingHex::SettingPage *page);
+    void onPageRestartRequired();
     void toastTakeEffectReboot(WingHex::SettingPage *page);
 
 private:
+    void installPage(WingHex::SettingPage *page, qsizetype row);
+
+private:
     Ui::SettingDialog *ui;
+
+    bool m_built = false;
     QList<WingHex::SettingPage *> m_pages;
     FramelessDialogBase *m_dialog = nullptr;
 };

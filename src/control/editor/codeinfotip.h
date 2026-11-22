@@ -25,6 +25,7 @@
 
 class CodeInfoTip {
 public:
+    using PositionMapper = std::function<int(const lsp::Position &)>;
     using SnippetResolver = std::function<QString(const QString &name)>;
 
 public:
@@ -46,8 +47,9 @@ public:
     QString insertionTextOrLabel() const;
     bool usesSnippet() const;
 
-    void applyEdit(QPlainTextEdit *editor, const QString &completionPrefix,
-                   bool hasCodeLineContext) const;
+    bool applyEdit(QPlainTextEdit *editor, const QString &completionPrefix,
+                   bool hasCodeLineContext,
+                   const PositionMapper &mapper = {}) const;
 
 private:
     static QString processSnippt(const QString &name, QPlainTextEdit *editor,

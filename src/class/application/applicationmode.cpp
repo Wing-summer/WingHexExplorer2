@@ -36,6 +36,18 @@ void StartupOptions::configureParser(QCommandLineParser &parser) {
     parser.addOption({"key", tr("Live service TLS private key"), "file"});
     parser.addOption({"diff", tr("Open only the comparison window")});
     parser.addOption({"script", tr("Open only the script editor")});
+    parser.addOption(
+        {"bytecode", tr("Compile executable bundle modules to bytecode")});
+    parser.addOption(
+        {"sign-key", tr("Ed25519 private key for bundle signing"), "file"});
+    parser.addOption({"compile", tr("Compile a Luau source file or project")});
+    parser.addOption({"package", tr("Package a Luau source file or project")});
+    parser.addOption(
+        {{"o", "output"}, tr("Build output file or directory"), "path"});
+    parser.addOption(
+        {"optimization", tr("Optimization level (0-2)"), "level", "1"});
+    parser.addOption(
+        {"debug-level", tr("Debug information level (0-2)"), "level", "1"});
     parser.addPositionalArgument(
         "files", tr("Files to open or script to execute"), "[files...]");
 }
@@ -83,13 +95,34 @@ StartupOptions StartupOptions::parse(QCommandLineParser &parser,
     const bool headless = parser.isSet(QStringLiteral("headless"));
     const bool diff = parser.isSet(QStringLiteral("diff"));
     const bool script = parser.isSet(QStringLiteral("script"));
-    if (headless) {
+    const bool compile = parser.isSet(QStringLiteral("compile"));
+    const bool package = parser.isSet(QStringLiteral("package"));
+    if (compile) {
+        result.m_mode = StartupMode::Compile;
+    } else if (package) {
+        result.m_mode = StartupMode::Package;
+    } else if (headless) {
         result.m_mode = StartupMode::Headless;
     } else if (diff) {
         result.m_mode = StartupMode::Diff;
     } else if (script) {
         result.m_mode = StartupMode::Script;
     }
+    result.m_bytecode = parser.isSet(QStringLiteral("bytecode"));
+    result.m_signKey = parser.value(QStringLiteral("sign-key"));
+    result.m_optimizationSpecified =
+        parser.isSet(QStringLiteral("optimization"));
+    result.m_debugSpecified = parser.isSet(QStringLiteral("debug-level"));
+    result.m_output = parser.value(QStringLiteral("output"));
+    bool optimizationOk = false;
+    bool debugOk = false;
+    result.m_optimizationLevel =
+        parser.value(QStringLiteral("optimization")).toInt(&optimizationOk);
+    result.m_debugLevel =
+        parser.value(QStringLiteral("debug-level")).toInt(&debugOk);
+    const bool buildOptions = parser.isSet(QStringLiteral("output")) ||
+                              parser.isSet(QStringLiteral("optimization")) ||
+                              parser.isSet(QStringLiteral("debug-level"));
     result.m_live = parser.isSet(QStringLiteral("live"));
     result.m_informationRequested = parser.isSet(QStringLiteral("help")) ||
                                     parser.isSet(QStringLiteral("version"));
@@ -105,15 +138,30 @@ StartupOptions StartupOptions::parse(QCommandLineParser &parser,
                                 parser.isSet(QStringLiteral("port")) ||
                                 parser.isSet(QStringLiteral("cert")) ||
                                 parser.isSet(QStringLiteral("key"));
-    if (!valid) {
+    if ((result.m_bytecode || !result.m_signKey.isEmpty()) && !package) {
+        result.m_error = tr("--bytecode and --sign-key require --package");
+    } else if (!valid) {
         result.m_error = parser.errorText();
-    } else if (int(headless) + int(diff) + int(script) > 1) {
-        result.m_error =
-            tr("--headless, --diff and --script are mutually exclusive");
+    } else if (int(headless) + int(diff) + int(script) + int(compile) +
+                   int(package) >
+               1) {
+        result.m_error = tr("--headless, --diff, --script, --compile and "
+                            "--package are mutually exclusive");
     } else if (result.m_live && !headless) {
         result.m_error = tr("--live requires --headless");
     } else if (!result.informationRequested()) {
-        if (serviceOptions && !result.m_live) {
+        if (buildOptions && !result.buildRequested()) {
+            result.m_error = tr("--output, --optimization and --debug-level "
+                                "require --compile or --package");
+        } else if (result.buildRequested() &&
+                   (result.m_files.size() != 1 || result.m_output.isEmpty() ||
+                    !optimizationOk || !debugOk ||
+                    result.m_optimizationLevel < 0 ||
+                    result.m_optimizationLevel > 2 || result.m_debugLevel < 0 ||
+                    result.m_debugLevel > 2)) {
+            result.m_error = tr("Build modes require one input, --output, and "
+                                "compiler levels between 0 and 2");
+        } else if (serviceOptions && !result.m_live) {
             result.m_error = tr("--address, --port, --cert and --key require "
                                 "--headless --live");
         } else if (result.m_live && !result.m_files.isEmpty()) {

@@ -17,32 +17,32 @@
 
 #include "scripteditor.h"
 
-#include <QAction>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
-#include <QJsonObject>
-#include <QPixmap>
+#include <QSaveFile>
+#include <QScopeGuard>
 #include <QScrollBar>
+#include <QSignalBlocker>
+#include <QStringConverter>
 
-#include "Qt-Advanced-Docking-System/src/DockWidgetTab.h"
 #include <KSyntaxHighlighting/Definition>
 #include <KSyntaxHighlighting/Repository>
-#include <KSyntaxHighlighting/Theme>
 
+#include "class/file/fileutilities.h"
 #include "class/settings/thememanager.h"
 #include "editorlspevent.h"
 #include "luau/lsp/luaulanguageserver.h"
 #include "luau/luauformatter.h"
+#include "luau/runtime/scriptfile.h"
 #include "luau/runtime/scriptsettings.h"
 #include "luaucompletion.h"
 #include "luauindentation.h"
 #include "utilities.h"
 
-constexpr auto SCRIPT_LIMIT = 1024 * 1024;
+constexpr auto ScriptLimit = 1024 * 1024;
 
-ScriptEditor::ScriptEditor(QWidget *parent)
-    : ads::CDockWidget(nullptr, QString(), parent) {
+ScriptEditor::ScriptEditor(Mode mode, QWidget *parent)
+    : ads::CDockWidget(nullptr, QString(), parent), m_mode(mode) {
     this->setFeatures(
         CDockWidget::DockWidgetFocusable | CDockWidget::DockWidgetMovable |
         CDockWidget::DockWidgetClosable | CDockWidget::DockWidgetPinnable |
@@ -51,195 +51,221 @@ ScriptEditor::ScriptEditor(QWidget *parent)
     this->setObjectName(QStringLiteral("ScriptEditor"));
 
     m_editor = new CodeEdit(this);
-    m_editor->setIndentationStrategy(LuauIndentation::forEditor);
-    m_editor->setSyntax(m_editor->syntaxRepo().definitionForName("Luau"));
-    connect(m_editor, &CodeEdit::textChanged, this, [this]() {
-        syncDocChange();
-        syncSemanticTokens();
-    });
+    connect(m_editor, &CodeEdit::textChanged, this,
+            &ScriptEditor::syncDocChange);
     m_editor->installEventFilter(this);
-
-    auto completer = new LuauCompletion(this, m_editor);
-    completer->setParent(m_editor);
-    completer->setEnabled(true);
 
     connect(m_editor, &CodeEdit::symbolMarkLineMarginClicked, this,
             &ScriptEditor::sigOnToggleMark);
-    connect(
-        m_editor, &CodeEdit::sigOnNavigationRequested, this,
-        [this](bool typeDefinition) {
-            auto fileName = this->fileName();
-            if (fileName.isEmpty()) {
-                return;
-            }
-
-            const auto position = currentPosition();
-            if (position.blockNumber < 0 || position.positionInBlock < 0) {
-                return;
-            }
-
-            const lsp::Position lspPosition{uint(position.blockNumber),
-                                            uint(position.positionInBlock)};
-            auto &lsp = LuauLanguageServer::instance();
-            const auto uri = lspFileNameURL();
-            if (typeDefinition) {
-                auto location =
-                    lsp.gotoTypeDefinition({uri, lspPosition}, nullptr);
-                if (location) {
-                    Q_EMIT sigOnNavigateToLocation(
-                        location->uri.toLocalFile(), location->range.start.line,
-                        location->range.start.character);
-                }
-            } else {
-                const auto locations =
-                    lsp.gotoDefinition({uri, lspPosition}, nullptr);
-                if (!locations.empty()) {
-                    const auto &location = locations.front();
-                    Q_EMIT sigOnNavigateToLocation(
-                        location.uri.toLocalFile(), location.range.start.line,
-                        location.range.start.character);
-                }
-            }
-        });
+    connect(m_editor, &CodeEdit::sigOnNavigationRequested, this,
+            &ScriptEditor::navigateToDefinition);
     connect(m_editor, &CodeEdit::sigOnContentModified, this,
-            [this]() { processTitle(); });
+            &ScriptEditor::processTitle);
 
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this,
             &ScriptEditor::sigOnReloadNeeded);
 
     this->setWidget(m_editor);
 
-    m_tokentimer = new ResettableTimer(this);
-    connect(m_tokentimer, &ResettableTimer::sigOnTimeout, this,
-            &ScriptEditor::syncSemanticTokens);
-
+    configureLanguage();
     m_instances.append(this);
 }
 
 ScriptEditor::~ScriptEditor() {
-    auto url = this->fileName();
-    if (!url.isEmpty()) {
-        auto &lsp = LuauLanguageServer::instance();
-        lsp.onCloseDocument(url);
-    }
+    closeAnalysisDocument();
     m_instances.removeOne(this);
 }
 
 QString ScriptEditor::fileName() const { return m_editor->windowFilePath(); }
 
-const WingCodeEdit *ScriptEditor::editorPtr() const { return m_editor; }
-
 lsp::DocumentUri ScriptEditor::lspFileNameURL() const {
-    return QUrl::fromLocalFile(fileName());
+    return isScriptMode() ? QUrl::fromLocalFile(fileName()) : QUrl();
+}
+
+void ScriptEditor::configureLanguage() {
+    const bool scriptMode = isScriptMode();
+    m_editor->setShowSymbolMark(scriptMode);
+    if (scriptMode) {
+        m_editor->setIndentationStrategy(LuauIndentation::forEditor);
+        m_editor->setSyntax(
+            CodeEdit::syntaxRepo().definitionForName(QStringLiteral("Luau")));
+        auto *completion = new LuauCompletion(this, m_editor);
+        completion->setEnabled(true);
+        auto &lsp = LuauLanguageServer::instance();
+        connect(&lsp, &LuauLanguageServer::sigOnDocumentAnalyzed, this,
+                &ScriptEditor::updateSemanticTokens);
+        connect(&lsp, &LuauLanguageServer::sigOnPublishDiagnostic, this,
+                &ScriptEditor::updateDiagnostics);
+        return;
+    }
+    if (auto *completion = m_editor->completer()) {
+        auto &lsp = LuauLanguageServer::instance();
+        disconnect(&lsp, &LuauLanguageServer::sigOnDocumentAnalyzed, this,
+                   &ScriptEditor::updateSemanticTokens);
+        disconnect(&lsp, &LuauLanguageServer::sigOnPublishDiagnostic, this,
+                   &ScriptEditor::updateDiagnostics);
+        m_editor->setCompleter(nullptr);
+        delete completion;
+        m_editor->clearSquiggle();
+        m_editor->hideHelpTooltip();
+        m_editor->setExtraSelections({});
+    }
+    m_editor->setIndentationStrategy({});
+    updateTextSyntax();
+}
+
+void ScriptEditor::updateTextSyntax() {
+    const auto path = fileName();
+    const auto &syntax = CodeEdit::syntaxRepo();
+    if (ScriptFiles::kind(path) == ScriptFiles::Kind::Configuration &&
+        !ScriptFiles::isEditableSource(path)) {
+        m_editor->setSyntax(syntax.definitionForName(QStringLiteral("JSON")));
+    } else {
+        m_editor->setSyntax(
+            syntax.definitionForFileName(FileUtilities::fileName(path)));
+    }
+}
+
+void ScriptEditor::closeAnalysisDocument() {
+    const auto uri = lspFileNameURL();
+    if (!uri.isEmpty()) {
+        LuauLanguageServer::instance().postCloseDocument(uri);
+    }
+}
+
+void ScriptEditor::setMode(Mode mode) {
+    if (m_mode == mode) {
+        return;
+    }
+    closeAnalysisDocument();
+    m_mode = mode;
+    configureLanguage();
+    syncDocChange();
+}
+
+void ScriptEditor::updateFilePath(const QString &path) {
+    if (path == fileName()) {
+        return;
+    }
+    closeAnalysisDocument();
+    m_editor->setWindowFilePath(path);
+    if (!isScriptMode()) {
+        updateTextSyntax();
+    }
+}
+
+void ScriptEditor::navigateToDefinition(bool typeDefinition) {
+    const auto uri = lspFileNameURL();
+    if (uri.isEmpty()) {
+        return;
+    }
+    const auto position = currentPosition();
+    if (position.blockNumber < 0 || position.positionInBlock < 0) {
+        return;
+    }
+    const lsp::Position lspPosition{uint(position.blockNumber),
+                                    uint(position.positionInBlock)};
+    auto &lsp = LuauLanguageServer::instance();
+    if (typeDefinition) {
+        const auto location =
+            lsp.gotoTypeDefinition({uri, lspPosition}, nullptr);
+        if (location) {
+            Q_EMIT sigOnNavigateToLocation(location->uri.toLocalFile(),
+                                           location->range.start.line,
+                                           location->range.start.character);
+        }
+        return;
+    }
+    const auto locations = lsp.gotoDefinition({uri, lspPosition}, nullptr);
+    if (!locations.empty()) {
+        const auto &location = locations.front();
+        Q_EMIT sigOnNavigateToLocation(location.uri.toLocalFile(),
+                                       location.range.start.line,
+                                       location.range.start.character);
+    }
 }
 
 bool ScriptEditor::openFile(const QString &filename) {
-    auto oldFileName = this->fileName();
-    auto &lsp = LuauLanguageServer::instance();
-    if (!Utilities::isTextFile(QFileInfo(filename))) {
-        if (!oldFileName.isEmpty()) {
-            lsp.onOpenDocument(QUrl::fromLocalFile(oldFileName),
-                               m_editor->document());
-        }
+    const QFileInfo info(filename);
+    const bool textConfiguration =
+        !isScriptMode() &&
+        ScriptFiles::kind(filename) == ScriptFiles::Kind::Configuration;
+    if ((isScriptMode() && !ScriptFiles::isEditableSource(filename)) ||
+        (textConfiguration ? !info.isFile() : !Utilities::isTextFile(info))) {
+        return false;
+    }
+    QFile file(filename);
+    if (file.size() > ScriptLimit ||
+        !file.open(QFile::ReadOnly | QFile::Text)) {
         return false;
     }
 
-    QFile f(filename);
-    if (f.size() > SCRIPT_LIMIT) {
+    const auto bytes = file.readAll();
+    if (file.error() != QFile::NoError) {
         return false;
     }
-
-    if (!f.open(QFile::ReadOnly | QFile::Text)) {
+    QStringDecoder decoder(QStringConverter::Utf8);
+    const QString text = decoder(bytes);
+    if (!isScriptMode() && (decoder.hasError() || text.contains(QChar::Null))) {
         return false;
     }
-
-    auto txt = QString::fromUtf8(f.readAll());
-    m_editor->blockSignals(true); // don't triiger textChanged()
-    m_editor->setPlainText(txt);
-    m_editor->blockSignals(false);
+    {
+        const QSignalBlocker blockChanges(m_editor);
+        m_editor->setPlainText(text);
+    }
     m_editor->zoomReset();
-    f.close();
+    file.close();
 
-    if (!oldFileName.isEmpty()) {
-        m_watcher.removePath(oldFileName);
+    const auto oldPath = fileName();
+    if (!oldPath.isEmpty()) {
+        m_watcher.removePath(oldPath);
     }
-
-    m_editor->setWindowFilePath(filename);
-    lsp.onOpenDocument(QUrl::fromLocalFile(filename), m_editor->document());
+    updateFilePath(filename);
     m_watcher.addPath(filename);
     m_editor->document()->setModified(false);
     processTitle();
-    syncSemanticTokens();
+    syncDocChange();
     return true;
 }
 
 bool ScriptEditor::save(const QString &path) {
-    auto &lsp = LuauLanguageServer::instance();
-    auto oldFileName = fileName();
-    if (!oldFileName.isEmpty()) {
-        m_watcher.removePath(oldFileName);
+    if (isScriptMode() && !path.isEmpty() &&
+        !ScriptFiles::isEditableSource(path)) {
+        return false;
     }
-    QScopeGuard guard([this, path]() {
-        if (path.isEmpty()) {
-            m_watcher.addPath(fileName());
-        } else {
-            m_watcher.addPath(path);
-        }
-    });
-
-    if (path.isEmpty()) {
-        auto doc = m_editor->document();
-        if (doc->isModified()) {
-            QFile f(oldFileName);
-            if (!f.open(QFile::WriteOnly | QFile::Text)) {
-                return false;
-            }
-
-            auto data = m_editor->toPlainText().toUtf8();
-            if (data.size() > SCRIPT_LIMIT) {
-                return false;
-            }
-            if (f.write(data) != data.size()) {
-                return false;
-            }
-            doc->setModified(false);
+    const auto oldFileName = fileName();
+    const auto target = path.isEmpty() ? oldFileName : path;
+    auto document = m_editor->document();
+    if (!path.isEmpty() || document->isModified()) {
+        const auto data = m_editor->toPlainText().toUtf8();
+        if (data.size() > ScriptLimit) {
+            return false;
         }
 
-        lsp.onSaveDocument(QUrl::fromLocalFile(oldFileName));
-        return true;
+        if (!oldFileName.isEmpty()) {
+            m_watcher.removePath(oldFileName);
+        }
+        const auto restoreWatch = qScopeGuard([this] {
+            const auto path = fileName();
+            if (!path.isEmpty()) {
+                m_watcher.addPath(path);
+            }
+        });
+        QSaveFile file(target);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text) ||
+            file.write(data) != data.size() || !file.commit()) {
+            return false;
+        }
+        updateFilePath(target);
     }
 
-    QFile f(path);
-    if (!f.open(QFile::WriteOnly | QFile::Text)) {
-        return false;
-    }
-    auto data = m_editor->toPlainText().toUtf8();
-    if (data.size() > SCRIPT_LIMIT) {
-        return false;
-    }
-    if (f.write(data) != data.size()) {
-        return false;
-    }
-
-    m_editor->setWindowFilePath(path);
-    auto newUrl = QUrl::fromLocalFile(path);
-    if (oldFileName != path) {
-        m_watcher.removePath(oldFileName);
-        lsp.onCloseDocument(QUrl::fromLocalFile(oldFileName));
-        lsp.onOpenDocument(newUrl, m_editor->document());
-    }
-    lsp.onSaveDocument(newUrl);
+    document->setModified(false);
     processTitle();
-    m_editor->document()->setModified(false);
+    syncDocChange();
     return true;
 }
 
-bool ScriptEditor::reload() {
-    auto &lsp = LuauLanguageServer::instance();
-    auto fileName = this->fileName();
-    lsp.onCloseDocument(QUrl::fromLocalFile(fileName));
-    return openFile(fileName);
-}
+bool ScriptEditor::reload() { return openFile(fileName()); }
 
 void ScriptEditor::find() { m_editor->showSearchReplaceBar(true, false); }
 
@@ -255,7 +281,7 @@ void ScriptEditor::setReadOnly(bool b) {
 }
 
 void ScriptEditor::processTitle() {
-    QString filename = QFileInfo(fileName()).fileName();
+    auto filename = FileUtilities::fileName(fileName());
     if (m_editor->document()->isModified()) {
         setWindowTitle(filename.prepend(QStringLiteral("* ")));
     } else {
@@ -264,73 +290,51 @@ void ScriptEditor::processTitle() {
 }
 
 void ScriptEditor::syncDocChange() {
-    LuauLanguageServer::instance().onUpdateDocument(lspFileNameURL(),
-                                                    m_editor->document());
+    const auto uri = lspFileNameURL();
+    if (uri.isEmpty()) {
+        return;
+    }
+    const auto revision = nextAnalysisRevision();
+    m_editor->clearSquiggle();
+    LuauLanguageServer::instance().postDocumentAnalysis(
+        uri, m_editor->toPlainText(), revision);
 }
 
 bool ScriptEditor::isStateSaveEnabled() const { return false; }
 
-void ScriptEditor::syncSemanticTokens() {
-    applySemanticTokens();
-    m_tokentimer->reset(500);
+bool ScriptEditor::acceptsAnalysis(const lsp::DocumentUri &uri,
+                                   quint64 revision) const {
+    return isCurrentAnalysisRevision(revision) && !uri.isEmpty() &&
+           uri == lspFileNameURL();
 }
 
-QVector<lsp::SemanticToken> ScriptEditor::parseSemanticTokens() {
-    const auto serverTokens = LuauLanguageServer::instance().semanticTokens(
-        lsp::SemanticTokensParams{lspFileNameURL()}, nullptr);
-    QVector<lsp::SemanticToken> tokens;
-    tokens.reserve(serverTokens.size());
-
-    auto typeName = [](lsp::SemanticTokenTypes type) -> QString {
-        switch (type) {
-        case lsp::SemanticTokenTypes::Namespace:
-            return QStringLiteral("namespace");
-        case lsp::SemanticTokenTypes::Type:
-            return QStringLiteral("type");
-        case lsp::SemanticTokenTypes::Class:
-            return QStringLiteral("class");
-        case lsp::SemanticTokenTypes::Enum:
-            return QStringLiteral("enum");
-        case lsp::SemanticTokenTypes::EnumMember:
-            return QStringLiteral("enumMember");
-        case lsp::SemanticTokenTypes::Variable:
-            return QStringLiteral("variable");
-        case lsp::SemanticTokenTypes::Property:
-            return QStringLiteral("property");
-        case lsp::SemanticTokenTypes::Function:
-            return QStringLiteral("function");
-        case lsp::SemanticTokenTypes::Method:
-            return QStringLiteral("method");
-        case lsp::SemanticTokenTypes::Parameter:
-            return QStringLiteral("parameter");
-        case lsp::SemanticTokenTypes::Event:
-            return QStringLiteral("event");
-        }
-        return QStringLiteral("variable");
-    };
-
-    for (const auto &token : serverTokens) {
-        if (token.start.line != token.end.line ||
-            token.end.column <= token.start.column) {
-            continue;
-        }
-
-        QStringList modifiers;
-        if ((token.tokenModifiers &
-             lsp::SemanticTokenModifiers::DefaultLibrary) !=
-            lsp::SemanticTokenModifiers::None) {
-            modifiers.append(QStringLiteral("defaultLibrary"));
-        }
-        if ((token.tokenModifiers & lsp::SemanticTokenModifiers::Readonly) !=
-            lsp::SemanticTokenModifiers::None) {
-            modifiers.append(QStringLiteral("readonly"));
-        }
-
-        tokens.append({int(token.start.line), int(token.start.column),
-                       int(token.end.column - token.start.column),
-                       typeName(token.tokenType), modifiers});
+void ScriptEditor::updateDiagnostics(
+    const lsp::DocumentUri &uri, const QVector<lsp::Diagnostic> &diagnostics,
+    quint64 revision) {
+    if (!acceptsAnalysis(uri, revision)) {
+        return;
     }
-    return tokens;
+    m_editor->clearSquiggle();
+    if (diagnostics.isEmpty()) {
+        return;
+    }
+
+    for (const auto &diagnostic : diagnostics) {
+        m_editor->addSquiggle(
+            EditorLspEvent::severityLevel(diagnostic.severity),
+            {diagnostic.range.start.line + 1, diagnostic.range.start.character},
+            {diagnostic.range.end.line + 1, diagnostic.range.end.character},
+            diagnostic.message);
+    }
+    m_editor->highlightAllSquiggle();
+}
+
+void ScriptEditor::updateSemanticTokens(const lsp::DocumentUri &uri,
+                                        quint64 revision,
+                                        const QVector<SemanticToken> &tokens) {
+    if (acceptsAnalysis(uri, revision)) {
+        EditorLspEvent::applySemanticTokens(m_editor, tokens);
+    }
 }
 
 LspEditorInterace::CursorPos
@@ -356,6 +360,9 @@ void ScriptEditor::clearFunctionTip() { m_editor->hideHelpTooltip(); }
 CodeEdit *ScriptEditor::editor() const { return m_editor; }
 
 bool ScriptEditor::formatCode() {
+    if (!isScriptMode()) {
+        return false;
+    }
     auto &s = ScriptSettings::instance();
 
     LuauFormat::FormatOptions options;
@@ -365,10 +372,15 @@ bool ScriptEditor::formatCode() {
     options.quoteStyle = LuauFormat::QuoteStyle(s.fmtStrQuoteStyle());
 
     auto tc = m_editor->textCursor();
-    auto c = LuauFormat::formatWithCursor(m_editor->toPlainText(), tc.anchor(),
-                                          tc.position(), options);
+    const auto source = m_editor->toPlainText();
+    const auto c = LuauFormat::formatWithCursor(source, tc.anchor(),
+                                                tc.position(), options);
     if (!c) {
         return false;
+    }
+
+    if (c->formatted == source) {
+        return true;
     }
 
     tc.beginEditBlock();
@@ -389,8 +401,8 @@ bool ScriptEditor::isModified() const {
 }
 
 bool ScriptEditor::eventFilter(QObject *watched, QEvent *event) {
-    if (watched == m_editor) {
-        if (EditorLspEvent::processEvent(event, this)) {
+    if (watched == m_editor && isScriptMode()) {
+        if (EditorLspEvent::processEvent(event, this, m_editor)) {
             return true;
         }
         if (event->type() == QEvent::FocusOut) {

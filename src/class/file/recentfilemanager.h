@@ -18,7 +18,10 @@
 #ifndef RECENTFILEMANAGER_H
 #define RECENTFILEMANAGER_H
 
+#include <functional>
+
 #include <QAction>
+#include <QIcon>
 #include <QList>
 #include <QMenu>
 #include <QObject>
@@ -37,18 +40,18 @@ public:
         uint lineWidth = 0;
         uint lastUseEncoding = QStringConverter::Encoding::Latin1;
 
-        bool operator==(const RecentInfo &info) const {
+        inline bool operator==(const RecentInfo &info) const {
             return this->url == info.url &&
                    this->isWorkSpace == info.isWorkSpace;
         }
 
-        bool operator!=(const RecentInfo &info) const {
+        inline bool operator!=(const RecentInfo &info) const {
             return this->url != info.url ||
                    this->isWorkSpace != info.isWorkSpace;
         }
 
-        friend QDataStream &operator<<(QDataStream &arch,
-                                       const RecentInfo &object) {
+        friend inline QDataStream &operator<<(QDataStream &arch,
+                                              const RecentInfo &object) {
             QVariantHash data;
             data["url"] = object.url;
             data["ws"] = object.isWorkSpace;
@@ -62,7 +65,8 @@ public:
             return arch;
         }
 
-        friend QDataStream &operator>>(QDataStream &arch, RecentInfo &object) {
+        friend inline QDataStream &operator>>(QDataStream &arch,
+                                              RecentInfo &object) {
             QVariantHash data;
             arch >> data;
             object.url = data["url"].toUrl();
@@ -78,18 +82,18 @@ public:
     };
 
 public:
-    explicit RecentFileManager(QMenu *menu, bool isScriptFile);
-    ~RecentFileManager();
+    using Validator = std::function<bool(const RecentInfo &)>;
+    using Formatter = std::function<void(QAction *, const RecentInfo &)>;
+
+public:
+    explicit RecentFileManager(QMenu *menu, Validator exists, Formatter format,
+                               QWidget *parent);
     void addRecentFile(const RecentInfo &info);
     void updateRecentFile(const RecentInfo &info);
     void clearFile();
-    void apply(QWidget *parent, const QList<RecentInfo> &files);
+    void apply(const QList<RecentInfo> &files);
 
     const QList<RecentInfo> &saveRecent() const;
-
-    static QString getDisplayFileName(const RecentInfo &info,
-                                      bool isScriptFile);
-    static QString getDisplayTooltip(const RecentInfo &info, bool isScriptFile);
 
     bool isDirty() const;
 
@@ -97,7 +101,7 @@ signals:
     void sigOnRecentFileTriggered(const RecentFileManager::RecentInfo &rinfo);
 
 private:
-    bool existsPath(const RecentInfo &info);
+    void removeAt(qsizetype index);
     static bool isDirtyInfo(const RecentInfo &old, const RecentInfo &info);
 
 private:
@@ -106,7 +110,8 @@ private:
     QList<RecentInfo> m_recents;
     QList<QAction *> m_hitems;
 
-    bool m_isScriptFile;
+    Validator m_exists;
+    Formatter m_format;
     bool m_dirty = false;
 };
 

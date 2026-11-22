@@ -17,12 +17,21 @@
 
 #include "luaudebugger.h"
 
+#include <QCoreApplication>
+
+#include "class/file/fileutilities.h"
 #include "luau/luauutil.h"
 #include "luau/runtime/luauscheduler.h"
 
-LuauDebugger::LuauDebugger() : QObject() {}
+LuauDebugger::LuauDebugger() : QObject() {
+    if (auto *application = QCoreApplication::instance()) {
+        connect(application, &QCoreApplication::aboutToQuit, this,
+                &LuauDebugger::terminate);
+    }
+}
 
-void LuauDebugger::attach(lua_State *L) {
+void LuauDebugger::attach(lua_State *L, const QString &runtimeRoot,
+                          const QString &sourceRoot) {
     if (L == nullptr) {
         return;
     }
@@ -31,6 +40,8 @@ void LuauDebugger::attach(lua_State *L) {
         detach();
     }
 
+    m_runtimeRoot = runtimeRoot;
+    m_sourceRoot = sourceRoot;
     m_state = lua_mainthread(L);
     m_threadStack.clear();
     m_threadStack.push(m_state);
@@ -63,6 +74,7 @@ void LuauDebugger::detach() {
         file->removeRef(m_state);
     }
     m_files.clear();
+    m_sourcePaths.clear();
     m_variableRegistry.clear();
     m_threadStack.clear();
     m_stackFrames.clear();
@@ -111,30 +123,25 @@ void LuauDebugger::debugStep(lua_State *L, lua_Debug *ar) {
     }
 }
 
-void LuauDebugger::onLuaFileLoaded(lua_State *L, const QString &path,
+void LuauDebugger::onLuaFileLoaded(lua_State *L, const QString &runtimePath,
                                    const QByteArray &source) {
     if (L == nullptr) {
         return;
     }
 
+    const auto path = sourcePath(runtimePath);
+    lua_Debug info{};
+    if (lua_getinfo(L, -1, "s", &info) && info.source) {
+        m_sourcePaths.insert(QString::fromUtf8(info.source), path);
+    }
     lua_singlestep(L, true);
-    auto f = m_files.value(path);
-    if (f) {
-        if (!source.isEmpty()) {
-            f->setSource(QString::fromUtf8(source));
-        }
-        const auto adjustedLines = f->addRef(LuaFileRef(L));
-        for (const auto &[oldLine, newLine] : adjustedLines) {
-            Q_EMIT sigOnAdjustBreakPointLine(path, oldLine, newLine);
-        }
-    } else {
-        auto file = LuauFileContext::create(path);
+    auto file = fileForBreakpoints(path);
+    if (!source.isEmpty()) {
         file->setSource(QString::fromUtf8(source));
-        const auto adjustedLines = file->addRef(LuaFileRef(L));
-        m_files.insert(path, file);
-        for (const auto &[oldLine, newLine] : adjustedLines) {
-            Q_EMIT sigOnAdjustBreakPointLine(path, oldLine, newLine);
-        }
+    }
+    const auto adjustedLines = file->addRef(LuaFileRef(L));
+    for (const auto &[oldLine, newLine] : adjustedLines) {
+        Q_EMIT sigOnAdjustBreakPointLine(path, oldLine, newLine);
     }
 }
 
@@ -173,12 +180,16 @@ void LuauDebugger::terminate() {
 void LuauDebugger::setBreakPoints(
     const QString &path,
     const std::unordered_map<int, BreakPoint> &breakpoints) {
+    fileForBreakpoints(path)->setBreakPoints(breakpoints);
+}
+
+LuauFileContext LuauDebugger::fileForBreakpoints(const QString &path) {
     auto file = m_files.value(path);
     if (!file) {
         file = LuauFileContext::create(path);
         m_files.insert(path, file);
     }
-    file->setBreakPoints(breakpoints);
+    return file;
 }
 
 void LuauDebugger::clearBreakPoints() {
@@ -428,13 +439,26 @@ void LuauDebugger::waitForResume() {
     m_frameDepths.clear();
 }
 
-QString LuauDebugger::getDebugSource(lua_Debug ar) {
+QString LuauDebugger::sourcePath(const QString &path) const {
+    if (!m_sourceRoot.isEmpty() && path.startsWith(m_runtimeRoot + '/')) {
+        const auto relative =
+            FileUtilities::relativeFilePath(m_runtimeRoot, path);
+        return FileUtilities::filePath(m_sourceRoot, relative);
+    }
+    return path;
+}
+
+QString LuauDebugger::getDebugSource(lua_Debug ar) const {
     auto src = ar.source;
     if (src == nullptr) {
         return QStringLiteral("<unknown>");
     }
+    const auto mapped = m_sourcePaths.constFind(QString::fromUtf8(src));
+    if (mapped != m_sourcePaths.cend()) {
+        return mapped.value();
+    }
     if (*src == '@') {
-        return QString::fromUtf8(src + 1);
+        return sourcePath(QString::fromUtf8(src + 1));
     } else {
         return QString::fromUtf8(src);
     }

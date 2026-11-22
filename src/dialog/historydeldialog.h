@@ -18,6 +18,9 @@
 #ifndef HISTORYDELDIALOG_H
 #define HISTORYDELDIALOG_H
 
+#include <QAction>
+#include <QList>
+
 #include "class/file/recentfilemanager.h"
 #include "framelessdialogbase.h"
 
@@ -29,9 +32,11 @@ class HistoryDelDialog : public QWidget {
     Q_OBJECT
 
 public:
-    explicit HistoryDelDialog(const QList<RecentFileManager::RecentInfo> &files,
-                              bool isScriptFile, QWidget *parent = nullptr);
-    virtual ~HistoryDelDialog();
+    explicit HistoryDelDialog(
+        const QList<QAction *> &entries,
+        const QList<RecentFileManager::RecentInfo> &history,
+        QWidget *parent = nullptr);
+    virtual ~HistoryDelDialog() override;
 
 public:
     QVector<int> getResult() const;
@@ -40,18 +45,12 @@ public slots:
     int exec();
 
 private slots:
-    void on_lwHistory_currentRowChanged(int currentRow);
-
-    void on_buttonBox_accepted();
-
-    void on_buttonBox_rejected();
+    void showHistoryDetails(int currentRow);
 
 private:
     Ui::HistoryDelDialog *ui;
     FramelessDialogBase *m_dialog;
-
-    QList<RecentFileManager::RecentInfo> m_infos;
-    bool m_isScriptFile;
+    QList<RecentFileManager::RecentInfo> m_history;
 };
 
 #endif // HISTORYDELDIALOG_H

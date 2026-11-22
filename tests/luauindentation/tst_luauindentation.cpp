@@ -22,18 +22,20 @@
 #include "control/editor/luauindentation.h"
 
 namespace {
-void configure(WingCodeEdit &editor) {
-    editor.setAutoIndent(true);
-    editor.setAutoCloseChar(false);
-    editor.setTabWidth(4);
-    editor.setIndentWidth(4);
-    editor.setIndentationMode(WingCodeEdit::IndentationMode::IndentSpaces);
-    editor.setIndentationStrategy(LuauIndentation::forEditor);
+void configure(WingCodeEdit *editor) {
+    Q_ASSERT(editor);
+    editor->setAutoIndent(true);
+    editor->setAutoCloseChar(false);
+    editor->setTabWidth(4);
+    editor->setIndentWidth(4);
+    editor->setIndentationMode(WingCodeEdit::IndentationMode::IndentSpaces);
+    editor->setIndentationStrategy(LuauIndentation::forEditor);
 }
 
-void prepare(WingCodeEdit &editor, const QString &source) {
-    editor.setPlainText(source);
-    editor.moveCursor(QTextCursor::End);
+void prepare(WingCodeEdit *editor, const QString &source) {
+    Q_ASSERT(editor);
+    editor->setPlainText(source);
+    editor->moveCursor(QTextCursor::End);
 }
 
 class ConsoleHarness : public QConsoleWidget {
@@ -47,7 +49,7 @@ public:
         moveCursor(QTextCursor::End);
         setMode(Input);
         replaceCommandLine(input);
-        configure(*this);
+        configure(this);
         // Only the host source adapter is a fixture; widget and policy are
         // real.
         setIndentationStrategy([this, previous](const auto &context)
@@ -62,8 +64,8 @@ public:
             observedSource.replace(QChar::ParagraphSeparator, QChar::LineFeed);
             observedSource.prepend(previous + QLatin1Char('\n'));
             return context.trigger == IndentationTrigger::TextInput
-                       ? LuauIndentation::forCurrentLine(observedSource, *this)
-                       : LuauIndentation::forNewLine(observedSource, *this);
+                       ? LuauIndentation::forCurrentLine(observedSource, this)
+                       : LuauIndentation::forNewLine(observedSource, this);
         });
     }
 };
@@ -147,9 +149,9 @@ void LuauIndentationTests::newLine() {
     QFETCH(QString, source);
     QFETCH(QString, expected);
     WingCodeEdit editor;
-    configure(editor);
-    QCOMPARE(LuauIndentation::forNewLine(source, editor), expected);
-    prepare(editor, source);
+    configure(&editor);
+    QCOMPARE(LuauIndentation::forNewLine(source, &editor), expected);
+    prepare(&editor, source);
     QTest::keyClick(&editor, Qt::Key_Return);
     // Whitespace-only previous lines are intentionally cleaned by the editor.
     auto prefix = source;
@@ -181,13 +183,13 @@ void LuauIndentationTests::indentationModes() {
     QFETCH(int, tabWidth);
     QFETCH(QString, expected);
     WingCodeEdit editor;
-    configure(editor);
+    configure(&editor);
     editor.setIndentationMode(WingCodeEdit::IndentationMode(mode));
     editor.setIndentWidth(indentWidth);
     editor.setTabWidth(tabWidth);
-    QCOMPARE(LuauIndentation::forNewLine(QStringLiteral("if a then"), editor),
+    QCOMPARE(LuauIndentation::forNewLine(QStringLiteral("if a then"), &editor),
              expected);
-    prepare(editor, QStringLiteral("if a then"));
+    prepare(&editor, QStringLiteral("if a then"));
     QTest::keyClick(&editor, Qt::Key_Return);
     QCOMPARE(editor.toPlainText(), QStringLiteral("if a then\n") + expected);
     QTest::keyClicks(&editor, QStringLiteral("end"));
@@ -234,8 +236,8 @@ void LuauIndentationTests::currentLine() {
     QFETCH(bool, handled);
     QFETCH(QString, expected);
     WingCodeEdit editor;
-    configure(editor);
-    const auto result = LuauIndentation::forCurrentLine(source, editor);
+    configure(&editor);
+    const auto result = LuauIndentation::forCurrentLine(source, &editor);
     QCOMPARE(result.has_value(), handled);
     if (handled) {
         QCOMPARE(*result, expected);
@@ -277,8 +279,8 @@ void LuauIndentationTests::typedClosing() {
     QFETCH(QString, key);
     QFETCH(QString, after);
     WingCodeEdit editor;
-    configure(editor);
-    prepare(editor, before);
+    configure(&editor);
+    prepare(&editor, before);
     QTest::keyClicks(&editor, key);
     QCOMPARE(editor.toPlainText(), after);
     QCOMPARE(editor.textCursor().position(), after.size());
@@ -290,9 +292,9 @@ void LuauIndentationTests::typedClosing() {
 
 void LuauIndentationTests::newlineSelection() {
     WingCodeEdit editor;
-    configure(editor);
+    configure(&editor);
     const auto source = QStringLiteral("    if ready thenREPLACEtail");
-    prepare(editor, source);
+    prepare(&editor, source);
     auto cursor = editor.textCursor();
     cursor.setPosition(source.indexOf(QStringLiteral("REPLACE")));
     cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor, 7);
@@ -306,9 +308,9 @@ void LuauIndentationTests::newlineSelection() {
 
 void LuauIndentationTests::identifierSuffix() {
     WingCodeEdit editor;
-    configure(editor);
+    configure(&editor);
     const auto before = QStringLiteral("for i = 1, 2 do\n    enless");
-    prepare(editor, before);
+    prepare(&editor, before);
     auto cursor = editor.textCursor();
     cursor.setPosition(before.size() - 4);
     editor.setTextCursor(cursor);
@@ -319,9 +321,9 @@ void LuauIndentationTests::identifierSuffix() {
 
 void LuauIndentationTests::completion() {
     WingCodeEdit editor;
-    configure(editor);
+    configure(&editor);
     const auto before = QStringLiteral("for i = 1, 2 do\n    en");
-    prepare(editor, before);
+    prepare(&editor, before);
     auto cursor = editor.textCursor();
     cursor.beginEditBlock();
     cursor.insertText(QStringLiteral("d"));
@@ -335,40 +337,40 @@ void LuauIndentationTests::completion() {
 
 void LuauIndentationTests::controls() {
     WingCodeEdit editor;
-    configure(editor);
+    configure(&editor);
     const auto source = QStringLiteral("for i = 1, 2 do\n    en");
     editor.setAutoIndent(false);
-    prepare(editor, source);
+    prepare(&editor, source);
     QTest::keyClicks(&editor, QStringLiteral("d"));
     QCOMPARE(editor.toPlainText(), source + QLatin1Char('d'));
     QTest::keyClick(&editor, Qt::Key_Return);
     QCOMPARE(editor.toPlainText(), source + QStringLiteral("d\n"));
     editor.setAutoIndent(true);
     editor.setReadOnly(true);
-    prepare(editor, source);
+    prepare(&editor, source);
     QTest::keyClicks(&editor, QStringLiteral("d"));
     QCOMPARE(editor.toPlainText(), source);
-    prepare(editor, source + QLatin1Char('d'));
+    prepare(&editor, source + QLatin1Char('d'));
     editor.reindentCurrentLine();
     QCOMPARE(editor.toPlainText(), source + QLatin1Char('d'));
 }
 
 void LuauIndentationTests::policyFallback() {
     WingCodeEdit editor;
-    configure(editor);
+    configure(&editor);
     const auto source = QStringLiteral("    if a then");
     editor.setIndentationStrategy({});
-    prepare(editor, source);
+    prepare(&editor, source);
     QTest::keyClick(&editor, Qt::Key_Return);
     QCOMPARE(editor.toPlainText(), source + QStringLiteral("\n    "));
     editor.setIndentationStrategy(
         [](const auto &) -> std::optional<QString> { return std::nullopt; });
-    prepare(editor, source);
+    prepare(&editor, source);
     QTest::keyClick(&editor, Qt::Key_Return);
     QCOMPARE(editor.toPlainText(), source + QStringLiteral("\n    "));
     editor.setIndentationStrategy(
         [](const auto &) -> std::optional<QString> { return QString(); });
-    prepare(editor, source);
+    prepare(&editor, source);
     QTest::keyClick(&editor, Qt::Key_Return);
     QCOMPARE(editor.toPlainText(), source + QLatin1Char('\n'));
 }

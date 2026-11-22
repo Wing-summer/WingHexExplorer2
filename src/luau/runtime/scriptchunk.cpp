@@ -19,72 +19,27 @@
 
 #include <utility>
 
-#include <QFile>
+#include <QCryptographicHash>
+#include <QtEndian>
 
 #include "Luau/Bytecode.h"
 
-const QStringList &scriptFileSuffixes() {
-    static const QStringList suffixes = {
-        QStringLiteral(".luau"), QStringLiteral(".lua"),
-        QStringLiteral(".luauc"), QStringLiteral(".luac")};
-    return suffixes;
-}
-
-QStringList scriptFileCandidates(const QString &basePath) {
-    QStringList candidates;
-    for (const auto &suffix : scriptFileSuffixes()) {
-        candidates.append(basePath + suffix);
-    }
-    return candidates;
-}
-
-QString stripScriptFileSuffix(QString path) {
-    if (scriptChunkFormat(path)) {
-        path.truncate(path.lastIndexOf('.'));
-    }
-    return path;
-}
-
-std::optional<ScriptChunkFormat> scriptChunkFormat(const QString &path) {
-    if (path.endsWith(QStringLiteral(".d.luau"), Qt::CaseInsensitive)) {
-        return std::nullopt;
-    }
-    const auto suffix = path.sliced(path.lastIndexOf('.') + 1);
-    for (const auto &candidate : scriptFileSuffixes()) {
-        if (suffix.compare(candidate.sliced(1), Qt::CaseInsensitive) == 0) {
-            return candidate.endsWith('c') ? ScriptChunkFormat::Bytecode
-                                           : ScriptChunkFormat::Source;
-        }
-    }
-    return std::nullopt;
-}
+#include "class/file/fileutilities.h"
 
 ScriptDataResult readScriptData(const QString &path, qsizetype sizeLimit) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return {ScriptChunkError::Read,
-                QStringLiteral("Cannot read script file: %1")
-                    .arg(file.errorString()),
-                {}};
+    auto result = FileUtilities::readData(path, sizeLimit);
+    if (!result) {
+        if (result.error == FileUtilities::ReadError::Size) {
+            return {ScriptChunkError::Size,
+                    QStringLiteral("Script file exceeds size limit"),
+                    {}};
+        }
+        return {
+            ScriptChunkError::Read,
+            QStringLiteral("Cannot read script file: %1").arg(result.message),
+            {}};
     }
-    if (sizeLimit >= 0 && file.size() > sizeLimit) {
-        return {ScriptChunkError::Size,
-                QStringLiteral("Script file exceeds size limit"),
-                {}};
-    }
-    auto bytes = sizeLimit >= 0 ? file.read(sizeLimit + 1) : file.readAll();
-    if (file.error() != QFile::NoError) {
-        return {ScriptChunkError::Read,
-                QStringLiteral("Cannot read script file: %1")
-                    .arg(file.errorString()),
-                {}};
-    }
-    if (sizeLimit >= 0 && bytes.size() > sizeLimit) {
-        return {ScriptChunkError::Size,
-                QStringLiteral("Script file exceeds size limit"),
-                {}};
-    }
-    return {ScriptChunkError::None, {}, std::move(bytes)};
+    return {ScriptChunkError::None, {}, std::move(result.bytes)};
 }
 
 ScriptFileResult readScriptFile(const QString &path) {
@@ -98,6 +53,85 @@ ScriptFileResult readScriptFile(const QString &path) {
     return {readScriptData(path, DefaultScriptFileSizeLimit), *format};
 }
 
+namespace {
+const QByteArray BytecodeMagic("WINGLBC\0", 8);
+constexpr qsizetype BytecodeHeaderSize = 48;
+} // namespace
+
+ScriptDataResult compileScriptData(const QByteArray &source,
+                                   const Luau::CompileOptions &options) {
+    if (options.optimizationLevel < 0 || options.optimizationLevel > 2 ||
+        options.debugLevel < 0 || options.debugLevel > 2) {
+        return {ScriptChunkError::Compile,
+                QStringLiteral("Invalid compiler levels"),
+                {}};
+    }
+    if (source.size() > DefaultScriptFileSizeLimit) {
+        return {ScriptChunkError::Size,
+                QStringLiteral("Script exceeds size limit"),
+                {}};
+    }
+    const auto compiled = Luau::compile(source.toStdString(), options);
+    if (compiled.empty() || compiled.front() == 0) {
+        return {ScriptChunkError::Compile,
+                compiled.empty()
+                    ? QStringLiteral("Compilation failed")
+                    : QString::fromUtf8(compiled.data() + 1,
+                                        qsizetype(compiled.size() - 1)),
+                {}};
+    }
+    QByteArray payload(compiled.data(), qsizetype(compiled.size()));
+    if (payload.size() > DefaultScriptFileSizeLimit - BytecodeHeaderSize) {
+        return {ScriptChunkError::Size,
+                QStringLiteral("Bytecode exceeds size limit"),
+                {}};
+    }
+    QByteArray result = BytecodeMagic;
+    result.append(char(1)); // Container version.
+    result.append(char(options.optimizationLevel));
+    result.append(char(options.debugLevel));
+    result.append(char(0)); // Reserved.
+    char length[4];
+    qToLittleEndian<quint32>(quint32(payload.size()), length);
+    result.append(length, 4);
+    result.append(
+        QCryptographicHash::hash(payload, QCryptographicHash::Sha256));
+    result.append(payload);
+    return {ScriptChunkError::None, {}, result};
+}
+
+ScriptDataResult decodeScriptBytecode(const QByteArray &bytes) {
+    if (!bytes.startsWith(BytecodeMagic) || bytes.size() < BytecodeHeaderSize ||
+        bytes[8] != 1 || quint8(bytes[9]) > 2 || quint8(bytes[10]) > 2 ||
+        bytes[11] != 0 ||
+        qFromLittleEndian<quint32>(bytes.constData() + 12) !=
+            quint32(bytes.size() - BytecodeHeaderSize)) {
+        return {ScriptChunkError::Format,
+                QStringLiteral("Invalid Wing Luau bytecode header"),
+                {}};
+    }
+    const auto payload = bytes.sliced(BytecodeHeaderSize);
+    if (QCryptographicHash::hash(payload, QCryptographicHash::Sha256) !=
+        bytes.sliced(16, 32)) {
+        return {ScriptChunkError::Format,
+                QStringLiteral("Wing Luau bytecode checksum mismatch"),
+                {}};
+    }
+    if (payload.isEmpty()) {
+        return {ScriptChunkError::EmptyBytecode,
+                QStringLiteral("Empty Luau bytecode"),
+                {}};
+    }
+    const auto version = quint8(payload[0]);
+    if (version < LBC_VERSION_MIN || version > LBC_VERSION_MAX) {
+        return {ScriptChunkError::Version,
+                QStringLiteral("Unsupported Luau bytecode version: %1")
+                    .arg(version),
+                {}};
+    }
+    return {ScriptChunkError::None, {}, payload};
+}
+
 ScriptChunkResult loadScriptChunk(lua_State *state, const QByteArray &bytes,
                                   const QString &name, ScriptChunkFormat format,
                                   const Luau::CompileOptions &options) {
@@ -108,9 +142,18 @@ ScriptChunkResult loadScriptChunk(lua_State *state, const QByteArray &bytes,
         return {ScriptChunkError::Size,
                 QStringLiteral("Script chunk exceeds size limit")};
     }
+    QByteArray payload;
+    if (format == ScriptChunkFormat::Bytecode) {
+        const auto decoded = decodeScriptBytecode(bytes);
+        if (!decoded) {
+            return {decoded.error, decoded.message};
+        }
+        payload = decoded.bytes;
+    }
     std::string compiled;
-    const char *data = bytes.constData();
-    size_t size = size_t(bytes.size());
+    const auto &input = format == ScriptChunkFormat::Bytecode ? payload : bytes;
+    const char *data = input.constData();
+    size_t size = size_t(input.size());
     if (format == ScriptChunkFormat::Source) {
         compiled = Luau::compile(std::string(data, size), options);
         data = compiled.data();

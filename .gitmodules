@@ -28,3 +28,6 @@
 [submodule "3rdparty/WingLuauQt"]
 	path = 3rdparty/WingLuauQt
 	url = git@github.com:Wing-summer/WingLuauQt.git
+[submodule "3rdparty/qmicroz"]
+	path = 3rdparty/qmicroz
+	url = git@github.com:Wing-summer/qmicroz.git

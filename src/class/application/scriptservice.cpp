@@ -28,8 +28,12 @@
 #include <QTimer>
 
 #include "class/security/wingcert.h"
+#include "luau/plugin/scriptpluginpackage.h"
+#include "luau/runtime/scriptchunk.h"
 #include "luau/runtime/scriptexecution.h"
+#include "luau/runtime/scriptfile.h"
 #include "luau/runtime/scriptmachine.h"
+#include "luau/scriptbuild.h"
 #include "scriptrpcconnection.h"
 #include "scriptrpcerror.h"
 
@@ -187,9 +191,20 @@ int ScriptService::activeTasks() const {
 
 bool ScriptService::validScript(const QString &path) {
     const QFileInfo file(path);
-    return file.isFile() && file.isReadable() &&
-           file.size() <= DefaultScriptFileSizeLimit &&
-           scriptChunkFormat(path).has_value();
+    if (!file.isFile() || !file.isReadable()) {
+        return false;
+    }
+    const auto size = file.size();
+    switch (ScriptFiles::kind(path)) {
+    case ScriptFiles::Kind::Source:
+        return size <= DefaultScriptFileSizeLimit;
+    case ScriptFiles::Kind::Project:
+        return size <= ScriptBuild::MaxProjectFileSize;
+    case ScriptFiles::Kind::ScriptBundle:
+        return size <= ScriptPluginPackage::MaxArchiveSize;
+    default:
+        return false;
+    }
 }
 
 ScriptRpcResult ScriptService::invoke(const QString &method,

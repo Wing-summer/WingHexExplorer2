@@ -20,6 +20,7 @@
 
 #include <QByteArray>
 #include <QFont>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -70,6 +71,7 @@ public:
     bool editorCursorSync() const;
     QString appFontFamily() const;
     QList<RecentFileManager::RecentInfo> recentScriptFiles() const;
+    QList<RecentFileManager::RecentInfo> recentScriptProjects() const;
 
     QStringList usrHideCats() const;
     QStringList sysHideCats() const;
@@ -126,6 +128,8 @@ public slots:
     void setEnablePlugin(bool newEnablePlugin);
     void setEditorShowHeader(bool newEditorShowAddr);
     void setAppFontFamily(const QString &newAppFontFamily);
+    void setRecentScriptProjects(
+        const QList<RecentFileManager::RecentInfo> &projects);
     void setRecentScriptFiles(
         const QList<RecentFileManager::RecentInfo> &newRecentScriptFiles);
     void setSysHideCats(const QStringList &newSysHideCats);
@@ -226,6 +230,7 @@ private:
 
     QList<RecentFileManager::RecentInfo> m_recentHexFiles;
     QList<RecentFileManager::RecentInfo> m_recentScriptFiles;
+    QList<RecentFileManager::RecentInfo> m_recentScriptProjects;
     Qt::WindowState m_defaultWinState = Qt::WindowMaximized;
 
     bool m_scriptEnabled = true;

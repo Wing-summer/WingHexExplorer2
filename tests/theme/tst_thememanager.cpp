@@ -8,12 +8,15 @@
 #include <QDomDocument>
 #include <QFile>
 #include <QLabel>
+#include <QMetaEnum>
 #include <QPainter>
+#include <QPalette>
 #include <QPixmapCache>
 #include <QPointer>
 #include <QProgressBar>
 #include <QProxyStyle>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QStyleFactory>
 #include <QStyleHints>
@@ -426,7 +429,8 @@ private slots:
         QFile source(QStringLiteral(":/light/stylesheet.qss"));
         QVERIFY(source.open(QFile::ReadOnly));
         auto sheet = QString::fromUtf8(source.readAll());
-        const auto paths = ThemeStyleSheet::extractStandardIcons(sheet);
+        const auto paths =
+            ThemeStyleSheet::extractSettings(sheet).standardIcons;
         const auto roles = QMetaEnum::fromType<QStyle::StandardPixmap>();
         for (int i = 0; i < roles.keyCount(); ++i) {
             const auto value = roles.value(i);
@@ -490,7 +494,8 @@ private slots:
             QStringLiteral(
                 " QWidget { dialog-ok-icon: url(\":/light/play.svg\");") +
             unknown + QLatin1Char('}');
-        const auto icons = ThemeStyleSheet::extractStandardIcons(sheet);
+        const auto icons =
+            ThemeStyleSheet::extractSettings(sheet).standardIcons;
         QCOMPARE(icons.size(), 1);
         QCOMPARE(icons.value(QStyle::SP_DialogOkButton),
                  QStringLiteral(":/light/play.svg"));
@@ -513,8 +518,14 @@ private slots:
             QVERIFY(source.open(QFile::ReadOnly));
             const auto original = QString::fromUtf8(source.readAll());
             auto optimized = original;
-            const auto paths = ThemeStyleSheet::extractStandardIcons(optimized);
-            QCOMPARE(paths.size(), 54);
+            const auto settings = ThemeStyleSheet::extractSettings(optimized);
+            QCOMPARE(settings.standardIcons.size(), 54);
+            QCOMPARE(settings.iconColors.size(), 9);
+            QVERIFY(!optimized.contains(QStringLiteral("WingTheme")));
+            for (auto it = settings.paletteColors.cbegin();
+                 it != settings.paletteColors.cend(); ++it) {
+                QCOMPARE(QApplication::palette().color(it.key()), it.value());
+            }
             QCOMPARE(optimized, theme.currentStyleSheet());
             QVERIFY(optimized.contains(
                 QStringLiteral("titlebar-close-icon: url(") + prefix +
@@ -783,6 +794,22 @@ private slots:
         }
     }
 
+    void scriptFolderIconsAreDistinct() {
+        auto &theme = ThemeManager::instance();
+        for (auto scheme :
+             {ThemeManager::Theme::Light, ThemeManager::Theme::Dark}) {
+            theme.setTheme(scheme);
+            const auto system = theme.standardPixmap(Icon::ScriptFolder);
+            const auto user = theme.standardPixmap(Icon::UserScriptFolder);
+            const auto project =
+                theme.standardPixmap(Icon::ScriptProjectFolder);
+            QVERIFY(!system.isNull() && !user.isNull() && !project.isNull());
+            QVERIFY(system.toImage() != project.toImage());
+            QVERIFY(user.toImage() != project.toImage());
+            QVERIFY(system.toImage() != user.toImage());
+        }
+    }
+
     void existingIconsFollowTheme() {
         auto &theme = ThemeManager::instance();
         const auto icon = theme.standardIcon(Icon::Undo);
@@ -837,6 +864,25 @@ private slots:
                 }
                 QVERIFY(checked);
             }
+        }
+    }
+
+    void openProjectLayersContrastInDarkTheme() {
+        auto &theme = ThemeManager::instance();
+        theme.setTheme(ThemeManager::Theme::Dark);
+        const auto icon = theme.standardIcon(Icon::OpenProject);
+        const auto image = icon.pixmap(QSize(64, 64), 1.0).toImage();
+        QVERIFY(!image.isNull());
+
+        for (int row : {39, 50, 56}) {
+            const auto layer = image.pixelColor(32, row);
+            const auto folder = image.pixelColor(15, row);
+            QCOMPARE(layer.alpha(), 255);
+            QCOMPARE(folder.alpha(), 255);
+            QVERIFY2(contrastRatio(layer, folder) >= 3.0,
+                     qPrintable(QStringLiteral("Row %1, layer %2, folder %3")
+                                    .arg(row)
+                                    .arg(layer.name(), folder.name())));
         }
     }
 

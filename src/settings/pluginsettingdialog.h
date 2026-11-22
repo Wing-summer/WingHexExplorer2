@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -19,12 +19,15 @@
 #define PLUGINSETTINGDIALOG_H
 
 #include <QListWidget>
+#include <QPushButton>
 #include <QTextBrowser>
 #include <QWidget>
 
 #include "WingPlugin/settingpage.h"
 
+#include "class/plugin/pluginsystem.h"
 #include "class/util/changedstringlist.h"
+#include "luau/plugin/scriptpluginpackage.h"
 
 namespace Ui {
 class PluginSettingDialog;
@@ -35,7 +38,7 @@ class PluginSettingDialog : public WingHex::SettingPage {
 
 public:
     explicit PluginSettingDialog(QWidget *parent = nullptr);
-    ~PluginSettingDialog();
+    virtual ~PluginSettingDialog() override;
 
 private:
     Ui::PluginSettingDialog *ui;
@@ -61,15 +64,31 @@ public:
     virtual void restore() override;
 
 private:
+    void populatePluginLists(PluginSystem &pluginSystem);
+    void showCertificate(const QListWidgetItem *item);
+    void updateSaveTabTitle(QObject *sender);
     void createPluginStandardMenu(QListWidget *widget);
+    void updateDevelopmentPlugin();
+    const ScriptPluginPackage *bundleFor(const QListWidget *list) const;
+    void appendPluginOrigin(QListWidget *list, QTextBrowser *details);
 
     void resetChangedList();
     void resetUIChanged();
 
-    void loadPluginInfo(const std::optional<WingHex::PluginInfo> &info,
-                        const QString &name, const QString &comment,
-                        const QList<WingHex::WingDependency> &dependencies,
-                        QTextBrowser *t);
+    void loadPluginInfo(const QListWidgetItem &item, QTextBrowser *details);
+    void showPluginDetails(const QListWidgetItem *item, QListWidget *list,
+                           QTextBrowser *details);
+    void highlightDependencies(const QListWidgetItem *item, bool highlighted);
+    static void recordCheckChange(const QListWidgetItem &item,
+                                  ChangedStringList &changes,
+                                  QPushButton &saveButton);
+    void onPluginCheckChanged(QListWidgetItem *item);
+    void onDeviceCheckChanged(QListWidgetItem *item);
+    void onPluginSelectionChanged(QListWidgetItem *current,
+                                  QListWidgetItem *previous);
+    void onDeviceSelectionChanged(QListWidgetItem *current);
+    void savePlugins();
+    void saveDevices();
 
 private:
     QString getWrappedText(const QString &content);

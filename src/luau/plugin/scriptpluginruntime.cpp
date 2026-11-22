@@ -25,15 +25,22 @@
 #include <QThread>
 #include <QTimer>
 
+#include "Luau/CodeGen.h"
+
 #include "qtluau/callback.hpp"
 #include "qtluau/value_conversion.hpp"
 
+#include "class/application/applicationmode.h"
+#include "class/file/fileutilities.h"
 #include "class/plugin/pluginsystem.h"
 #include "class/settings/languagemanager.h"
+#include "luau/luaudebugger.h"
+#include "luau/runtime/scriptbundleapi.h"
 #include "luau/runtime/scriptchunk.h"
 #include "luau/runtime/scriptmachinebindings.h"
 #include "plugin_protocol.hpp"
 #include "qt_extensions.hpp"
+#include "utilities.h"
 
 namespace {
 constexpr const char *runtimeKey = "WingHex.ScriptPluginRuntime";
@@ -49,17 +56,22 @@ int lookup(lua_State *state) {
 ScriptPluginRuntime::ScriptPluginRuntime(
     std::shared_ptr<ScriptPluginPackage> package,
     WingHex::IWingPluginBase *owner)
-    : m_package(std::move(package)), m_owner(owner),
-      m_resources(std::make_unique<QObject>()),
+    : m_owner(owner), m_resources(std::make_unique<QObject>()),
       m_io(std::make_shared<PluginIOContext>()) {
-    m_io->devicePlugin = devicePlugin();
+    m_threadData.scriptContext = std::move(package);
     m_threadData.mode = ScriptMachine::Background;
+    m_io->devicePlugin = devicePlugin();
 }
 
 ScriptPluginRuntime::~ScriptPluginRuntime() { shutdown(); }
 
+bool ScriptPluginRuntime::isPaused() const {
+    return m_busy && m_threadData.debugger &&
+           m_threadData.debugger->isDebugBreak();
+}
+
 bool ScriptPluginRuntime::devicePlugin() const {
-    return m_package->kind() == ScriptPluginPackage::Kind::Device;
+    return package().kind() == ScriptPluginPackage::Kind::Device;
 }
 
 ScriptPluginRuntime *ScriptPluginRuntime::self(lua_State *state) {
@@ -70,7 +82,7 @@ ScriptPluginRuntime *ScriptPluginRuntime::self(lua_State *state) {
     return result;
 }
 
-ScriptPluginResult ScriptPluginRuntime::prepare() {
+ScriptPluginResult ScriptPluginRuntime::prepare(LuauDebugger *debugger) {
     QString error;
     if (!qApp || QThread::currentThread() != qApp->thread() || m_state) {
         error = QStringLiteral("Invalid plugin runtime initialization");
@@ -81,13 +93,26 @@ ScriptPluginResult ScriptPluginRuntime::prepare() {
         error = QStringLiteral("Cannot create plugin VM");
         return {ScriptPluginError::Initialization, error, {}};
     }
+    if (Luau::CodeGen::isSupported()) {
+        Luau::CodeGen::create(m_state);
+    }
+    m_threadData.debugger = debugger;
+    if (debugger) {
+        m_threadData.mode = ScriptMachine::Scripting;
+        debugger->attach(m_state, rootPath(), package().sourceRoot());
+        QObject::connect(debugger, &LuauDebugger::sigOnRunCurrentLine,
+                         m_resources.get(), [this] { suspendWidgets(); });
+        QObject::connect(debugger, &LuauDebugger::sigOnDebugActionExec,
+                         m_resources.get(), [this] { restoreWidgets(); });
+    }
     m_active = true;
     m_translator = std::make_unique<QTranslator>();
     if (!m_translator->load(
             LanguageManager::instance().defaultLocale(),
-            m_package->manifest().value(QStringLiteral("Id")).toString(),
+            package().metadata().value(QStringLiteral("id")).toString(),
             QStringLiteral("_"),
-            QDir(rootPath()).filePath(QStringLiteral("translations")))) {
+            FileUtilities::filePath(rootPath(),
+                                    QStringLiteral("translations")))) {
         m_translator.reset();
     }
     lua_pushlightuserdata(m_state, this);
@@ -98,12 +123,30 @@ ScriptPluginResult ScriptPluginRuntime::prepare() {
     qtluau::setLuaContextResolver(
         m_state, [](lua_State *state) -> const void * { return self(state); });
     WingLuauRequire::Options options;
-    options.readRoot = m_package->rootPath();
+    options.onChunkLoaded = &ScriptMachine::compileNativeChunk;
+    options.compilationOptions = [](lua_State *state) {
+        return ScriptMachine::sourceCompileOptions(state);
+    };
+    options.onLuauFileLoaded = [this](lua_State *thread, const QString &path,
+                                      const QByteArray &source) {
+        if (m_threadData.debugger) {
+            m_threadData.debugger->onLuaFileLoaded(thread, path, source);
+        }
+    };
+    options.readRoot = package().rootPath();
+    options.systemRoot = FileUtilities::filePath(
+        qApp->applicationDirPath(), QStringLiteral(WINGHEX_LUAULIB_DIR));
+    options.userRoot = FileUtilities::filePath(
+        Utilities::getAppDataPath(), QStringLiteral(WINGHEX_LUAULIB_DIR));
     options.onLuauFileLoading = [this](lua_State *, lua_State *thread,
-                                       const QString &, const QByteArray &,
+                                       const QString &path, const QByteArray &,
                                        ScriptChunkFormat) {
         lua_setthreaddata(thread, &m_threadData);
-        return m_active;
+        return m_active &&
+               (FileUtilities::containsPath(rootPath(), path)
+                    ? package().isModule(
+                          FileUtilities::relativeFilePath(rootPath(), path))
+                    : scriptChunkFormat(path) == ScriptChunkFormat::Source);
     };
     if (!m_require.initRequire(m_state, options)) {
         error = QStringLiteral("Cannot initialize plugin require");
@@ -114,6 +157,8 @@ ScriptPluginResult ScriptPluginRuntime::prepare() {
         ScriptMachineBindings::initialize(m_state, {}, m_require, true,
                                           *m_ioService);
         registerPluginApi();
+        ScriptMachine::installStandardLibrary(m_state, m_require,
+                                              !ApplicationMode::headless());
         // Register Qt classes before sandboxing so all callback threads share
         // the same class namespace, including lazy module consumers.
         bindings::registerModule(m_state, "qt");
@@ -136,6 +181,9 @@ ScriptPluginResult ScriptPluginRuntime::prepare() {
             return;
         }
         if (m_busy) {
+            if (isPaused()) {
+                return;
+            }
             fail(QStringLiteral("Reentrant plugin signal callback"));
             return;
         }
@@ -150,15 +198,20 @@ ScriptPluginResult ScriptPluginRuntime::prepare() {
     };
     qtluau::setLuaCallbackHooks(m_state, std::move(hooks));
     luaL_sandboxthread(m_state);
-    const auto entry = m_package->entryPath();
+    const auto entry = package().entryPath();
     const auto file = readScriptFile(entry);
     if (!file) {
         return {ScriptPluginError::Initialization, file.message, entry};
     }
     const auto result =
-        loadScriptChunk(m_state, file.bytes, '@' + entry, file.format);
+        loadScriptChunk(m_state, file.bytes, '@' + entry, file.format,
+                        ScriptMachine::sourceCompileOptions(m_state));
     if (!result) {
         return {ScriptPluginError::Initialization, result.message, entry};
+    }
+    ScriptMachine::compileNativeChunk(m_state);
+    if (debugger) {
+        debugger->onLuaFileLoaded(m_state, entry, file.bytes);
     }
     m_busy = true;
     const auto status = lua_pcall(m_state, 0, 1, 0);
@@ -211,17 +264,14 @@ void ScriptPluginRuntime::registerPluginApi() {
         lua_getfield(m_state, -2, "IODevice");
         lua_rawsetfield(m_state, -2, "IODevice");
         lua_remove(m_state, -2);
-        lua_setglobal(m_state, "plugin");
     } else {
         lua_newtable(m_state);
-        lua_setglobal(m_state, "plugin");
     }
     if (!devicePlugin()) {
         bindings::registerModule(m_state, "_plugin_paint");
     }
     PluginSystem::instance().installPluginAPI(m_state, m_owner.data());
-    lua_getglobal(m_state, "plugin");
-    qtluau::variantToLua(m_state, m_package->manifest().toVariantMap()).push();
+    qtluau::variantToLua(m_state, package().manifest().toVariantMap()).push();
     lua_setreadonly(m_state, -1, true);
     lua_setfield(m_state, -2, "info");
     for (const auto &name : {QStringLiteral("reader"), QStringLiteral("ctl"),
@@ -252,13 +302,15 @@ void ScriptPluginRuntime::registerPluginApi() {
         }
         lua_setfield(m_state, -2, "io");
     }
-    lua_pop(m_state, 1);
-    auto loaded = loadScriptChunk(m_state, pluginBaseSource, "=plugin bases",
-                                  ScriptChunkFormat::Source);
-    if (!loaded || lua_pcall(m_state, 0, 0, 0) != LUA_OK) {
+    const auto loaded = loadScriptChunk(
+        m_state, pluginBaseSource, "=plugin bases", ScriptChunkFormat::Source);
+    if (!loaded) {
+        throw std::runtime_error("Cannot compile plugin base tables");
+    }
+    lua_pushvalue(m_state, -2);
+    if (lua_pcall(m_state, 1, 0, 0) != LUA_OK) {
         throw std::runtime_error("Cannot initialize plugin base tables");
     }
-    lua_getglobal(m_state, "plugin");
     lua_pushnil(m_state);
     lua_rawsetfield(m_state, -2, devicePlugin() ? "Plugin" : "DevicePlugin");
     lua_pushnil(m_state);
@@ -269,6 +321,9 @@ void ScriptPluginRuntime::registerPluginApi() {
         lua_pop(m_state, 1);
     }
     lua_setreadonly(m_state, -1, true);
+    if (!m_require.registerBuiltinValue(QStringLiteral("plugin"))) {
+        throw std::runtime_error("Cannot register plugin API module");
+    }
     lua_pop(m_state, 1);
 }
 
@@ -295,8 +350,8 @@ int ScriptPluginRuntime::spawnTask(lua_State *state) {
     task->thread.refID = lua_ref(runtime->m_state, -1);
     lua_pop(runtime->m_state, 1);
     task->thread.data = &task->data;
+    task->data = runtime->m_threadData;
     task->data.parent = &task->thread;
-    task->data.mode = ScriptMachine::Background;
     lua_setthreaddata(thread, &task->data);
     luabridge::LuaRef::fromStack(state, 1).push(thread);
     auto *runner =
@@ -330,7 +385,7 @@ int ScriptPluginRuntime::addDefinitionFile(lua_State *state) {
         if (!path.endsWith(QStringLiteral(".d.luau"), Qt::CaseInsensitive)) {
             throw std::runtime_error("Expected a .d.luau definition file");
         }
-        const auto resource = runtime->m_package->resourcePath(path);
+        const auto resource = runtime->package().resourcePath(path);
         if (!resource) {
             throw std::runtime_error(resource.message.toStdString());
         }
@@ -433,6 +488,7 @@ bool ScriptPluginRuntime::invokeExport(const QByteArray &name,
         for (const auto &argument : arguments) {
             values.append(qtluau::variantToLua(m_state, argument));
         }
+        m_handledServiceCall = true;
         const auto returned =
             invoke(*m_object, m_exports.value(name, luabridge::LuaRef(m_state)),
                    values);
@@ -456,8 +512,9 @@ int ScriptPluginRuntime::translateText(lua_State *state) {
         const auto text =
             qtluau::qtFromLua<QString>(luabridge::LuaRef::fromStack(state, 1));
         const auto encoded = text.toUtf8();
-        const auto context = runtime->m_package->manifest()
-                                 .value(QStringLiteral("Id"))
+        const auto context = runtime->package()
+                                 .metadata()
+                                 .value(QStringLiteral("id"))
                                  .toString()
                                  .toUtf8();
         const auto translated =
@@ -486,7 +543,7 @@ int ScriptPluginRuntime::resourceRead(lua_State *state) {
             relative.startsWith(QStringLiteral("../"))) {
             throw std::runtime_error("Invalid package resource path");
         }
-        const auto bytes = runtime->m_package->readResource(relative);
+        const auto bytes = runtime->package().readResource(relative);
         if (!bytes) {
             throw std::runtime_error("Package resource not found");
         }
@@ -511,7 +568,7 @@ int ScriptPluginRuntime::resourcePath(lua_State *state) {
             relative.startsWith(QStringLiteral("../"))) {
             throw std::runtime_error("Invalid package resource path");
         }
-        const auto resource = runtime->m_package->resourcePath(relative);
+        const auto resource = runtime->package().resourcePath(relative);
         if (!resource) {
             throw std::runtime_error(resource.message.toStdString());
         }
@@ -566,7 +623,9 @@ ScriptPluginRuntime::invoke(const luabridge::LuaRef &object,
         return luabridge::LuaRef(m_state);
     }
     if (m_busy) {
-        fail(QStringLiteral("Reentrant plugin callback"));
+        if (!isPaused()) {
+            fail(QStringLiteral("Reentrant plugin callback"));
+        }
         return luabridge::LuaRef(m_state);
     }
     const int top = lua_gettop(m_state);
@@ -592,6 +651,9 @@ ScriptPluginRuntime::invoke(const luabridge::LuaRef &object,
 luabridge::LuaRef
 ScriptPluginRuntime::call(const char *name,
                           const QList<luabridge::LuaRef> &arguments) {
+    if (isPaused()) {
+        return luabridge::LuaRef(m_state);
+    }
     const auto callback = m_callbacks.value(name, luabridge::LuaRef(m_state));
     if (!m_object || !callback.isFunction()) {
         return luabridge::LuaRef(m_state);
@@ -632,7 +694,9 @@ luabridge::LuaRef ScriptPluginRuntime::field(const luabridge::LuaRef &object,
         return luabridge::LuaRef(m_state);
     }
     if (m_busy) {
-        fail(QStringLiteral("Reentrant plugin lookup"));
+        if (!isPaused()) {
+            fail(QStringLiteral("Reentrant plugin lookup"));
+        }
         return luabridge::LuaRef(m_state);
     }
     const int top = lua_gettop(m_state);
@@ -656,6 +720,9 @@ luabridge::LuaRef
 ScriptPluginRuntime::callObject(const luabridge::LuaRef &object,
                                 const char *name,
                                 const QList<luabridge::LuaRef> &arguments) {
+    if (isPaused()) {
+        return luabridge::LuaRef(m_state);
+    }
     return invoke(object, field(object, name), arguments);
 }
 
@@ -705,7 +772,12 @@ void ScriptPluginRuntime::dispatchEvent() {
     if (!m_active || m_events.isEmpty() || !m_resources) {
         return;
     }
-    if (!m_busy) {
+    if (m_busy) {
+        m_eventScheduled = true;
+        QTimer::singleShot(25, m_resources.get(), [this] { dispatchEvent(); });
+        return;
+    }
+    {
         const auto event = m_events.takeFirst();
         call(event.name.constData(), event.arguments);
     }
@@ -724,9 +796,34 @@ void ScriptPluginRuntime::fail(const QString &message) {
     }
     qCritical().noquote()
         << QStringLiteral("Plugin [%1]: %2")
-               .arg(
-                   m_package->manifest().value(QStringLiteral("Id")).toString(),
-                   message);
+               .arg(package().metadata().value(QStringLiteral("id")).toString(),
+                    message);
+}
+
+void ScriptPluginRuntime::suspendWidgets() {
+    if (!m_suspendedWidgets.isEmpty()) {
+        return;
+    }
+    for (const auto &widget : m_widgets) {
+        if (widget) {
+            m_suspendedWidgets.append(
+                {widget, !widget->testAttribute(Qt::WA_ForceDisabled)});
+        }
+    }
+    for (const auto &entry : m_suspendedWidgets) {
+        if (entry.first) {
+            entry.first->setEnabled(false);
+        }
+    }
+}
+
+void ScriptPluginRuntime::restoreWidgets() {
+    const auto suspended = std::exchange(m_suspendedWidgets, {});
+    for (const auto &entry : suspended) {
+        if (entry.first) {
+            entry.first->setEnabled(entry.second);
+        }
+    }
 }
 
 void ScriptPluginRuntime::trackWidget(QWidget *widget) {
@@ -755,13 +852,29 @@ void ScriptPluginRuntime::revokeIODevice(const QString &handle) {
     }
 }
 
+void ScriptPluginRuntime::requestStop() {
+    if (m_threadData.debugger) {
+        m_threadData.debugger->terminate();
+    }
+}
+
 void ScriptPluginRuntime::stop() {
     if (!m_state) {
         return;
     }
+    if (m_busy) {
+        requestStop();
+        return;
+    }
+    // Unload callbacks must not pause while their UI is being removed.
+    if (m_threadData.debugger) {
+        m_threadData.debugger->detach();
+        m_threadData.debugger = nullptr;
+    }
     if (m_active && m_initialized) {
         call("unload");
     }
+    restoreWidgets();
     PluginSystem::instance().deactivatePlugin(m_owner.data());
     m_initialized = false;
     m_events.clear();
@@ -791,6 +904,7 @@ void ScriptPluginRuntime::shutdown() {
     if (!m_state) {
         return;
     }
+    Q_ASSERT(!m_busy);
     stop();
     m_exports.clear();
     m_callbacks.clear();

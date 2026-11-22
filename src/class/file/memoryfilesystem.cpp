@@ -28,15 +28,14 @@
 #include <QUuid>
 #include <private/qabstractfileengine_p.h>
 
+#include "class/file/fileutilities.h"
+
 namespace {
 constexpr auto Prefix = ":/winghex-memory/";
 
-bool validRelativePath(const QString &path) {
+bool isVirtualFilePath(const QString &path) {
     return !path.isEmpty() && path != QStringLiteral(".") &&
-           path != QStringLiteral("..") &&
-           !path.startsWith(QStringLiteral("../")) && !path.contains(':') &&
-           !path.contains('\\') && !path.contains(QChar(0)) &&
-           !QDir::isAbsolutePath(path) && path == QDir::cleanPath(path);
+           FileUtilities::cleanRelativePath(path) == path;
 }
 
 struct MemoryTree {
@@ -296,7 +295,7 @@ MemoryFileSystem::MemoryFileSystem(QHash<QString, QByteArray> files)
     tree->files = std::move(files);
     for (auto it = tree->files.cbegin(); it != tree->files.cend(); ++it) {
         const auto &path = it.key();
-        if (!validRelativePath(path)) {
+        if (!isVirtualFilePath(path)) {
             throw std::invalid_argument("Invalid virtual file path");
         }
         QString child = path;
@@ -333,14 +332,14 @@ MemoryFileSystem::~MemoryFileSystem() {
 QString MemoryFileSystem::rootPath() const { return m_data->tree->root; }
 
 QString MemoryFileSystem::filePath(const QString &relative) const {
-    return validRelativePath(relative) && m_data->tree->files.contains(relative)
+    return isVirtualFilePath(relative) && m_data->tree->files.contains(relative)
                ? rootPath() + '/' + relative
                : QString();
 }
 
 std::optional<QByteArray>
 MemoryFileSystem::read(const QString &relative) const {
-    if (!validRelativePath(relative)) {
+    if (!isVirtualFilePath(relative)) {
         return std::nullopt;
     }
     const auto it = m_data->tree->files.constFind(relative);

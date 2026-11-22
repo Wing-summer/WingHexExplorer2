@@ -42,6 +42,10 @@ struct ScriptRuntimeOptions {
 
 class PluginIOService;
 
+namespace WingHex {
+class IWingPluginBase;
+}
+
 class ScriptMachine : public QObject, public LuauExecutor {
     Q_OBJECT
     friend class ScriptMachineBindings;
@@ -90,6 +94,12 @@ private:
     explicit ScriptMachine();
     Q_DISABLE_COPY_MOVE(ScriptMachine)
 
+    static void onModuleLoaded(lua_State *module, const QString &path,
+                               const QByteArray &source);
+    static bool onModuleLoading(lua_State *caller, lua_State *module,
+                                const QString &path, const QByteArray &source,
+                                ScriptChunkFormat format);
+
     bool
     configureEngine(lua_State *l,
                     WingScriptBind::ScriptBindingEngine::ObjectCodec codec);
@@ -102,6 +112,12 @@ private:
 
 public:
     static ScriptMachine &instance();
+    static QHash<QString, QString> builtinModuleDefinitionFiles();
+    static void compileNativeChunk(lua_State *state);
+    static Luau::CompileOptions sourceCompileOptions(lua_State *state,
+                                                     bool debug = false);
+    static void installStandardLibrary(lua_State *state,
+                                       WingLuauRequire &require, bool ui);
     void destoryMachine();
 
     QVector<lua_State *> getThreadAncestors(lua_State *L) const;
@@ -119,6 +135,16 @@ public:
     bool init(WingScriptBind::ScriptBindingEngine::ObjectCodec codec = {},
               ScriptRuntimeOptions options = {});
     void finishScriptRegistration();
+    void registerPluginNamespace(WingHex::IWingPluginBase *plugin,
+                                 const QString &id);
+    void removePluginNamespace(const QString &id);
+
+    inline bool hasPluginSession() const { return m_pluginSession; }
+
+    inline bool isPluginStopping() const {
+        return m_pluginSession && m_pluginStopRequested;
+    }
+
     bool scriptRegistrationFinished() const noexcept;
     bool isInited() const;
     WingScriptBind::IScriptEngine *scriptEngine() const noexcept;
@@ -215,6 +241,7 @@ private:
     static int debugElapsedTime(lua_State *L);
 
 signals:
+    void sigOnPluginSessionStopped();
     void sigOnInputCancelled(ScriptMachine::ConsoleMode mode);
     void sigOnBackgroundInputCancelled(quint64 taskId);
     void sigOnBackgroundTaskStateChanged(quint64 taskId,
@@ -226,6 +253,7 @@ private:
     static void onLuauThreadCreated(lua_State *lp, lua_State *L);
 
 private:
+    bool canExecuteScript(ConsoleMode mode, bool debug) const;
     void outputError(ConsoleMode mode, const QString &message,
                      const QString &section = {});
     void executeChunkWithResult(
@@ -233,12 +261,14 @@ private:
         ScriptChunkFormat format, bool debug,
         const std::function<void(ExecutionResult)> &finished);
 
+private:
     struct ScriptLoadResult {
         ExecutionResult result = ExecutionResult::Failed;
         QByteArray source;
         QString message;
     };
 
+private:
     static ScriptLoadResult
     loadChunk(lua_State *thread, const QByteArray &bytes, const QString &path,
               ScriptChunkFormat format, ConsoleMode mode, bool debug,
@@ -247,6 +277,8 @@ private:
                                        ConsoleMode mode, bool debug,
                                        bool native);
 
+    void finishPluginSession(bool succeeded);
+
 private:
     std::array<std::unique_ptr<LuauScheduler>, ConsoleModeCount>
         m_consoleSchedulers;
@@ -254,6 +286,11 @@ private:
     QSet<QByteArray> m_consoleModuleCacheKeys;
     quint64 m_nextBackgroundTaskId = 0;
     std::function<QString(quint64)> m_backgroundInput;
+    bool m_pluginStopRequested = false;
+    bool m_pluginSession = false;
+    bool m_pluginDebug = false;
+    std::function<void(ExecutionResult)> m_pluginFinished;
+    ExecutionResult m_pluginResult = ExecutionResult::Success;
     bool m_executing = false;
     bool m_inited = false;
     bool m_scriptRegistrationFinished = false;

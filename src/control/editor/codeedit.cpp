@@ -113,12 +113,10 @@ void CodeEdit::onCompletion(const QModelIndex &index) {
         return;
     }
 
-    auto tip = index.data(Qt::SelfDataRole).value<CodeInfoTip>();
-    auto edit = textCursor();
-    edit.beginEditBlock();
-    tip.applyEdit(this, completer->completionPrefix(), true);
-    reindentCurrentLine();
-    edit.endEditBlock();
+    const auto tip = index.data(Qt::SelfDataRole).value<CodeInfoTip>();
+    if (tip.applyEdit(this, completer->completionPrefix(), true)) {
+        reindentCurrentLine();
+    }
 }
 
 void CodeEdit::addEditorBasicShortcut() {

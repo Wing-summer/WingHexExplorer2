@@ -1,0 +1,25 @@
+-- Copyright (C) 2026 WingSummer
+-- SPDX-License-Identifier: BSD-3-Clause
+local bundle = require("@s/bundle")
+local checks = require("./lib/checks")
+local relative = require("./lib/summary")
+local alias = require("@stats/summary")
+assert(alias == relative, "Alias and relative imports must share their module cache")
+local result = checks.run()
+print(string.format("luau-project: ok (%d bytes, %d NUL bytes)", result.length, result.zero_bytes))
+
+local info = assert(bundle.info(), "Expected project or bundle metadata")
+assert(info.id == "luau_project" and info.name == "luau-project")
+assert(info.kind == "script" and info.version == "1.0.0" and table.isfrozen(info))
+local resource = "assets/note.md"
+local all = bundle.list()
+local assets = bundle.list("assets")
+assert(#all == 1 and all[1] == resource)
+assert(#assets == 1 and assets[1] == resource)
+assert(#bundle.list("missing") == 0)
+local note = bundle.read(resource)
+assert(string.find(buffer.tostring(note), "Builds preserve the file's contents", 1, true))
+assert(not pcall(bundle.read, "assets/missing.md"))
+assert(not pcall(bundle.read, assert(info.entry)))
+assert(not pcall(bundle.list, "../assets"))
+print("bundle API: ok")

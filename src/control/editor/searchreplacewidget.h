@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -18,18 +18,16 @@
 #ifndef QTEXTPAD_SEARCHDIALOG_H
 #define QTEXTPAD_SEARCHDIALOG_H
 
+#include <QCheckBox>
+#include <QComboBox>
+#include <QLineEdit>
 #include <QList>
+#include <QPushButton>
 #include <QRegularExpressionMatch>
 #include <QTextCursor>
 
 #include "codeedit.h"
 #include "codeeditcontrolwidget.h"
-
-class QLineEdit;
-class QComboBox;
-class QCheckBox;
-class QPushButton;
-class QTextCursor;
 
 class SearchReplaceWidget : public CodeEditControlWidget {
     Q_OBJECT

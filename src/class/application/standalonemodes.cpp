@@ -86,7 +86,7 @@ int runStandaloneMode(const StartupOptions &options) {
     window->initConsole();
     QStringList failed;
     for (const auto &path : options.files()) {
-        if (!window->openFile(path)) {
+        if (!window->openDocumentWithHistory(path)) {
             failed.append(path);
         }
     }

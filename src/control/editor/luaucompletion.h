@@ -18,8 +18,13 @@
 #ifndef LUAUCOMPLETION_H
 #define LUAUCOMPLETION_H
 
+#include <memory>
+
+#include "Luau/Cancellation.h"
+
 #include "WingCodeEdit/wingcompleter.h"
 
+#include "class/util/requestgeneration.h"
 #include "class/util/resettabletimer.h"
 #include "lspeditorinterface.h"
 
@@ -27,8 +32,8 @@ class LuauCompletion : public WingCompleter {
     Q_OBJECT
 
 public:
-    explicit LuauCompletion(LspEditorInterace *inter, WingCodeEdit *parent);
-    ~LuauCompletion() override = default;
+    explicit LuauCompletion(LspEditorInterace *inter, WingCodeEdit *editor);
+    virtual ~LuauCompletion() override;
 
 public:
     virtual QString wordSeperators() const override;
@@ -42,20 +47,22 @@ public:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
-    void onCodeComplete();
     void onSignatureHelpRefreshRequested();
     void onSignatureHelpUpdate();
     void onActivatedCodeComplete(const QModelIndex &index);
 
 private:
     bool canShowSignatureHelp() const;
+    void cancelCompletion();
 
 private:
-    ResettableTimer *m_timer = nullptr;
     ResettableTimer *m_signatureTimer = nullptr;
     LspEditorInterace *m_inter = nullptr;
-    bool m_ok = true;
+    const WingCodeEdit *m_editor;
+    RequestGeneration m_completionRequests;
+    std::shared_ptr<Luau::FrontendCancellationToken> m_completionToken;
     bool m_signatureHelpDismissed = false;
+    RequestGeneration m_signatureRequests;
 };
 
 #endif // LUAUCOMPLETION_H

@@ -17,19 +17,51 @@
 
 #include "pluginloader.h"
 
-#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonObject>
 #include <QPluginLoader>
 #include <QScopeGuard>
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+
 #include "class/application/logger.h"
-#include "class/file/fileaccesscheck.h"
+#include "class/file/fileutilities.h"
 #include "class/security/wingcert.h"
 #include "class/settings/settingmanager.h"
 #include "luau/plugin/scriptplugin.h"
+#include "luau/runtime/scriptfile.h"
 #include "utilities.h"
+
+namespace {
+#ifdef Q_OS_WIN
+class PluginLoadGuard {
+public:
+    explicit PluginLoadGuard(const QFileInfo &file) {
+        const auto dependencyPath = FileUtilities::filePath(
+            file.absoluteFilePath(), file.baseName() + QLatin1String("Dep"));
+        if (QFileInfo(dependencyPath).isDir()) {
+            m_cookie = AddDllDirectory(
+                reinterpret_cast<PCWSTR>(dependencyPath.utf16()));
+        }
+    }
+
+    ~PluginLoadGuard() {
+        if (m_cookie) {
+            RemoveDllDirectory(m_cookie);
+        }
+    }
+
+private:
+    Q_DISABLE_COPY_MOVE(PluginLoadGuard)
+    DLL_DIRECTORY_COOKIE m_cookie = nullptr;
+};
+#endif
+} // namespace
 
 struct PluginLoader::Candidate {
     QFileInfo file;
@@ -40,25 +72,10 @@ struct PluginLoader::Candidate {
     std::unique_ptr<QPluginLoader> native;
 };
 
-namespace {
-bool requiresCertificate(const QFileInfo &file) {
-    return !qEnvironmentVariableBool("WINGHEX_CERT_SKIP", false) &&
-           (qEnvironmentVariableBool("WINGHEX_CERT_FORCE_ALL", false) ||
-            FileAccessCheck::canStandardUserWriteFile(file) !=
-                FileAccessCheck::Status::Deny);
-}
-} // namespace
-
 PluginLoader::PluginLoader(PluginSystem &system, bool devices, bool plugins)
     : m_system(system), m_devices(devices), m_plugins(plugins) {}
 
 PluginLoader::~PluginLoader() = default;
-
-bool PluginLoader::verifyCertificate(const QFileInfo &file,
-                                     const QByteArray &fingerprint) {
-    return !requiresCertificate(file) ||
-           WingCert::instance().verify(file, fingerprint);
-}
 
 void PluginLoader::block(const Candidate &candidate,
                          PluginSystem::PluginStatus status) {
@@ -69,12 +86,16 @@ void PluginLoader::block(const Candidate &candidate,
 void PluginLoader::discover(bool device) {
     const auto folder =
         device ? QStringLiteral("devdrv") : QStringLiteral("plugin");
-    const auto suffix =
-        device ? QStringLiteral("*.wingdrv") : QStringLiteral("*.wingplg");
+    const QString suffix =
+        QStringLiteral("*") +
+        ScriptFiles::suffix(device ? ScriptFiles::Kind::DeviceBundle
+                                   : ScriptFiles::Kind::PluginBundle);
     for (const auto &root : {QCoreApplication::applicationDirPath(),
                              Utilities::getAppDataPath()}) {
-        const auto directory = QDir(root).filePath(folder);
-        const auto files = m_system.findPlugins(directory, suffix);
+        const auto directory = FileUtilities::filePath(root, folder);
+        const auto files = FileUtilities::directoryEntries(
+            directory, QDir::Files | QDir::Readable | QDir::NoSymLinks,
+            {suffix});
         for (const auto &file : files) {
             auto candidate = std::make_unique<Candidate>();
             candidate->file = file;
@@ -110,14 +131,15 @@ void PluginLoader::discover(bool device) {
 #endif
                 candidate->native =
                     std::make_unique<QPluginLoader>(file.absoluteFilePath());
-                const auto meta =
-                    m_system.readPluginMetaHeader(candidate->native);
-                if (!meta) {
+                const auto metadata = candidate->native->metaData().value(
+                    QStringLiteral("MetaData"));
+                if (metadata.isUndefined()) {
                     block(*candidate,
                           PluginSystem::PluginStatus::InvalidPlugin);
                     continue;
                 }
-                candidate->meta = *meta;
+                candidate->meta =
+                    m_system.parsePluginMetadata(metadata.toObject());
             }
             if (validate(*candidate)) {
                 m_candidates.push_back(std::move(candidate));
@@ -132,22 +154,8 @@ bool PluginLoader::validate(Candidate &candidate) {
         block(candidate, status);
         return false;
     }
-    bool verified = true;
-    if (requiresCertificate(candidate.file)) {
-        auto &certificates = WingCert::instance();
-        if (candidate.script) {
-            QBuffer content;
-            content.setData(candidate.script->archiveData());
-            verified = content.open(QIODevice::ReadOnly) &&
-                       certificates.verify(
-                           content, candidate.meta.certID,
-                           WingCert::signatureFilePath(candidate.file));
-        } else {
-            verified =
-                certificates.verify(candidate.file, candidate.meta.certID);
-        }
-    }
-    if (!verified) {
+    if (!candidate.script && WingCert::requiresCertificate(candidate.file) &&
+        !WingCert::instance().verify(candidate.file, candidate.meta.certID)) {
         block(candidate, PluginSystem::PluginStatus::CertNotPassed);
         return false;
     }
@@ -200,7 +208,9 @@ IWingPluginBase *PluginLoader::prepareAdapter(Candidate &candidate) {
 }
 
 void PluginLoader::loadCandidate(Candidate &candidate) {
+#ifdef Q_OS_WIN
     PluginLoadGuard guard(candidate.file);
+#endif
     m_system.m_curLoadingPlg = candidate.file.fileName();
     const auto clearLoading =
         qScopeGuard([this] { m_system.m_curLoadingPlg.clear(); });
@@ -253,10 +263,10 @@ void PluginLoader::loadCandidate(Candidate &candidate) {
 void PluginLoader::persistEnabledPlugins() {
     auto &settings = SettingManager::instance();
     QStringList ordinary, devices;
-    for (auto *plugin : m_system.plugins()) {
+    for (auto &plugin : m_system.plugins()) {
         ordinary.append(m_system.m_pinfos.value(plugin).id);
     }
-    for (auto *device : m_system.devices()) {
+    for (auto &device : m_system.devices()) {
         devices.append(m_system.m_pinfos.value(device).id);
     }
     if (m_plugins) {

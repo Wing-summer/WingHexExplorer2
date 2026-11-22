@@ -18,12 +18,19 @@
 #ifndef SCRIPTINGDIALOG_H
 #define SCRIPTINGDIALOG_H
 
+#include <QFutureWatcher>
+#include <QHash>
 #include <QKeySequence>
+#include <QLabel>
 #include <QMessageBox>
+#include <QProgressBar>
 #include <QShortcut>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QTableView>
 #include <QTextBrowser>
+#include <QTimer>
+#include <QUrl>
 
 #include "QWingRibbon/ribbon.h"
 #include "QWingRibbon/ribbonbuttongroup.h"
@@ -35,10 +42,12 @@
 #include "class/settings/thememanager.h"
 #include "control/console/scriptingconsole.h"
 #include "control/editor/scripteditor.h"
+#include "control/editor/scriptprojectview.h"
 #include "control/idbtreeview.h"
 #include "control/objtreewidget.h"
 #include "dialog/settingdialog.h"
 #include "framelessmainwindow.h"
+#include "luau/scriptbuild.h"
 #include "model/dbgcallstackmodel.h"
 #include "model/idbwatchmodel.h"
 
@@ -76,16 +85,28 @@ public:
     virtual ~ScriptingDialog();
 
     void initConsole();
+    bool openProject(const QString &path);
+    bool openDocument(const QString &path);
+    bool openDocumentWithHistory(const QString &path);
+    bool closeProject();
+    ScriptEditor *openFile(const QString &filename, bool *opened = nullptr);
+    bool try2CloseScriptViews(const QList<ScriptEditor *> views);
 
     bool about2Close();
+    static bool requestStop(ScriptMachine &machine, QWidget *parent);
 
 private:
+    void initializeRecentHistory();
+    void reopenRecentScript(const RecentFileManager::RecentInfo &info);
+    void updateRecentFile(ScriptEditor *editor);
+
     void buildUpRibbonBar();
     void saveDockLayout();
 
     RibbonTabContent *buildFilePage(RibbonTabContent *tab);
     RibbonTabContent *buildEditPage(RibbonTabContent *tab);
     RibbonTabContent *buildViewPage(RibbonTabContent *tab);
+    RibbonTabContent *buildBuildPage(RibbonTabContent *tab);
     RibbonTabContent *buildDebugPage(RibbonTabContent *tab);
     RibbonTabContent *buildSettingPage(RibbonTabContent *tab);
     RibbonTabContent *buildAboutPage(RibbonTabContent *tab);
@@ -110,7 +131,10 @@ private:
     buildDiagnosisDock(ads::CDockManager *dock, ads::DockWidgetArea area,
                        ads::CDockAreaWidget *areaw = nullptr);
 
+    void buildProjectDock(ads::CDockManager *dock);
+
     void buildUpDockSystem(QWidget *container);
+    void applyDefaultDockSizes();
 
     bool newOpenFileSafeCheck();
 
@@ -121,6 +145,13 @@ private:
                                       ToolButtonIndex index = TOOL_VIEWS);
 
     QMessageBox::StandardButton saveRequest();
+    bool saveEditors(const QString &root);
+
+    void startBuild(bool package);
+    void finishBuild();
+    void showBuildResult(bool succeeded, const QString &details);
+    void reportBuild(const QString &text, bool error);
+    QString chooseCompileOutput(const QString &input, bool project);
 
 private:
     inline void addPerformClickShortcut(QToolButton *btn,
@@ -218,9 +249,11 @@ private:
     QPixmap markFromPath(ThemeManager::StandardIcon icon);
 
     void registerEditorView(ScriptEditor *editor);
-    inline ads::CDockAreaWidget *editorViewArea() const;
+    ads::CDockAreaWidget *editorViewArea() const;
 
     void updateEditModeEnabled();
+    void updateProjectUi();
+    void updateProjectActions();
     ScriptEditor *currentEditor() const;
     void swapEditor(ScriptEditor *old, ScriptEditor *cur);
     void updateWindowTitle();
@@ -228,10 +261,14 @@ private:
     void updateRunDebugMode(bool disable = false);
 
     ScriptEditor *findEditorView(const QString &filename);
-
-    bool isCurrentDebugging() const;
+    ScriptEditor *activateScriptFile(const QString &path);
+    bool openDocument(const QString &path, bool recordHistory);
+    ScriptEditor *openFileWithFeedback(const QString &filename,
+                                       bool *opened = nullptr);
 
     void startDebugScript(const QString &fileName);
+    QString savedRunTarget();
+    void warnChangedDebugSource(ScriptEditor *editor);
 
     void addBreakPoint(ScriptEditor *editor, int line);
     void removeBreakPoint(ScriptEditor *editor, int line);
@@ -246,26 +283,23 @@ private:
 
     void editorGotoPos(ScriptEditor *editor, int line, int col);
 
-public:
-    ScriptEditor *openFile(const QString &filename, bool *opened = nullptr);
-    ScriptEditor *openFileWithFeedback(const QString &filename,
-                                       bool *opened = nullptr);
-
-    void addRecentFile(ScriptEditor *editor, const QString &fileName);
-    void updateRecentFile(ScriptEditor *editor);
-
-    bool try2CloseScriptViews(const QList<ScriptEditor *> views);
-
 private slots:
     void goRunFileLine(const QString &file, int lineNr);
 
     void on_newfile();
     void on_openfile();
+    void on_openproject();
+    void on_newproject();
+    void on_projectproperties();
+    void on_closeproject();
     void on_reload();
     void on_exit();
 
     void on_save();
     void on_saveas();
+    bool on_saveall();
+    void on_compilescript();
+    void on_packageproject();
 
     void on_undofile();
     void on_redofile();
@@ -322,12 +356,23 @@ private:
 private:
     const CloseBehavior m_closeBehavior;
     ads::CDockManager *m_dock = nullptr;
-    ads::CDockAreaWidget *m_editorViewArea = nullptr;
     QStatusBar *m_status = nullptr;
+    QProgressBar *m_buildProgress = nullptr;
+    QLabel *m_buildStatus = nullptr;
+    QTimer m_buildStatusTimer;
+    QFutureWatcher<ScriptBuildResult> m_buildWatcher;
+    QString m_buildOutput;
     ScriptEditor *m_curEditor = nullptr;
     QList<QMetaObject::Connection> m_curConnections;
     WingSquiggleInfoModel *m_squinfoModel = nullptr;
     QList<QWidget *> m_editStateWidgets;
+
+    QList<QToolButton *> m_projectActions;
+    QToolButton *m_compileAction = nullptr;
+    QToolButton *m_packageAction = nullptr;
+    ScriptProjectView *m_projectView = nullptr;
+    ads::CDockWidget *m_projectDock = nullptr;
+    QStackedWidget *m_projectPages = nullptr;
 
     ads::CDockWidget *m_outConsole = nullptr;
     ads::CDockWidget *m_dbgVarView = nullptr;
@@ -335,18 +380,19 @@ private:
 
     QVector<QToolButton *> m_tbtneditors;
 
-    QMenu *m_recentMenu = nullptr;
-    RecentFileManager *m_recentmanager = nullptr;
+    QMenu *m_recentFileMenu = nullptr;
+    QMenu *m_recentProjectMenu = nullptr;
+    RecentFileManager *m_recentProjectHistory = nullptr;
+    RecentFileManager *m_recentFileHistory = nullptr;
+    QHash<ScriptEditor *, QUrl> m_recentEditorUrls;
     Ribbon *m_ribbon = nullptr;
     SettingDialog *m_setdialog = nullptr;
 
-    size_t m_newIndex = 1;
     QPair<QString, int> m_lastCurLine = {QString(), -1};
+    QSet<QString> m_changedDebugSources;
     bool m_needRestart = false;
 
     QString m_lastusedpath;
-
-    QVector<ScriptEditor *> m_reditors;
 
     // widgets for debugging
     ScriptingConsole *m_consoleout = nullptr;
@@ -360,6 +406,7 @@ private:
 
     QLabel *m_statusLabel = nullptr;
 
+    bool m_defaultDockSizesPending = false;
     QByteArray m_defaultLayout;
     QByteArray m_savedLayout;
 

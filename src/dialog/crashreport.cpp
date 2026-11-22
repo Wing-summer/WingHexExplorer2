@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -28,6 +28,8 @@
 CrashReport::CrashReport(QWidget *parent)
     : QWidget(parent), ui(new Ui::CrashReport) {
     ui->setupUi(this);
+    connect(ui->buttonBox, &QDialogButtonBox::clicked, this,
+            &CrashReport::handleButtonClick);
     setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Crash));
 
@@ -47,7 +49,7 @@ void CrashReport::setInfomation(const QString &info) {
 
 int CrashReport::exec() { return m_dialog->exec(); }
 
-void CrashReport::on_buttonBox_clicked(QAbstractButton *button) {
+void CrashReport::handleButtonClick(QAbstractButton *button) {
     if (button == ui->buttonBox->button(QDialogButtonBox::Save)) {
         auto clipboard = qApp->clipboard();
         clipboard->setText(ui->textBrowser->toPlainText());

@@ -17,27 +17,23 @@
 
 #include "recentfilemanager.h"
 
-#include <QFile>
 #include <QMenu>
 
-#include "class/plugin/pluginsystem.h"
 #include "class/settings/thememanager.h"
 #include "control/toast.h"
 #include "dialog/historydeldialog.h"
-#include "luau/runtime/scriptmanager.h"
-#include "utilities.h"
 
-RecentFileManager::RecentFileManager(QMenu *menu, bool isScriptFile)
-    : QObject(), m_menu(menu), m_isScriptFile(isScriptFile) {
+RecentFileManager::RecentFileManager(QMenu *menu, Validator exists,
+                                     Formatter format, QWidget *parent)
+    : QObject(parent), m_menu(menu), m_parent(parent),
+      m_exists(std::move(exists)), m_format(std::move(format)) {
     Q_ASSERT(menu);
+    Q_ASSERT(m_exists);
+    Q_ASSERT(m_format);
     menu->setToolTipsVisible(true);
 }
 
-void RecentFileManager::apply(QWidget *parent, const QList<RecentInfo> &files) {
-    Q_ASSERT(parent);
-    this->setParent(parent);
-    m_parent = parent;
-
+void RecentFileManager::apply(const QList<RecentInfo> &files) {
     auto &skin = ThemeManager::instance();
 
     QAction *a;
@@ -60,7 +56,7 @@ void RecentFileManager::apply(QWidget *parent, const QList<RecentInfo> &files) {
             return;
         }
 
-        HistoryDelDialog hisdlg(m_recents, m_isScriptFile);
+        HistoryDelDialog hisdlg(m_hitems, m_recents, m_parent);
         if (hisdlg.exec()) {
             auto idxs = hisdlg.getResult();
 
@@ -72,12 +68,7 @@ void RecentFileManager::apply(QWidget *parent, const QList<RecentInfo> &files) {
             } else {
                 // indices are already ordered
                 for (auto pidx = idxs.rbegin(); pidx != idxs.rend(); ++pidx) {
-                    auto ind = *pidx;
-                    m_recents.removeAt(ind);
-                    auto action = m_hitems.takeAt(ind);
-                    m_menu->removeAction(action);
-                    action->deleteLater();
-                    m_dirty = true;
+                    removeAt(*pidx);
                 }
                 Toast::toast(m_parent,
                              skin.standardPixmap(
@@ -88,39 +79,15 @@ void RecentFileManager::apply(QWidget *parent, const QList<RecentInfo> &files) {
     });
     m_menu->addAction(a);
     m_menu->addSeparator();
-    for (const auto &item : files) {
-        addRecentFile(item);
+    for (auto item = files.crbegin(); item != files.crend(); ++item) {
+        addRecentFile(*item);
     }
+    m_dirty = m_recents != files;
 }
 
 const QList<RecentFileManager::RecentInfo> &
 RecentFileManager::saveRecent() const {
     return m_recents;
-}
-
-bool RecentFileManager::existsPath(const RecentInfo &info) {
-    const auto &url = info.url;
-    if (url.isLocalFile()) {
-        auto f = url.toLocalFile();
-        if (m_isScriptFile) {
-            if (!ScriptManager::isScriptFile(f)) {
-                return false;
-            }
-        }
-        return QFile::exists(f);
-    } else {
-        if (m_isScriptFile) {
-            return false;
-        }
-        auto scheme = url.scheme();
-        if (scheme.compare(QStringLiteral("wdrv"), Qt::CaseInsensitive) == 0) {
-            // plugin extension
-            auto &plgsys = PluginSystem::instance();
-            auto plgID = url.authority();
-            return plgsys.ext2Device(plgID) != nullptr;
-        }
-    }
-    return false;
 }
 
 bool RecentFileManager::isDirtyInfo(const RecentInfo &old,
@@ -133,134 +100,50 @@ bool RecentFileManager::isDirtyInfo(const RecentInfo &old,
 
 bool RecentFileManager::isDirty() const { return m_dirty; }
 
-QString RecentFileManager::getDisplayFileName(const RecentInfo &info,
-                                              bool isScriptFile) {
-    auto url = info.url;
-    QString displayName;
-
-    if (isScriptFile || url.isLocalFile()) {
-        QFileInfo finfo(url.toLocalFile());
-        displayName = finfo.fileName();
-    } else {
-        auto ext = url.authority();
-        auto file = url.path();
-        if (file.front() == '/') {
-            file.removeFirst();
-        }
-        displayName = QStringLiteral("[") + ext + QStringLiteral("] ") + file;
-    }
-
-    return displayName;
+void RecentFileManager::removeAt(qsizetype index) {
+    auto *action = m_hitems.takeAt(index);
+    m_menu->removeAction(action);
+    action->deleteLater();
+    m_recents.removeAt(index);
+    m_dirty = true;
 }
-
-QString RecentFileManager::getDisplayTooltip(const RecentInfo &info,
-                                             bool isScriptFile) {
-    QString tt;
-    if (isScriptFile) {
-        tt = info.url.toLocalFile();
-    } else {
-        tt = QStringLiteral("<p>") + tr("[File]") + info.url.toDisplayString() +
-             QStringLiteral("</p>");
-
-        tt += QStringLiteral("<p>") + tr("[Workspace]") +
-              (info.isWorkSpace ? tr("True") : tr("False")) +
-              QStringLiteral("</p>");
-    }
-    return tt;
-}
-
-RecentFileManager::~RecentFileManager() {}
 
 void RecentFileManager::addRecentFile(const RecentInfo &info) {
-    if (!existsPath(info)) {
+    if (!m_exists(info) || m_recents.contains(info)) {
         return;
     }
-    int o = m_recents.indexOf(info);
-    if (o < 0) {
-        while (m_recents.count() >= 10) {
-            m_recents.removeLast();
-            auto a = m_hitems.takeLast();
-            m_menu->removeAction(a);
-            delete a;
-            m_dirty = true;
-        }
-        auto a = new QAction(m_menu);
-
-        const auto &url = info.url;
-        a->setToolTip(getDisplayTooltip(info, m_isScriptFile));
-        if (url.isLocalFile()) {
-            QMimeDatabase db;
-            auto fileName = info.url.toLocalFile();
-            auto mt = db.mimeTypeForFile(fileName);
-            auto title = getDisplayFileName(info, m_isScriptFile);
-            if (m_isScriptFile) {
-                a->setText(title);
-                a->setIcon(Utilities::getIconFromFile(qApp->style(), fileName));
-            } else {
-                if (info.isWorkSpace) {
-                    a->setText(title);
-                    a->setIcon(ThemeManager::instance().standardIcon(
-                        ThemeManager::StandardIcon::Project));
-                    auto font = a->font();
-                    font.setUnderline(true);
-                    a->setFont(font);
-                } else {
-                    a->setText(title + QStringLiteral(" (") + mt.name() +
-                               QStringLiteral(")"));
-                    a->setIcon(
-                        Utilities::getIconFromFile(qApp->style(), fileName));
-                }
-            }
-        } else {
-            // plugin extension
-            auto &plgsys = PluginSystem::instance();
-            auto plgID = url.authority();
-            a->setText(getDisplayFileName(info, false));
-            auto r = plgsys.ext2Device(plgID);
-            if (r) {
-                a->setIcon(r->supportedFileIcon());
-            } else {
-                a->setIcon(ThemeManager::instance().standardIcon(
-                    ThemeManager::StandardIcon::Device));
-            }
-        }
-        connect(a, &QAction::triggered, this, [this, a] {
-            auto send = qobject_cast<QAction *>(sender());
-            if (send) {
-                auto idx = m_hitems.indexOf(send);
-                if (idx < 0) {
-                    return;
-                }
-                auto f = m_recents.at(idx);
-                if (existsPath(f)) {
-                    Q_EMIT sigOnRecentFileTriggered(f);
-                } else {
-                    auto index = m_hitems.indexOf(send);
-                    if (index >= 0) {
-                        m_menu->removeAction(send);
-                        m_hitems.removeAt(index);
-                        send->deleteLater();
-                        m_recents.removeAt(index);
-                        m_dirty = true;
-                        Toast::toast(
-                            m_parent,
-                            ThemeManager::instance().standardPixmap(
-                                ThemeManager::StandardIcon::ClearHistory),
-                            tr("The file does not exist; this entry has been "
-                               "removed"));
-                    }
-                }
-            }
-        });
-
-        if (m_hitems.count()) {
-            m_menu->insertAction(m_hitems.first(), a);
-        } else {
-            m_menu->addAction(a);
-        }
-        m_recents.prepend(info);
-        m_hitems.prepend(a);
+    constexpr qsizetype historyLimit = 10;
+    if (m_recents.size() >= historyLimit) {
+        removeAt(m_recents.size() - 1);
     }
+    auto *action = new QAction(m_menu);
+    m_format(action, info);
+    if (info.isWorkSpace && info.url.isLocalFile()) {
+        auto font = action->font();
+        font.setUnderline(true);
+        action->setFont(font);
+    }
+    connect(action, &QAction::triggered, this, [this, action] {
+        const auto index = m_hitems.indexOf(action);
+        if (index < 0) {
+            return;
+        }
+        const auto entry = m_recents.at(index);
+        if (m_exists(entry)) {
+            Q_EMIT sigOnRecentFileTriggered(entry);
+            return;
+        }
+        removeAt(index);
+        Toast::toast(
+            m_parent,
+            ThemeManager::instance().standardPixmap(
+                ThemeManager::StandardIcon::ClearHistory),
+            tr("The file does not exist; this entry has been removed"));
+    });
+    m_menu->insertAction(m_hitems.value(0), action);
+    m_recents.prepend(info);
+    m_hitems.prepend(action);
+    m_dirty = true;
 }
 
 void RecentFileManager::updateRecentFile(const RecentInfo &info) {

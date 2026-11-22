@@ -17,6 +17,8 @@
 
 #include "luauformatter.h"
 
+#include <algorithm>
+
 #include "Luau/Parser.h"
 
 namespace {
@@ -648,7 +650,6 @@ void LuauFormat::formatDo(Luau::AstStatBlock *block) {
     emitCommentsBefore(block->location.end);
     prepareBlockCloseLine(block->location.end.line);
     newline();
-    writeIndent();
     writeKeyword(QByteArrayLiteral("end"));
 }
 
@@ -752,7 +753,6 @@ void LuauFormat::formatWhile(Luau::AstStatWhile *stmt) {
     emitCommentsBefore(stmt->location.end);
     prepareBlockCloseLine(stmt->location.end.line);
     newline();
-    writeIndent();
     writeKeyword(QByteArrayLiteral("end"));
 }
 
@@ -765,7 +765,6 @@ void LuauFormat::formatRepeat(Luau::AstStatRepeat *stmt) {
     emitCommentsBefore(stmt->location.end);
     prepareBlockCloseLine(stmt->location.end.line);
     newline();
-    writeIndent();
     writeKeyword(QByteArrayLiteral("until"));
     space();
     formatExpr(stmt->condition);
@@ -801,7 +800,6 @@ void LuauFormat::formatFor(Luau::AstStatFor *stmt) {
     emitCommentsBefore(stmt->location.end);
     prepareBlockCloseLine(stmt->location.end.line);
     newline();
-    writeIndent();
     writeKeyword(QByteArrayLiteral("end"));
 }
 
@@ -822,7 +820,6 @@ void LuauFormat::formatForIn(Luau::AstStatForIn *stmt) {
     emitCommentsBefore(stmt->location.end);
     prepareBlockCloseLine(stmt->location.end.line);
     newline();
-    writeIndent();
     writeKeyword(QByteArrayLiteral("end"));
 }
 
@@ -1223,14 +1220,43 @@ void LuauFormat::formatCall(Luau::AstExprCall *expr) {
     formatExpr(expr->func);
     writeSymbol(QByteArrayLiteral("("));
 
-    for (size_t i = 0; i < expr->args.size; i++) {
+    auto previousLine = expr->argLocation.begin.line;
+    bool indented = false;
+    for (size_t i = 0; i < expr->args.size; ++i) {
         if (i > 0) {
             writeSymbol(QByteArrayLiteral(","));
+        }
+        auto *argument = expr->args.data[i];
+        const auto &location = argument->location;
+        if (location.begin.line > previousLine) {
+            if (!indented) {
+                increaseIndent();
+                indented = true;
+            }
+            emitCommentsBefore(location.begin);
+            if (!m_atLineStart) {
+                newline();
+            }
+        } else if (i > 0) {
             space();
         }
-        formatExpr(expr->args.data[i]);
+        formatExpr(argument);
+        previousLine = location.end.line;
+        m_lastSourceLine = std::max(m_lastSourceLine, previousLine);
     }
 
+    if (expr->argLocation.end.line > previousLine) {
+        if (!indented) {
+            increaseIndent();
+        }
+        emitCommentsBefore(expr->argLocation.end);
+        if (!m_atLineStart) {
+            newline();
+        }
+        decreaseIndent();
+    } else if (indented) {
+        decreaseIndent();
+    }
     writeSymbol(QByteArrayLiteral(")"));
 }
 
@@ -1264,7 +1290,6 @@ void LuauFormat::formatFunctionBody(Luau::AstExprFunction *func) {
     emitCommentsBefore(func->location.end);
     prepareBlockCloseLine(func->location.end.line);
     newline();
-    writeIndent();
     writeKeyword(QByteArrayLiteral("end"));
 }
 
@@ -1308,75 +1333,82 @@ void LuauFormat::formatFunctionSignature(Luau::AstExprFunction *func) {
 }
 
 void LuauFormat::formatTable(Luau::AstExprTable *expr) {
-    if (expr->items.size == 0) {
+    const auto &location = expr->location;
+    const bool hasComments =
+        m_nextComment < m_comments.size() &&
+        m_comments[m_nextComment].location.begin < location.end;
+    if (expr->items.size == 0 && !hasComments) {
         writeSymbol(QByteArrayLiteral("{}"));
         return;
     }
 
-    // check if all items are simple list values (no keys) that could fit on one
-    // line
-    bool allSimpleList = true;
-    for (size_t i = 0; i < expr->items.size; i++) {
-        auto &item = expr->items.data[i];
-        if (item.kind != Luau::AstExprTable::Item::Kind::List) {
-            allSimpleList = false;
-            break;
-        }
+    constexpr unsigned int PreferredLineLength = 100;
+    const bool multiline =
+        hasComments || location.begin.line != location.end.line ||
+        location.end.column > PreferredLineLength ||
+        std::any_of(expr->items.begin(), expr->items.end(),
+                    [](const Luau::AstExprTable::Item &item) {
+                        return item.kind !=
+                                   Luau::AstExprTable::Item::Kind::List ||
+                               item.value->is<Luau::AstExprTable>() ||
+                               item.value->is<Luau::AstExprFunction>();
+                    });
+    writeSymbol(QByteArrayLiteral("{"));
+    if (multiline) {
+        increaseIndent();
     }
-
-    if (allSimpleList) {
-        writeSymbol(QByteArrayLiteral("{"));
-        space();
-        for (size_t i = 0; i < expr->items.size; i++) {
+    for (size_t i = 0; i < expr->items.size; ++i) {
+        const auto &item = expr->items.data[i];
+        if (multiline) {
+            const auto begin = item.key ? item.key->location.begin
+                                        : item.value->location.begin;
+            emitCommentsBefore(begin);
+            if (!m_atLineStart) {
+                newline();
+            }
+        } else {
             if (i > 0) {
                 writeSymbol(QByteArrayLiteral(","));
-                space();
             }
-            formatExpr(expr->items.data[i].value);
+            space();
         }
-        space();
-        writeSymbol(QByteArrayLiteral("}"));
-        return;
-    }
 
-    // Multi-line format for tables with keys or complex values
-    writeSymbol(QByteArrayLiteral("{"));
-    increaseIndent();
-    newline();
-    for (size_t i = 0; i < expr->items.size; i++) {
-        if (i > 0) {
-            writeSymbol(QByteArrayLiteral(","));
-            newline();
-        }
-        auto &item = expr->items.data[i];
         switch (item.kind) {
         case Luau::AstExprTable::Item::Kind::List:
-            formatExpr(item.value);
             break;
         case Luau::AstExprTable::Item::Kind::Record: {
-            auto key = item.key->as<Luau::AstExprConstantString>();
+            const auto *key = item.key->as<Luau::AstExprConstantString>();
             writeIdentifier(QByteArray(
                 key->value.data, static_cast<qsizetype>(key->value.size)));
-            space();
-            writeSymbol(QByteArrayLiteral("="));
-            space();
-            formatExpr(item.value);
             break;
         }
         case Luau::AstExprTable::Item::Kind::General:
             writeSymbol(QByteArrayLiteral("["));
             formatExpr(item.key);
             writeSymbol(QByteArrayLiteral("]"));
+            break;
+        }
+        if (item.key) {
             space();
             writeSymbol(QByteArrayLiteral("="));
             space();
-            formatExpr(item.value);
-            break;
+        }
+        formatExpr(item.value);
+        if (multiline) {
+            writeSymbol(QByteArrayLiteral(","));
+            m_lastSourceLine =
+                std::max(m_lastSourceLine, item.value->location.end.line);
         }
     }
-    decreaseIndent();
-    newline();
-    writeIndent();
+    if (multiline) {
+        emitCommentsBefore(location.end);
+        decreaseIndent();
+        if (!m_atLineStart) {
+            newline();
+        }
+    } else {
+        space();
+    }
     writeSymbol(QByteArrayLiteral("}"));
 }
 
@@ -1456,33 +1488,7 @@ void LuauFormat::formatType(Luau::AstType *type) {
             writeString(value, originalStyle, 0);
         }
     } else if (auto t = type->as<Luau::AstTypeTable>()) {
-        writeSymbol(QByteArrayLiteral("{"));
-        bool first = true;
-        for (auto &prop : t->props) {
-            if (!first) {
-                writeSymbol(QByteArrayLiteral(","));
-                space();
-            }
-            first = false;
-            writeIdentifier(prop.name.value);
-            writeSymbol(QByteArrayLiteral(":"));
-            space();
-            formatType(prop.type);
-        }
-        if (t->indexer) {
-            if (!first) {
-                writeSymbol(QByteArrayLiteral(","));
-            }
-            space();
-            writeSymbol(QByteArrayLiteral("["));
-            formatType(t->indexer->indexType);
-            writeSymbol(QByteArrayLiteral("]"));
-            writeSymbol(QByteArrayLiteral(":"));
-            space();
-            formatType(t->indexer->resultType);
-        }
-        space();
-        writeSymbol(QByteArrayLiteral("}"));
+        formatTableType(t);
     } else if (auto t = type->as<Luau::AstTypeFunction>()) {
         if (t->generics.size > 0 || t->genericPacks.size > 0) {
             formatGenericTypeList(t->generics, t->genericPacks);
@@ -1543,6 +1549,96 @@ void LuauFormat::formatType(Luau::AstType *type) {
     } else {
         formatPanic(type);
     }
+}
+
+void LuauFormat::formatTableType(Luau::AstTypeTable *table) {
+    const auto *cst = getCstNode<Luau::CstTypeTable>(table);
+    const bool isArray = cst && cst->isArray;
+    const auto &location = table->location;
+    const bool multiline = location.begin.line != location.end.line;
+    writeSymbol(QByteArrayLiteral("{"));
+    if (multiline) {
+        increaseIndent();
+    }
+    bool first = true;
+    const auto startField = [this, multiline,
+                             &first](const Luau::Position &position) {
+        if (multiline) {
+            emitCommentsBefore(position);
+            if (!m_atLineStart) {
+                newline();
+            }
+        } else if (!first) {
+            writeSymbol(QByteArrayLiteral(","));
+            space();
+        }
+        first = false;
+    };
+    const auto writeAccess = [this](Luau::AstTableAccess access) {
+        if (access == Luau::AstTableAccess::Read) {
+            writeKeyword(QByteArrayLiteral("read"));
+            space();
+        } else if (access == Luau::AstTableAccess::Write) {
+            writeKeyword(QByteArrayLiteral("write"));
+            space();
+        }
+    };
+    const auto endField = [this, multiline](const Luau::Position &position) {
+        if (multiline) {
+            writeSymbol(QByteArrayLiteral(","));
+            m_lastSourceLine = std::max(m_lastSourceLine, position.line);
+        }
+    };
+    const auto indexer = [&, this] {
+        const auto &entry = *table->indexer;
+        startField(entry.accessLocation.value_or(entry.location).begin);
+        writeAccess(entry.access);
+        if (!isArray) {
+            writeSymbol(QByteArrayLiteral("["));
+            formatType(entry.indexType);
+            writeSymbol(QByteArrayLiteral("]:"));
+            space();
+        }
+        formatType(entry.resultType);
+        if (!isArray) {
+            endField(entry.location.end);
+        }
+    };
+    bool indexerWritten = false;
+    for (const auto &prop : table->props) {
+        const auto begin = prop.accessLocation.value_or(prop.location).begin;
+        if (!indexerWritten && table->indexer &&
+            table->indexer->location.begin < begin) {
+            indexer();
+            indexerWritten = true;
+        }
+        startField(begin);
+        writeAccess(prop.access);
+        if (sourceText(prop.location) == QByteArrayLiteral("[")) {
+            writeSymbol(QByteArrayLiteral("["));
+            writeString(QString::fromUtf8(prop.name.value),
+                        Luau::CstExprConstantString::QuoteStyle::QuotedDouble,
+                        0);
+            writeSymbol(QByteArrayLiteral("]"));
+        } else {
+            writeIdentifier(prop.name.value);
+        }
+        writeSymbol(QByteArrayLiteral(":"));
+        space();
+        formatType(prop.type);
+        endField(prop.type->location.end);
+    }
+    if (table->indexer && !indexerWritten) {
+        indexer();
+    }
+    if (multiline) {
+        emitCommentsBefore(location.end);
+        decreaseIndent();
+        if (!m_atLineStart) {
+            newline();
+        }
+    }
+    writeSymbol(QByteArrayLiteral("}"));
 }
 
 void LuauFormat::formatTypePack(Luau::AstTypePack *typePack) {

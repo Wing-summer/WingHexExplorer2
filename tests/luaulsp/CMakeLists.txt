@@ -38,10 +38,16 @@ add_executable(
     ${WING_SOURCE_ROOT}/src/luau/lsp/semantictokensvisitor.cpp
     ${WING_SOURCE_ROOT}/src/luau/lsp/typehelpers.cpp
     ${WING_SOURCE_ROOT}/src/luau/wingluaurequire.cpp
+    ${WING_SOURCE_ROOT}/src/luau/luaumoduleresolver.cpp
     ${WING_SOURCE_ROOT}/src/luau/runtime/scriptchunk.cpp
+    ${WING_SOURCE_ROOT}/src/luau/runtime/scriptfile.cpp
+    ${WING_SOURCE_ROOT}/src/class/file/fileutilities.cpp
+    ${WING_SOURCE_ROOT}/src/luau/runtime/scriptrepository.cpp
+    ${WING_SOURCE_ROOT}/src/luau/luauconfigfiles.cpp
 )
 target_include_directories(
     wing_luau_lsp_tests PRIVATE "${WING_SOURCE_ROOT}/src"
+    "${WING_SOURCE_ROOT}/3rdparty/WingLuauQt/include"
 )
 target_link_libraries(
     wing_luau_lsp_tests
@@ -80,6 +86,19 @@ if(WING_GENERATED_BINDINGS_DIR)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;WING_BINDINGS_DIR=${WING_GENERATED_BINDINGS_DIR};WING_SOURCE_DIR=${WING_SOURCE_ROOT}")
 endif()
 
+# Bundle metadata is shared by script repository discovery.
+find_package(Qt6 REQUIRED COMPONENTS Gui CorePrivate Network)
+find_package(OpenSSL REQUIRED)
+target_sources(wing_luau_lsp_tests PRIVATE
+    "${WING_SOURCE_ROOT}/src/luau/plugin/scriptpluginpackage.cpp"
+    "${WING_SOURCE_ROOT}/src/luau/scriptbuild.cpp"
+    "${WING_SOURCE_ROOT}/src/class/security/wingcert.cpp"
+    "${WING_SOURCE_ROOT}/src/class/file/fileaccesscheck.cpp"
+    "${WING_SOURCE_ROOT}/src/class/file/memoryfilesystem.cpp")
+set(bundle_libraries Qt6::CorePrivate Qt6::Network OpenSSL::SSL OpenSSL::Crypto)
+include("${WING_SOURCE_ROOT}/cmake/QMicroz.cmake")
+target_link_libraries(wing_luau_lsp_tests PRIVATE ${bundle_libraries} qmicroz)
+
 option(WING_LUAU_LSP_EDITOR_TESTS "Build editor completion interaction tests" OFF)
 if(WING_LUAU_LSP_EDITOR_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Widgets PrintSupport Test)
@@ -93,15 +112,18 @@ if(WING_LUAU_LSP_EDITOR_TESTS)
         ${WING_SOURCE_ROOT}/src/control/editor/luaucompletion.cpp
         ${WING_SOURCE_ROOT}/src/control/editor/editorlspevent.cpp
         ${WING_SOURCE_ROOT}/src/control/editor/lspeditorinterface.cpp
+        ${WING_SOURCE_ROOT}/src/luau/luauformatter.cpp
         ${WING_SOURCE_ROOT}/src/control/editor/codeinfotip.cpp
         ${WING_SOURCE_ROOT}/src/control/editor/snippetprocessor.cpp
         ${WING_SOURCE_ROOT}/src/model/codecompletionmodel.cpp
+        ${WING_SOURCE_ROOT}/src/class/util/requestgeneration.h
         ${WING_SOURCE_ROOT}/src/class/util/resettabletimer.cpp
         ${WING_SOURCE_ROOT}/src/class/settings/thememanager.h)
     target_include_directories(wing_luau_editor_tests PRIVATE
         "${WING_SOURCE_ROOT}" "${WING_SOURCE_ROOT}/src" "${WING_SOURCE_ROOT}/3rdparty")
     target_link_libraries(wing_luau_editor_tests PRIVATE
-        WingCodeEdit Qt6::Test Luau.Analysis Luau.Require Luau.Compiler Luau.VM)
+        WingCodeEdit Qt6::Test Luau.Analysis Luau.Require Luau.Compiler Luau.VM
+        ${bundle_libraries})
     add_test(NAME wing_luau_editor_interaction COMMAND wing_luau_editor_tests)
     set_tests_properties(wing_luau_editor_interaction PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

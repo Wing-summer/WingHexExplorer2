@@ -18,16 +18,34 @@
 #ifndef LUAUSCHEDULER_H
 #define LUAUSCHEDULER_H
 
+#include <memory>
+#include <variant>
+
+#include <QJsonObject>
 #include <QObject>
+#include <QSet>
+#include <QString>
 #include <QTimer>
 
 #include "lua.h"
 
+#include "Luau/Compiler.h"
+
 #include "qtluau/callback.hpp"
 
+#include "luau/luaudebugger.h"
+#include "luau/plugin/scriptpluginpackage.h"
+
 struct LuauThread;
-class LuauDebugger;
 class ScriptExecution;
+
+struct LuauProjectContext {
+    QString root;
+    QJsonObject metadata;
+    Luau::CompileOptions options;
+    QSet<QString> modules;
+    QSet<QString> resources;
+};
 
 struct LuauThreadData {
     LuauThread *parent = nullptr;
@@ -37,6 +55,23 @@ struct LuauThreadData {
     int mode = 0;
     quint64 taskId = 0;
     ScriptExecution *execution = nullptr;
+    std::variant<std::monostate, std::shared_ptr<const ScriptPluginPackage>,
+                 std::shared_ptr<const LuauProjectContext>>
+        scriptContext;
+
+    inline const ScriptPluginPackage *bundle() const {
+        const auto *value =
+            std::get_if<std::shared_ptr<const ScriptPluginPackage>>(
+                &scriptContext);
+        return value ? value->get() : nullptr;
+    }
+
+    inline const LuauProjectContext *project() const {
+        const auto *value =
+            std::get_if<std::shared_ptr<const LuauProjectContext>>(
+                &scriptContext);
+        return value ? value->get() : nullptr;
+    }
 };
 
 struct LuauThread {

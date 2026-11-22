@@ -2,6 +2,8 @@
 -- SPDX-License-Identifier: BSD-3-Clause
 local api = require("./icons_api")
 export type IconIds = api.IconIds
+export type Icon = api.Icon
+export type Pixmap = api.Pixmap
 
 local host = require("@b/winghex")
 local Icons = { Id = host.StandardIcon }

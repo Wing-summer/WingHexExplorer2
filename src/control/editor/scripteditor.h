@@ -19,13 +19,18 @@
 #define SCRIPTEDITOR_H
 
 #include <QFileSystemWatcher>
+#include <QFocusEvent>
+#include <QIcon>
+#include <QList>
+#include <QPair>
+#include <QPoint>
 
 #include "Qt-Advanced-Docking-System/src/DockWidget.h"
 
-#include "class/util/resettabletimer.h"
 #include "codeedit.h"
 #include "editorinfo.h"
 #include "lspeditorinterface.h"
+#include "luau/lsp/semantictokensvisitor.h"
 
 class ScriptEditor final : public ads::CDockWidget,
                            public LspEditorInterace,
@@ -33,28 +38,38 @@ class ScriptEditor final : public ads::CDockWidget,
     Q_OBJECT
 
 public:
-    explicit ScriptEditor(QWidget *parent = nullptr);
-    virtual ~ScriptEditor();
+    enum class Mode { Script, Text };
+    explicit ScriptEditor(Mode mode, QWidget *parent = nullptr);
+    virtual ~ScriptEditor() override;
 
     CodeEdit *editor() const;
-
-    bool formatCode();
+    QString fileName() const;
     bool isModified() const;
 
-    QString fileName() const;
+    inline bool isScriptMode() const { return m_mode == Mode::Script; }
 
-public:
+    void setMode(Mode mode);
+    bool formatCode();
+
     static const QList<ScriptEditor *> &instances();
     static bool isAllClosed();
 
+public:
     void scrollView(const QPoint &p);
     QPoint scrollViewValue() const;
 
     void setCursorPos(const QPair<qsizetype, qsizetype> &p);
     QPair<qsizetype, qsizetype> cursorPosValue() const;
+    bool reloadLater() const;
+    void setReloadLater(bool newReloadLater);
 
 public:
-    virtual const WingCodeEdit *editorPtr() const override;
+    virtual bool isStateSaveEnabled() const override;
+    virtual QIcon editorIcon() const override;
+    virtual QString infoFileName() const override;
+    virtual QString infoTooltip() const override;
+
+public:
     virtual lsp::DocumentUri lspFileNameURL() const override;
     virtual CursorPos currentPosition() const override;
     virtual CursorPos cursorPosition(const QTextCursor &cursor) const override;
@@ -63,12 +78,10 @@ public:
     virtual void clearFunctionTip() override;
     virtual void syncDocChange() override;
 
-    bool isStateSaveEnabled() const override;
-
-    virtual void syncSemanticTokens() override;
+    virtual bool eventFilter(QObject *watched, QEvent *event) override;
 
 protected:
-    virtual QVector<lsp::SemanticToken> parseSemanticTokens() override;
+    virtual void focusInEvent(QFocusEvent *event) override;
 
 signals:
     void sigOnToggleMark(int line);
@@ -88,30 +101,26 @@ public slots:
 
 private:
     void processTitle();
-
-public:
-    virtual bool eventFilter(QObject *watched, QEvent *event) override;
+    void configureLanguage();
+    void updateTextSyntax();
+    void navigateToDefinition(bool typeDefinition);
+    void closeAnalysisDocument();
+    void updateFilePath(const QString &path);
+    bool acceptsAnalysis(const lsp::DocumentUri &uri, quint64 revision) const;
+    void updateDiagnostics(const lsp::DocumentUri &uri,
+                           const QVector<lsp::Diagnostic> &diagnostics,
+                           quint64 revision);
+    void updateSemanticTokens(const lsp::DocumentUri &uri, quint64 revision,
+                              const QVector<SemanticToken> &tokens);
 
 private:
     inline static QList<ScriptEditor *> m_instances;
 
+    Mode m_mode;
     CodeEdit *m_editor = nullptr;
-    ResettableTimer *m_tokentimer;
     bool m_reloadLater = false;
 
     QFileSystemWatcher m_watcher;
-
-    // EditorInfo interface
-public:
-    virtual QIcon editorIcon() const override;
-    virtual QString infoFileName() const override;
-    virtual QString infoTooltip() const override;
-    bool reloadLater() const;
-    void setReloadLater(bool newReloadLater);
-
-    // QWidget interface
-protected:
-    virtual void focusInEvent(QFocusEvent *event) override;
 };
 
 #endif // SCRIPTEDITOR_H

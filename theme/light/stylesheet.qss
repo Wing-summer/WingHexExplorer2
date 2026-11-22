@@ -40,6 +40,20 @@
  *  ---------------
  */
 
+/* Application palette and SVG color roles consumed before Qt applies the sheet. */
+WingTheme
+{
+    icon-background: #eff0f1;
+    icon-foreground: #31363b;
+    icon-muted: #606a73;
+    icon-accent: #0075ad;
+    icon-gold: #94620b;
+    icon-on-gold: #94620b;
+    icon-success: #25803b;
+    icon-danger: #be2d29;
+    icon-purple: #704599;
+}
+
 QToolTip
 {
     /* 0.2ex is the smallest value that's not ignored on Windows. */

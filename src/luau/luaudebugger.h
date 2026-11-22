@@ -56,7 +56,8 @@ Q_SIGNALS:
     void sigOnDebugActionExec();
 
 public:
-    void attach(lua_State *L);
+    void attach(lua_State *L, const QString &runtimeRoot = {},
+                const QString &sourceRoot = {});
     void detach();
 
     void resume();
@@ -65,6 +66,7 @@ public:
     void setBreakPoints(const QString &path,
                         const std::unordered_map<int, BreakPoint> &breakpoints);
     void clearBreakPoints();
+    LuauFileContext fileForBreakpoints(const QString &path);
 
 public:
     // Called from **lua runtime** after lua file is loaded
@@ -112,7 +114,8 @@ private:
     BreakPoint *findBreakPoint(lua_State *L) const;
     void waitForResume();
 
-    static QString getDebugSource(lua_Debug ar);
+    QString getDebugSource(lua_Debug ar) const;
+    QString sourcePath(const QString &path) const;
 
     int getStackDepth(lua_State *L) const;
 
@@ -132,6 +135,8 @@ private:
     lua_State *getParent(lua_State *L) const;
 
 private:
+    QString m_runtimeRoot;
+    QString m_sourceRoot;
     lua_State *m_state = nullptr;
     lua_Callbacks *m_callbacks = nullptr;
     bool m_attached = false;
@@ -147,6 +152,7 @@ private:
     QVector<int> m_frameLevels;
     QVector<int> m_frameDepths;
 
+    QHash<QString, QString> m_sourcePaths;
     QHash<QString, LuauFileContext> m_files;
     QStack<lua_State *> m_threadStack;
     LuauVariableRegistry m_variableRegistry;

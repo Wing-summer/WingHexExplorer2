@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import tempfile
 
 
 def write(path, text):
@@ -24,42 +26,94 @@ def copy(source, destination):
         shutil.copyfile(source, destination)
 
 
-def generate(source, output, icons):
-    api = json.loads((source / 'api.json').read_text())
-    enum = re.search(r'enum class StandardIcon\s*\{(.*?)\};', icons.read_text(), re.S)
-    if enum is None:
-        raise ValueError('Cannot find StandardIcon')
-    ids = re.findall(r'^\s*(\w+)\s*(?:=\s*\d+)?\s*,?\s*$', enum[1], re.M)
-    icon_type = 'export type IconIds = { ' + ', '.join(f'{name}: number' for name in ids) + ' }\n'
-    managed = set()
+def module_types(module, imports='', enums=''):
+    exports = module['exports']
+    for key, signature in exports.items():
+        if '->' in signature and not re.fullmatch(r'[a-z][a-z0-9_]*', key):
+            raise ValueError('Public functions must use snake_case: ' + key)
+    result = exports.get('$value')
+    if not result:
+        result = '{\n' + ''.join(f'    {key}: {value},\n' for key, value in exports.items()) + '}'
+    return ('--!strict\n-- Generated from luaulib/api.json; do not edit.\n'
+            + '-- ' + module['doc'] + '\n' + imports + module['types'] + '\n'
+            + enums + 'export type Module = ' + result + '\n')
+
+
+def declaration(content):
+    return content + 'return (nil :: any) :: Module\n'
+
+
+def qt_enums(header):
+    from qtluau_codegen.discovery import discover_sdk
+    from qtluau_codegen.extensions import qt_moc
+
+    with tempfile.TemporaryDirectory(prefix='wing-luau-enums-') as directory:
+        output = Path(directory) / 'enums.cpp'
+        subprocess.run([qt_moc(), *discover_sdk(['QtCore']), '--output-json',
+                        '-o', str(output), str(header)], check=True)
+        metadata = json.loads(output.with_suffix('.cpp.json').read_text())
+    return {f"{owner['qualifiedClassName']}::{enum['name']}": enum['values']
+            for owner in metadata['classes'] for enum in owner.get('enums', [])}
+
+
+def generate_builtins(root, output, prefix):
+    """Generate native module declarations with the binding deployment."""
+    api = json.loads((root / 'luaulib/api.json').read_text())
+    modules = {}
+    parsed_enums = {}
     for name, module in api.items():
+        policy = module.get('builtin')
+        if not policy:
+            continue
+        imports = ''
+        for dep in policy.get('type_modules', []):
+            if not re.fullmatch(r'[a-z][a-z0-9_]*', dep) or api[dep].get('builtin'):
+                raise ValueError(f'Invalid type module for {name}: {dep}')
+            dep_file = f'{prefix}_host_type_{dep}.d.luau'
+            write(output / dep_file, declaration(module_types(api[dep])))
+            imports += f'local {dep} = require("./{dep_file}")\n'
+        enums = ''
+        for alias, config in policy.get('enums', {}).items():
+            header = root / config['header']
+            if header not in parsed_enums:
+                parsed_enums[header] = qt_enums(header)
+            values = parsed_enums[header].get(config['type'])
+            if not values:
+                raise ValueError(f"Qt enum {config['type']} has no keys in {header}")
+            enums += f'export type {alias} = {{\n'
+            enums += ''.join(f'    [{json.dumps(key)}]: number,\n' for key in values)
+            enums += '}\n'
+        filename = f'{prefix}_host_{name}.d.luau'
+        write(output / filename, declaration(module_types(module, imports, enums)))
+        modules[name] = filename
+    return modules
+
+
+def generate(source, output, extra_modules=()):
+    api = json.loads((source / 'api.json').read_text())
+    managed = set()
+    modules = set(extra_modules)
+    for name, module in api.items():
+        if module.get('builtin'):
+            continue
         path = Path(name)
-        if path.is_absolute() or '..' in path.parts or (not module.get('builtin') and not source.joinpath(name + '.luau').is_file()):
+        if path.is_absolute() or '..' in path.parts or not source.joinpath(name + '.luau').is_file():
             raise ValueError('Invalid module: ' + name)
-        exports = module['exports']
-        for key, signature in exports.items():
-            if '->' in signature and not re.fullmatch(r'[a-z][a-z0-9_]*', key):
-                raise ValueError('Public functions must use snake_case: ' + key)
-        result = exports.get('$value')
-        if not result:
-            result = '{\n' + ''.join(f'    {key}: {value},\n' for key, value in exports.items()) + '}'
-        content = '--!strict\n-- Generated from luaulib/api.json; do not edit.\n'
-        content += '-- ' + module['doc'] + '\n' + module['types'] + '\n'
-        if name == 'icons':
-            content += icon_type
-        content += 'export type Module = ' + result + '\n'
-        declaration = content + 'local module = nil :: any\nreturn module :: Module\n'
-        write(output / (name + '.d.luau'), declaration)
+        content = module_types(module)
+        write(output / (name + '.d.luau'), declaration(content))
         managed.add(name + '.d.luau')
-        if not module.get('builtin'):
-            helper = name + '_api.luau'
-            write(output / helper, content + 'return table.freeze({})\n')
-            managed.add(helper)
+        helper = name + '_api.luau'
+        write(output / helper, content + 'return table.freeze({})\n')
+        managed.add(helper)
+        modules.add(name.removesuffix('/init'))
     for path in sorted(source.rglob('*')):
         if path.is_file() and (path.suffix == '.luau' or path.name in {'LICENSE', 'manifest.json'}):
             relative = path.relative_to(source)
             copy(path, output / relative)
             managed.add(relative.as_posix())
+    catalog = '.luau-modules.json'
+    write(output / catalog, json.dumps(sorted(modules), indent=2) + '\n')
+    managed.add(catalog)
     return managed
 
 
@@ -81,10 +135,10 @@ def main():
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--icons', type=Path, required=True)
     parser.add_argument('--deploy', type=Path)
+    parser.add_argument('--public-module', action='append', default=[])
     args = parser.parse_args()
-    managed = generate(args.source, args.output, args.icons)
+    managed = generate(args.source, args.output, args.public_module)
     record_managed(args.output, managed)
     if args.deploy:
         for name in sorted(managed):

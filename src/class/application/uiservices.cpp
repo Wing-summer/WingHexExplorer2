@@ -52,21 +52,9 @@ SettingDialog *createScriptSettingsDialog(QWidget *parent) {
             ThemeManager::StandardIcon::ScriptSettings),
         QCoreApplication::translate("MainWindow", "Scripting environment"),
         parent);
-    auto edit = new QEditConfig(false, dialog);
-    dialog->addPage(edit);
-    QObject::connect(edit, &WingHex::SettingPage::optionNeedRestartChanged,
-                     dialog,
-                     QOverload<>::of(&SettingDialog::toastTakeEffectReboot));
-    edit = new QEditConfig(true, dialog);
-    dialog->addPage(edit);
-    QObject::connect(edit, &WingHex::SettingPage::optionNeedRestartChanged,
-                     dialog,
-                     QOverload<>::of(&SettingDialog::toastTakeEffectReboot));
-    auto lspset = new LspSettingDialog(dialog);
-    dialog->addPage(lspset);
-    QObject::connect(lspset, &WingHex::SettingPage::optionNeedRestartChanged,
-                     dialog,
-                     QOverload<>::of(&SettingDialog::toastTakeEffectReboot));
+    dialog->addPage(new QEditConfig(false, dialog));
+    dialog->addPage(new QEditConfig(true, dialog));
+    dialog->addPage(new LspSettingDialog(dialog));
     dialog->build();
 
     const auto ge = set.settingsScriptLayout();

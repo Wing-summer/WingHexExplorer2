@@ -245,10 +245,10 @@ public:
     void triggerGoto();
 
     ErrFile newFile(size_t index);
-    ErrFile openFile(const QString &filename, bool generateCache = true);
+    ErrFile openFile(const QString &filename, bool refreshEditorIcon = true);
     ErrFile openExtFile(const QString &ext, const QString &file,
-                        bool generateCache = true);
-    ErrFile openExtFile(const QUrl &fileName);
+                        bool refreshEditorIcon = true);
+    ErrFile openExtFile(const QUrl &url, bool refreshEditorIcon = true);
     ErrFile openWorkSpace(const QString &filename);
     ErrFile openWorkSpace(const QString &filename,
                           const WorkSpaceData &workspace);

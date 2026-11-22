@@ -555,6 +555,7 @@ private:
 GotoWidget::GotoWidget(QWidget *parent)
     : QWidget(parent), ui(new Ui::GotoWidget) {
     ui->setupUi(this);
+    connect(ui->btnClose, &QPushButton::clicked, this, &QWidget::hide);
 
     auto &theme = ThemeManager::instance();
     ui->btnGoto->setIcon(
@@ -609,8 +610,6 @@ void GotoWidget::jumpConfirm() {
     handleLineChanged();
     hide();
 }
-
-void GotoWidget::on_btnClose_clicked() { this->hide(); }
 
 qsizetype GotoWidget::convert2Pos(const QString &value, SeekPos &ps,
                                   bool isline) {

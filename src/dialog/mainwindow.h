@@ -22,6 +22,7 @@
 
 #include <QFutureWatcher>
 #include <QMainWindow>
+#include <QObject>
 #include <QPixmap>
 #include <QReadWriteLock>
 #include <QShortcut>
@@ -141,10 +142,17 @@ private:
     RibbonTabContent *buildSettingPage(RibbonTabContent *tab);
     RibbonTabContent *buildAboutPage(RibbonTabContent *tab);
 
-    void buildUpSettingDialog();
+    void registerPluginSettingPage(IWingPlugin *plugin, SettingPage *page);
     void ensureSettingsDialog();
     void ensureScriptSettingsDialog();
     void installPluginEditorWidgets();
+    void registerPluginEditorWidgets(
+        WingHex::IWingPlugin *plugin,
+        const QList<QSharedPointer<WingHex::WingEditorViewWidget::Creator>>
+            &creators);
+    void installEditorViewWidget(
+        EditorView *editor,
+        const QSharedPointer<WingHex::WingEditorViewWidget::Creator> &creator);
     void registerGlobalSwitchViewLoop();
 
     void showStatus(const QString &status);
@@ -244,7 +252,7 @@ public:
                        QString *ws = nullptr);
     ErrFile closeEditor(EditorView *editor, bool force);
 
-    void openScriptFile(const QString &filename, SplashDialog *splash);
+    void openScriptDocument(const QString &path, SplashDialog *splash);
 
     EditorView *currentEditor();
     void adjustEditorFocus(EditorView *closedEditor);
@@ -591,6 +599,9 @@ private:
     QHash<IWingPlugin *, QList<QSharedPointer<WingEditorViewWidget::Creator>>>
         m_editorViewWidgets;
     QList<SettingPage *> m_settingPages;
+    SettingPage *m_otherSettingsPage = nullptr;
+    // Disconnect page callbacks before QWidget destroys its child widgets.
+    QObject m_pluginSettingConnections;
 
     // Also releases partially initialized services if construction fails.
     std::unique_ptr<ScriptEnvironment> m_scriptEnvironment;

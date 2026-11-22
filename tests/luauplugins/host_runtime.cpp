@@ -18,53 +18,95 @@
 #include <iostream>
 
 #include <QApplication>
+#include <QEvent>
 #include <QEventLoop>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLibraryInfo>
+#include <QMetaEnum>
 #include <QProcess>
 #include <QPushButton>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTextDocument>
 #include <QTimer>
-#include <QtCore/private/qzipwriter_p.h>
+#include <qmicroz.h>
 
 #include "qtluau/value_conversion.hpp"
 
 #include "class/settings/languagemanager.h"
-#include "generated_bindings.hpp"
 #include "luau/lsp/luaulanguageserver.h"
 #include "luau/plugin/scriptplugin.h"
 #include "luau/runtime/scriptmachine.h"
 #include "luau/runtime/scriptserviceapi.h"
 
+static void addArchiveFile(QMicroz &archive, const QString &name,
+                           const QByteArray &data) {
+    if (!archive.addToZip(BufFile(name, data))) {
+        throw std::runtime_error("Cannot write bundle fixture");
+    }
+}
+
 static std::shared_ptr<ScriptPluginPackage>
 package(const QString &path, const QByteArray &source, bool binary,
         const QHash<QString, QByteArray> &resources = {}) {
     const auto compiled =
-        binary ? Luau::compile(
-                     std::string(source.constData(), size_t(source.size())))
-               : std::string();
+        binary ? compileScriptData(source).bytes.toStdString() : std::string();
     {
-        QZipWriter zip(path);
+        QMicroz zip(path, QMicroz::ModeWrite);
         const QString identifier =
             QStringLiteral("LuauVmProbe_") + QFileInfo(path).baseName();
-        zip.addFile(
-            QStringLiteral("manifest.json"),
-            QJsonDocument(QJsonObject{{QStringLiteral("FormatVersion"), 1},
-                                      {QStringLiteral("Id"), identifier},
-                                      {QStringLiteral("SDK"), 22},
-                                      {QStringLiteral("Version"),
-                                       QStringLiteral("1.0.0")}})
+        const auto entry =
+            binary ? QStringLiteral("main.luauc") : QStringLiteral("main.luau");
+        const auto kind = path.endsWith(QStringLiteral(".wingdrv"))
+                              ? QStringLiteral("device")
+                              : QStringLiteral("plugin");
+        QStringList modulePaths{entry};
+        QStringList resourcePaths;
+        for (auto it = resources.cbegin(); it != resources.cend(); ++it) {
+            if (isScriptEntryPath(it.key()) &&
+                scriptChunkFormat(it.key()) == ScriptChunkFormat::Source) {
+                modulePaths.append(binary ? stripScriptFileSuffix(it.key()) +
+                                                QStringLiteral(".luauc")
+                                          : it.key());
+            } else {
+                resourcePaths.append(it.key());
+            }
+        }
+        addArchiveFile(
+            zip, QStringLiteral("bundle.json"),
+            QJsonDocument(
+                QJsonObject{
+                    {QStringLiteral("id"), identifier},
+                    {QStringLiteral("name"), identifier},
+                    {QStringLiteral("SDK"), 22},
+                    {QStringLiteral("version"), QStringLiteral("1.0.0")},
+                    {QStringLiteral("kind"), kind},
+                    {QStringLiteral("mode"), binary ? QStringLiteral("bytecode")
+                                                    : QStringLiteral("source")},
+                    {QStringLiteral("entry"), entry},
+                    {QStringLiteral("modules"),
+                     QJsonArray::fromStringList(modulePaths)},
+                    {QStringLiteral("resources"),
+                     QJsonArray::fromStringList(resourcePaths)}})
                 .toJson());
-        zip.addFile(
+        addArchiveFile(
+            zip,
             binary ? QStringLiteral("main.luauc") : QStringLiteral("main.luau"),
             binary ? QByteArray(compiled.data(), qsizetype(compiled.size()))
                    : source);
         for (auto it = resources.cbegin(); it != resources.cend(); ++it) {
-            zip.addFile(it.key(), it.value());
+            if (binary && isScriptEntryPath(it.key()) &&
+                scriptChunkFormat(it.key()) == ScriptChunkFormat::Source) {
+                addArchiveFile(zip,
+                               stripScriptFileSuffix(it.key()) +
+                                   QStringLiteral(".luauc"),
+                               compileScriptData(it.value()).bytes);
+            } else {
+                addArchiveFile(zip, it.key(), it.value());
+            }
         }
-        zip.close();
     }
     auto result = std::make_shared<ScriptPluginPackage>();
     const auto loaded = result->load(path);
@@ -176,6 +218,7 @@ static void checkExamples(const QString &root, const QString &fixturePath) {
 }
 
 int main(int argc, char **argv) {
+    qputenv("WINGHEX_CERT_SKIP", "1");
     QTemporaryDir directory;
     qputenv("XDG_CONFIG_HOME", directory.path().toUtf8());
     qputenv("XDG_DATA_HOME", directory.path().toUtf8());
@@ -185,12 +228,19 @@ int main(int argc, char **argv) {
     try {
         for (bool binary : {false, true}) {
             const QByteArray source = R"(
+assert(plugin == nil, "Plugin API must not be global")
+local plugin = require("@b/plugin")
+assert(plugin == require("@b/plugin") and table.isfrozen(plugin))
 local P = plugin.Plugin:extend()
 function P:plugin_name() return "Probe" end
 function P:plugin_comment() return "Probe VM" end
 function P:event_ready() self.ready_count = (self.ready_count or 0) + 1 end
 function P:init()
     assert(plugin.io == nil and plugin.DevicePlugin == nil)
+    local host = require("@b/winghex")
+    local id = host.StandardIcon.Script
+    assert(host.standard_icon(id):type_name() == "QIcon")
+    assert(host.standard_pixmap(id):type_name() == "QPixmap")
     local io = require("@b/_plugin_device_io")
     local types = require("@b/_plugin_device_types")
     local paint = require("@b/_plugin_paint")
@@ -344,6 +394,7 @@ return P:new()
             require(!invalid.prepare(), "Invalid callback field was accepted");
             ScriptPlugin faulty(
                 package(directory.filePath(QStringLiteral("faulty.wingplg")),
+                        "local plugin = require(\"@b/plugin\"); "
                         "local P=plugin.Plugin:extend(); function "
                         "P:plugin_name() return 'Faulty' end; function "
                         "P:plugin_comment() return '' end; function "
@@ -358,6 +409,9 @@ return P:new()
                     "Invalid boolean callback result was accepted");
         }
         const QByteArray deviceSource = R"(
+assert(plugin == nil, "Device plugin API must not be global")
+local plugin = require("@b/plugin")
+assert(plugin.Plugin == nil and plugin.reader == nil and plugin.io ~= nil)
 local P = plugin.DevicePlugin:extend()
 local deviceIo = require("@b/_plugin_device_io")
 assert(require("@b/_plugin_device_types").IODevice)
@@ -419,11 +473,8 @@ return P:new()
             translationFixture(directory.path()));
         ordinaryDefinitions.insert(QStringLiteral("modules/source.luau"),
                                    "return {value = 13}");
-        const auto compiledModule = Luau::compile("return {value = 29}");
-        ordinaryDefinitions.insert(
-            QStringLiteral("modules/binary.luauc"),
-            QByteArray(compiledModule.data(),
-                       qsizetype(compiledModule.size())));
+        ordinaryDefinitions.insert(QStringLiteral("modules/binary.luau"),
+                                   "return {value = 29}");
         ordinaryDefinitions.insert(QStringLiteral("resources/value.txt"),
                                    "virtual-resource");
         ScriptPlugin declaredOrdinary(package(
@@ -432,6 +483,7 @@ return P:new()
 local binary = require("./modules/binary")
 assert(source.value == 13 and binary.value == 29)
 assert(require("./modules/source") == source)
+local plugin = require("@b/plugin")
 assert(tostring(plugin.i18n.tr("Original")) == "Translated")
 local qt = require("@b/qt")
 local resource = qt.QFile(plugin.resources.path("resources/value.txt"))
@@ -453,17 +505,19 @@ return P:new())",
             false, ordinaryDefinitions));
         ScriptDevicePlugin declaredDevice(package(
             directory.filePath(QStringLiteral("definition_device.wingdrv")),
-            QByteArray("plugin.script.add_definition_file(\"definitions/"
+            QByteArray("require(\"@b/"
+                       "plugin\").script.add_definition_file(\"definitions/"
                        "device.d.luau\")\n") +
                 deviceSource,
             true,
             {{QStringLiteral("definitions/device.d.luau"),
               "declare LuauVmProbe_definition_device: {read_count: () -> "
               "number}"}}));
-        require(declaredOrdinary.prepare(),
-                "Ordinary definition registration failed");
-        require(declaredDevice.prepare(),
-                "Device definition registration failed");
+        const auto ordinaryPrepared = declaredOrdinary.prepare();
+        require(ordinaryPrepared, qPrintable(ordinaryPrepared.message));
+        const auto declaredDevicePrepared = declaredDevice.prepare();
+        require(declaredDevicePrepared,
+                qPrintable(declaredDevicePrepared.message));
         require(declaredOrdinary.init(settings),
                 "Ordinary definition initialization failed");
         require(declaredDevice.init(settings),
@@ -500,7 +554,8 @@ return P:new())",
                      executionError = message.message;
                  }
              }});
-        const auto compiled = Luau::compile("return 17");
+        const auto compiled =
+            compileScriptData("return 17").bytes.toStdString();
         bool completed = false;
         machine.executeChunk(
             ScriptMachine::Background,
@@ -527,17 +582,23 @@ return P:new())",
                     : QByteArray(compiled.data(), qsizetype(compiled.size())));
             script.close();
             completed = false;
+            executionError.clear();
+            const bool sourceFile = scriptChunkFormat(script.fileName()) ==
+                                    ScriptChunkFormat::Source;
             machine.executeScript(
                 ScriptMachine::Background, script.fileName(), false,
                 [&completed](bool done) { completed = done; });
             for (int i = 0; i < 20 && !completed; ++i) {
                 QCoreApplication::processEvents();
             }
-            require(completed && executionError.isEmpty() &&
+            require(completed &&
+                        (sourceFile ? executionError.isEmpty()
+                                    : !executionError.isEmpty()) &&
                         !machine.isRunning(ScriptMachine::Background),
-                    "File execution regression");
+                    "File execution policy regression");
         }
         completed = false;
+        executionError.clear();
         machine.executeCode(ScriptMachine::Interactive, QStringLiteral(R"(
 local io = require("@b/_plugin_device_io")
 assert(require("@b/_plugin_device_types").IODevice)
@@ -569,28 +630,19 @@ return 42
                     !machine.contextState(ScriptMachine::Background),
                 "Failed chunk did not clean up its thread");
         {
-            LuauLanguageServer server;
-            LuauLanguageServer::InitializationOptions options;
-            options.definitionsFiles = bindings::definitionFiles();
-            options.builtinModuleFiles = bindings::moduleFiles();
-            options.pluginDefinitionFiles = engine->definitionFiles();
+            auto &server = LuauLanguageServer::instance();
             QVector<lsp::Diagnostic> diagnostics;
-            QString definitionError;
-            QObject::connect(
-                &server, &LuauLanguageServer::sigOnPublishDiagnostic, &app,
-                [&](const lsp::DocumentUri &uri,
-                    const QVector<lsp::Diagnostic> &items) {
-                    if (uri.toLocalFile().endsWith(QStringLiteral(".d.luau")) &&
-                        !items.isEmpty()) {
-                        definitionError = items.first().message;
-                    }
-                    if (uri.toLocalFile().endsWith(
-                            QStringLiteral("check.luau"))) {
-                        diagnostics = items;
-                    }
-                });
-            server.initialize(options);
-            require(definitionError.isEmpty(), qPrintable(definitionError));
+            QObject diagnosticReceiver;
+            QObject::connect(&server,
+                             &LuauLanguageServer::sigOnPublishDiagnostic,
+                             &diagnosticReceiver,
+                             [&](const lsp::DocumentUri &uri,
+                                 const QVector<lsp::Diagnostic> &items) {
+                                 if (uri.toLocalFile().endsWith(
+                                         QStringLiteral("check.luau"))) {
+                                     diagnostics = items;
+                                 }
+                             });
             const auto uri = QUrl::fromLocalFile(
                 directory.filePath(QStringLiteral("check.luau")));
             QTextDocument document(
@@ -600,6 +652,8 @@ return 42
                                "LuauVmProbe_definition_device.read_count()"
                                "\nreturn sum, count\n"));
             server.onOpenDocument(uri, &document);
+            QCoreApplication::sendPostedEvents(&diagnosticReceiver,
+                                               QEvent::MetaCall);
             require(diagnostics.isEmpty(),
                     diagnostics.isEmpty()
                         ? ""
@@ -627,6 +681,108 @@ return 42
                 foundOpenFile |= item.label == QStringLiteral("open_file");
             }
             require(foundOpenFile, "Public plugin module completion failed");
+            server.setProjectRoot(directory.path());
+            const auto iconExpression =
+                QStringLiteral("local icon = host.StandardIcon.");
+            document.setPlainText(
+                QStringLiteral("local host = require(\"@b/winghex\")\n") +
+                iconExpression);
+            server.onUpdateDocument(uri, &document);
+            const auto iconCompletion = server.completion(
+                {uri, {1, uint(iconExpression.size())}, std::nullopt}, nullptr);
+            QSet<QString> completionNames;
+            for (const auto &item : iconCompletion) {
+                completionNames.insert(item.label);
+            }
+            const auto iconEnum = QMetaEnum::fromType<WingHex::StandardIcon>();
+            for (int index = 0; index < iconEnum.keyCount(); ++index) {
+                const auto name = QString::fromLatin1(iconEnum.key(index));
+                require(completionNames.contains(name), qPrintable(name));
+            }
+            document.setPlainText(
+                QStringLiteral("local host = require(\"@b/winghex\")\n") +
+                iconExpression + QStringLiteral("Script\nreturn icon\n"));
+            server.onUpdateDocument(uri, &document);
+            const auto scriptIconHover = server.hover(
+                {uri, {1, uint(iconExpression.size() + 2)}}, nullptr);
+            require(scriptIconHover &&
+                        scriptIconHover->contents.value ==
+                            QStringLiteral("```luau\nnumber\n```"),
+                    "Hover over host.StandardIcon.Script is not number");
+            document.setPlainText(
+                QStringLiteral("local qt = require(\"@b/qt\")\n"
+                               "return qt.QToolButton()\n"));
+            server.onUpdateDocument(uri, &document);
+            const auto toolButtonHover = server.hover({uri, {1, 13}}, nullptr);
+            require(toolButtonHover && toolButtonHover->contents.value.contains(
+                                           QStringLiteral("qt.QToolButton")),
+                    "Hover over qt.QToolButton lost the Qt constructor type");
+            for (const auto &base :
+                 {QStringLiteral("Plugin"), QStringLiteral("DevicePlugin")}) {
+                const auto builtinImports =
+                    QStringLiteral(R"(local plugin = require("@b/plugin")
+local host = require("@b/winghex")
+local derived = assert(plugin.%1):extend()
+)")
+                        .arg(base);
+                document.setPlainText(builtinImports +
+                                      QStringLiteral("derived."));
+                server.onUpdateDocument(uri, &document);
+                const auto completion =
+                    server.completion({uri, {3, 8}, std::nullopt}, nullptr);
+                const auto method =
+                    base == QStringLiteral("DevicePlugin")
+                        ? QStringLiteral("supported_file_ext_display_name")
+                        : QStringLiteral("registered_ribbon_tools");
+                bool foundMethod = false;
+                for (const auto &item : completion) {
+                    foundMethod |= item.label == method;
+                }
+                require(foundMethod, qPrintable(method));
+                const auto strictImports =
+                    QStringLiteral("--!strict\n") + builtinImports;
+                document.setPlainText(
+                    strictImports +
+                    QStringLiteral(R"(local id: string = plugin.info.Id
+local locale: string = host.env.locale
+local iconId: number = host.StandardIcon.Script
+local icon: "QIcon" = host.standard_icon(iconId):type_name()
+local pixmap: "QPixmap" = host.standard_pixmap(iconId):type_name()
+local info = host.bundle.info()
+return derived, id, locale, icon, pixmap, info
+)"));
+                server.onUpdateDocument(uri, &document);
+                QCoreApplication::sendPostedEvents(&diagnosticReceiver,
+                                                   QEvent::MetaCall);
+                require(diagnostics.isEmpty(),
+                        diagnostics.isEmpty()
+                            ? ""
+                            : qPrintable(diagnostics.first().message));
+                document.setPlainText(
+                    strictImports +
+                    QStringLiteral(R"(local _id: boolean = plugin.info.Id
+local _name: boolean = derived:new():plugin_name()
+local _locale: number = host.env.locale
+local _icon: host.Pixmap = host.standard_icon(host.StandardIcon.Script)
+local _names: boolean = host.bundle.list()
+)"));
+                server.onUpdateDocument(uri, &document);
+                QCoreApplication::sendPostedEvents(&diagnosticReceiver,
+                                                   QEvent::MetaCall);
+                for (uint line = 4; line <= 8; ++line) {
+                    bool foundTypeError = false;
+                    for (const auto &diagnostic : diagnostics) {
+                        foundTypeError |= diagnostic.range.start.line == line &&
+                                          diagnostic.message.startsWith(
+                                              QStringLiteral("TypeError:"));
+                    }
+                    require(foundTypeError,
+                            qPrintable(QStringLiteral("Missing %1 type error "
+                                                      "on line %2")
+                                           .arg(base)
+                                           .arg(line + 1)));
+                }
+            }
             server.onCloseDocument(uri);
         }
         declaredDevice.unload(settings);

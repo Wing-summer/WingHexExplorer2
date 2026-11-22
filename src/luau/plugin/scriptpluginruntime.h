@@ -50,12 +50,17 @@ public:
     ~ScriptPluginRuntime() override;
 
 public:
-    ScriptPluginResult prepare();
+    ScriptPluginResult prepare(LuauDebugger *debugger = nullptr);
+    void requestStop();
+
+    bool isPaused() const;
     bool initialize(const QSettings *settings);
     void stop();
     void shutdown();
 
 public:
+    inline bool hasHandledServiceCall() const { return m_handledServiceCall; }
+
     QVariant serviceValue(const QVariant &value) const;
     bool invokeExport(const QByteArray &name, const QVariantList &arguments,
                       QVariant &result);
@@ -66,7 +71,11 @@ public:
 
     inline lua_State *state() const { return m_state; }
 
-    inline QString rootPath() const { return m_package->rootPath(); }
+    inline const ScriptPluginPackage &package() const {
+        return *m_threadData.bundle();
+    }
+
+    inline QString rootPath() const { return package().rootPath(); }
 
     bool devicePlugin() const;
 
@@ -93,7 +102,7 @@ public:
 
     luabridge::LuaRef field(const luabridge::LuaRef &object, const char *name);
 
-    luabridge::LuaRef
+    inline luabridge::LuaRef
     callFunction(const luabridge::LuaRef &object,
                  const luabridge::LuaRef &function,
                  const QList<luabridge::LuaRef> &arguments = {}) {
@@ -117,12 +126,14 @@ private:
     static int settingSet(lua_State *state);
     void registerPluginApi();
     void dispatchEvent();
+    void suspendWidgets();
+    void restoreWidgets();
     luabridge::LuaRef invoke(const luabridge::LuaRef &object,
                              const luabridge::LuaRef &function,
                              const QList<luabridge::LuaRef> &arguments);
 
 private:
-    std::shared_ptr<ScriptPluginPackage> m_package;
+    LuauThreadData m_threadData;
     QPointer<WingHex::IWingPluginBase> m_owner;
     std::unique_ptr<QObject> m_resources;
     std::unique_ptr<QSettings> m_settings;
@@ -130,6 +141,7 @@ private:
     std::shared_ptr<PluginIOContext> m_io;
     QPointer<PluginIOService> m_ioService;
     QList<QPointer<QWidget>> m_widgets;
+    QList<QPair<QPointer<QWidget>, bool>> m_suspendedWidgets;
     WingLuauRequire m_require;
     lua_State *m_state = nullptr;
     std::unique_ptr<luabridge::LuaRef> m_object;
@@ -144,7 +156,6 @@ private:
     };
 
     QList<std::shared_ptr<Task>> m_tasks;
-    LuauThreadData m_threadData;
 
     struct Event {
         QByteArray name;
@@ -158,6 +169,7 @@ private:
     bool m_busy = false;
     bool m_initialized = false;
     bool m_exportsFrozen = false;
+    bool m_handledServiceCall = false;
     QString m_error;
 };
 #endif // SCRIPTPLUGINRUNTIME_H

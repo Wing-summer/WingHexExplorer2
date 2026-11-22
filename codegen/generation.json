@@ -10,6 +10,8 @@
     "3rdparty/cffi-luau/src/*.cc",
     "tools/hexdoc_codegen.py",
     "tools/plugin_protocol.py",
+    "tools/luaulib_codegen.py",
+    "luaulib/api.json",
     "src/luau/plugin/pluginiodevice.h",
     "src/luau/plugin/pluginpaintcontext.h"
   ],

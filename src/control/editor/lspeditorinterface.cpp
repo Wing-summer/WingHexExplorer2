@@ -21,51 +21,21 @@
 
 LspEditorInterace::LspEditorInterace() {}
 
-void LspEditorInterace::applySemanticTokens() {
-    auto editor = editorPtr();
-    auto selections = EditorLspEvent::semanticTokensToExtraSelections(
-        editor->document(), parseSemanticTokens(),
-        [this](const QString &type,
-               const QStringList &mods) -> QTextCharFormat {
-            KSyntaxHighlighting::Theme::TextStyle style =
-                KSyntaxHighlighting::Theme::Normal;
-            auto editor = editorPtr();
+int LspEditorInterace::completionEditPosition(
+    const QTextDocument *document, const lsp::Position &position) const {
+    return EditorLspEvent::absolutePositionForLineCharacter(
+        document, position.line, position.character);
+}
 
-            QTextCharFormat tf;
-            if (type == "class" || type == "enum" || type == "interface" ||
-                type == "namespace") {
-                style = KSyntaxHighlighting::Theme::DataType;
-                tf.setFontWeight(QFont::Bold);
-            } else if (type == "variable") {
-                style = KSyntaxHighlighting::Theme::Variable;
-            } else if (type == "function" || type == "method") {
-                style = KSyntaxHighlighting::Theme::Function;
-            } else if (type == "type") {
-                style = KSyntaxHighlighting::Theme::DataType;
-            }
-            auto theme = editor->theme();
+RequestGeneration::Id LspEditorInterace::nextAnalysisRevision() {
+    // Allocate across editor instances because a document URI can be reopened
+    // before results from its previous editor arrive.
+    static RequestGeneration revisions;
+    m_analysisRevision = revisions.advance();
+    return m_analysisRevision;
+}
 
-            if (mods.contains("inactive")) {
-                auto palette = qApp->palette();
-                tf.setForeground(
-                    palette.color(QPalette::Disabled, QPalette::WindowText));
-            } else {
-                tf.setForeground(QColor::fromRgb(theme.textColor(style)));
-            }
-
-            if (mods.contains("definition") || theme.isBold(style)) {
-                tf.setFontWeight(QFont::Bold);
-            }
-            if (theme.isItalic(style)) {
-                tf.setFontItalic(true);
-            }
-            if (theme.isUnderline(style)) {
-                tf.setFontUnderline(true);
-            }
-            if (mods.contains("deprecated") || theme.isStrikeThrough(style)) {
-                tf.setFontStrikeOut(true);
-            }
-            return tf;
-        });
-    const_cast<WingCodeEdit *>(editor)->setExtraSelections(selections);
+bool LspEditorInterace::isCurrentAnalysisRevision(
+    RequestGeneration::Id revision) const {
+    return revision == m_analysisRevision;
 }

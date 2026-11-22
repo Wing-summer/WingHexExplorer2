@@ -21,12 +21,14 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <QTimer>
 
 #include "Luau/Common.h"
 
@@ -394,6 +396,100 @@ static void testDefinitionsAndOverloads() {
     server.onCloseDocument(uri);
 }
 
+static void writeRepositoryFixture(const QString &path,
+                                   const QByteArray &bytes) {
+    require(QDir().mkpath(QFileInfo(path).absolutePath()),
+            "cannot create repository directory");
+    QFile file(path);
+    require(file.open(QIODevice::WriteOnly),
+            "cannot create repository fixture");
+    require(file.write(bytes) == bytes.size(),
+            "cannot write repository fixture");
+}
+
+static void testRepositoryConfigurations() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "temporary repository unavailable");
+    const auto store = directory.filePath("scripts");
+    const auto root = QDir(store).filePath("example");
+    const auto other = QDir(store).filePath("other");
+    writeRepositoryFixture(
+        directory.filePath(".luaurc"),
+        R"({"languageMode":"nocheck","aliases":{"outer":"./outer"}})");
+    writeRepositoryFixture(directory.filePath("outer.luau"),
+                           "return { outside = true }");
+    writeRepositoryFixture(
+        QDir(root).filePath(".luaurc"),
+        R"({"languageMode":"nocheck","aliases":{"local":"./value"}})");
+    writeRepositoryFixture(QDir(root).filePath("value.luau"),
+                           "return { count = 1 }");
+    writeRepositoryFixture(QDir(root).filePath("nested/.config.luau"),
+                           "return { luau = { languagemode = 'strict' } }");
+    require(QDir().mkpath(other), "cannot create second repository");
+    LuauLanguageServer server;
+    LuauLanguageServer::InitializationOptions options;
+    options.defaultMode = Luau::Mode::Strict;
+    options.readCfgRoots = {directory.filePath("packages")};
+    options.scriptStoreRoots = {store};
+    server.initialize(options);
+    server.setProjectRoot(root);
+    QHash<QUrl, QVector<lsp::Diagnostic>> diagnostics;
+    QObject::connect(&server, &LuauLanguageServer::sigOnPublishDiagnostic,
+                     &server,
+                     [&diagnostics](const lsp::DocumentUri &uri,
+                                    const QVector<lsp::Diagnostic> &items) {
+                         diagnostics.insert(uri, items);
+                     });
+    const auto rootUri = QUrl::fromLocalFile(QDir(root).filePath("main.luau"));
+    const auto childUri =
+        QUrl::fromLocalFile(QDir(root).filePath("nested/main.luau"));
+    const auto otherUri =
+        QUrl::fromLocalFile(QDir(other).filePath("main.luau"));
+    QTextDocument rootDocument(
+        QStringLiteral("local value: number = 'wrong'\nreturn value\n"));
+    QTextDocument childDocument(rootDocument.toPlainText());
+    QTextDocument otherDocument(rootDocument.toPlainText());
+    server.onOpenDocument(rootUri, &rootDocument);
+    require(diagnostics.value(rootUri).isEmpty(),
+            "repository nocheck configuration was ignored");
+    server.onOpenDocument(childUri, &childDocument);
+    require(!diagnostics.value(childUri).isEmpty(),
+            "child Luau strict configuration was ignored");
+    server.onOpenDocument(otherUri, &otherDocument);
+    require(!diagnostics.value(otherUri).isEmpty(),
+            "repository inherited external parent configuration");
+    const QString source = QStringLiteral(
+        "local item = require('@local')\nprint(item.count)\nitem.\n");
+    childDocument.setPlainText(source);
+    server.onUpdateDocument(childUri, &childDocument);
+    const auto completions = server.completion(
+        {childUri, positionOf(source, "item.\n", 5), std::nullopt}, nullptr);
+    require(hasCompletion(completions, "count"),
+            "repository alias did not resolve in LSP");
+    writeRepositoryFixture(QDir(root).filePath(".config.luau"), "return {}");
+    LuauLanguageServer collisionServer;
+    collisionServer.initialize(options);
+    collisionServer.setProjectRoot(root);
+    QObject::connect(&collisionServer,
+                     &LuauLanguageServer::sigOnPublishDiagnostic,
+                     &collisionServer,
+                     [&diagnostics](const lsp::DocumentUri &uri,
+                                    const QVector<lsp::Diagnostic> &items) {
+                         diagnostics.insert(uri, items);
+                     });
+    collisionServer.onOpenDocument(rootUri, &rootDocument);
+    const auto configUri = QUrl::fromLocalFile(QDir(root).filePath(".luaurc"));
+    require(!diagnostics.value(configUri).isEmpty(),
+            "conflicting configurations did not report diagnostics");
+    server.setProjectRoot({});
+    server.onUpdateDocument(rootUri, &rootDocument);
+    require(!diagnostics.value(rootUri).isEmpty(),
+            "standalone source used workspace configuration");
+    server.onCloseDocument(rootUri);
+    server.onCloseDocument(childUri);
+    server.onCloseDocument(otherUri);
+}
+
 static void testRequiredModuleUpdates() {
     QTemporaryDir directory(QDir::tempPath() +
                             QStringLiteral("/wing luau-XXXXXX"));
@@ -547,6 +643,12 @@ static void testRequireAliasDirectoryCompletion() {
     writeFile(QStringLiteral("user/pkg/init.luau"), "return {}\n");
     writeFile(QStringLiteral("user/pkg/nested/child.luau"), "return {}\n");
     writeFile(QStringLiteral("user/single.luau"), "return {}\n");
+    writeFile(QStringLiteral("user/binary.luauc"), "query must not execute");
+    writeFile(QStringLiteral("user/pkg/nested/binary.luac"),
+              "query must not execute");
+    writeFile(QStringLiteral("user/types.d.luau"), "declare Example: number");
+    writeFile(QStringLiteral("user/pkg/nested/types.d.luau"),
+              "declare Example: number");
     writeFile(QStringLiteral(".luaurc"),
               R"({"aliases":{"project":"./user/pkg/nested"}})");
 
@@ -574,6 +676,16 @@ static void testRequireAliasDirectoryCompletion() {
     require(hasSuggestion("@project/", "@project/child"),
             "configuration alias namespace lost children");
     require(hasSuggestion("", "@single"), "file package alias missing");
+    require(hasSuggestion("", "@binary"),
+            "bytecode file package alias missing");
+    require(hasSuggestion("@u/", "@u/binary"),
+            "bytecode package child missing");
+    require(hasSuggestion("@project/", "@project/binary"),
+            "nested bytecode module missing");
+    require(!hasSuggestion("", "@types.d"),
+            "declaration file exposed as a package alias");
+    require(!hasSuggestion("@project/", "@project/types.d"),
+            "declaration file exposed as a module");
     using Kind = WingLuauRequire::FileModuleResolution::Kind;
     require(resolver.resolve(context, QStringLiteral("@project")).kind ==
                 Kind::NotFound,
@@ -685,6 +797,11 @@ static void testGeneratedBindings() {
             definitions.filePath(
                 model.value("modules").toObject().value(name).toString()));
     }
+    const auto hostModules = model.value("host_modules").toObject();
+    for (auto it = hostModules.begin(); it != hostModules.end(); ++it) {
+        options.builtinModuleFiles.insert(
+            it.key(), definitions.filePath(it.value().toString()));
+    }
     options.symbolCatalogFile =
         definitions.filePath(model.value("symbol_catalog").toString());
     LuauLanguageServer server;
@@ -712,6 +829,8 @@ static void testGeneratedBindings() {
     bool foundQt = false;
     bool foundFfiInstance = false;
     for (const auto &root : roots) {
+        require(!root.item.label.startsWith(QLatin1Char('_')),
+                "private builtin leaked into object tree");
         if (root.item.label == QLatin1String("cffi")) {
             for (const auto &child : server.symbolChildren(root)) {
                 if (child.item.label == QLatin1String("Instance")) {
@@ -806,6 +925,40 @@ static void testGeneratedBindings() {
         std::cerr << diagnostic.message.toStdString() << '\n';
     }
     require(diagnostics.isEmpty(), "generated bindings produced diagnostics");
+    if (hostModules.contains(QStringLiteral("plugin"))) {
+        const auto viewSource = QStringLiteral(R"LUA(--!strict
+local plugin = require("@b/plugin")
+local qt = require("@b/qt")
+local view: plugin.WingViewFactory = {
+    id = "view",
+    name = "View",
+    create = function()
+        local label = qt.QLabel("Title")
+        return {
+            widget = label,
+            load_state = function(_, state: string | bytearray)
+                label:set_text(tostring(state))
+            end,
+            save_state = function()
+                return "text"
+            end,
+            toggled = function(_, visible: boolean)
+                label:set_visible(visible)
+            end,
+        }
+    end,
+}
+return view
+)LUA");
+        QTextDocument view(viewSource);
+        server.onUpdateDocument(uri, &view);
+        for (const auto &diagnostic : diagnostics) {
+            std::cerr << diagnostic.message.toStdString() << '\n';
+        }
+        require(diagnostics.isEmpty(), "plugin view factory rejected a QLabel "
+                                       "or optional state callbacks");
+        server.onUpdateDocument(uri, &document);
+    }
     const auto socketHover = server.hover(
         {uri, positionOf(source, "print(socket, address", 7)}, nullptr);
     require(socketHover &&
@@ -883,6 +1036,11 @@ static void testHexdocModule() {
     require(QFile::copy(output.filePath("generated/hexdoc_api.luau"),
                         modules.filePath("hexdoc_api.luau")),
             "cannot copy operations");
+    QFile catalog(modules.filePath(".luau-modules.json"));
+    require(catalog.open(QIODevice::WriteOnly) &&
+                catalog.write(R"(["hexdoc"])") > 0,
+            "cannot write public module catalog");
+    catalog.close();
     options.systemModuleRoot = modules.path();
     options.symbolCatalogFile =
         definitions.filePath(model.value("symbol_catalog").toString());
@@ -908,6 +1066,7 @@ static void testHexdocModule() {
         if (root.item.label != QLatin1String("hexdoc")) {
             continue;
         }
+        require(!foundModule, "duplicate hexdoc module in the object catalog");
         foundModule =
             root.moduleRoot && root.requiresImport &&
             root.importPath == QLatin1String("@s/hexdoc") &&
@@ -1007,10 +1166,11 @@ static void testHexdocModule() {
 static void testSystemLibraryDeclarations() {
     const QDir output(qEnvironmentVariable("WING_BINDINGS_DIR"));
     const QDir deployed(qEnvironmentVariable("WING_STDLIB_DIR"));
-    require(deployed.exists("env.d.luau"), "system declarations unavailable");
+    require(deployed.exists("env.luau"), "system modules unavailable");
     QTemporaryDir directory;
     require(directory.isValid(), "temporary module directory unavailable");
     const QDir modules(directory.path());
+    // Stage the runtime files without build metadata or adjacent declarations.
     QDirIterator sources(deployed.path(), {QStringLiteral("*.luau")},
                          QDir::Files, QDirIterator::Subdirectories);
     while (sources.hasNext()) {
@@ -1018,8 +1178,7 @@ static void testSystemLibraryDeclarations() {
         const auto fileName = sources.fileName();
         // Native builtins use their registered declaration path. Script modules
         // must retain their public types without any adjacent declaration file.
-        if (fileName.endsWith(QStringLiteral(".d.luau")) &&
-            fileName != QStringLiteral("winghex.d.luau")) {
+        if (fileName.endsWith(QStringLiteral(".d.luau"))) {
             continue;
         }
         const auto relative = deployed.relativeFilePath(source);
@@ -1028,6 +1187,9 @@ static void testSystemLibraryDeclarations() {
         require(QFile::copy(source, modules.filePath(relative)),
                 "cannot stage module source");
     }
+    require(QFile::copy(deployed.filePath(".luau-modules.json"),
+                        modules.filePath(".luau-modules.json")),
+            "cannot stage public module catalog");
     QFile manifest(output.filePath("manifest.json"));
     require(manifest.open(QIODevice::ReadOnly), "binding manifest unavailable");
     const auto model = QJsonDocument::fromJson(manifest.readAll()).object();
@@ -1040,8 +1202,15 @@ static void testSystemLibraryDeclarations() {
             definitions.filePath(name.toString()));
     }
     options.systemModuleRoot = modules.path();
-    options.builtinModuleFiles.insert(QStringLiteral("winghex"),
-                                      modules.filePath("winghex.d.luau"));
+    const auto hostModules = model.value("host_modules").toObject();
+    for (auto it = hostModules.begin(); it != hostModules.end(); ++it) {
+        options.builtinModuleFiles.insert(
+            it.key(), definitions.filePath(it.value().toString()));
+    }
+    options.builtinModuleFiles.insert(
+        QStringLiteral("qt"),
+        definitions.filePath(
+            model.value("modules").toObject().value("qt").toString()));
     LuauLanguageServer server;
     QVector<lsp::Diagnostic> diagnostics;
     QObject::connect(
@@ -1053,6 +1222,37 @@ static void testSystemLibraryDeclarations() {
             }
         });
     server.initialize(options);
+
+    const auto roots = server.builtinSymbols();
+    const auto ribbon =
+        std::find_if(roots.cbegin(), roots.cend(), [](const auto &root) {
+            return root.importPath == QLatin1String("@s/ribbon");
+        });
+    require(ribbon != roots.cend() && ribbon->hasChildren,
+            "Ribbon absent from standard library tree");
+    bool hasMcp = false;
+    for (const auto &root : roots) {
+        hasMcp |= root.importPath == QLatin1String("@s/mcp");
+        require(!root.importPath.endsWith(QLatin1String("/init")) &&
+                    !root.importPath.endsWith(QLatin1String("_api")) &&
+                    root.importPath != QLatin1String("@s/mcp/http") &&
+                    root.importPath != QLatin1String("@s/mcp/json"),
+                "private system module leaked into object tree");
+    }
+    require(hasMcp, "directory package missing from standard library tree");
+    const auto members = server.symbolChildren(*ribbon);
+    bool hasFactory = false;
+    bool hasToolButton = false;
+    for (const auto &member : members) {
+        hasFactory |=
+            member.item.label == QLatin1String("create_tool_button") &&
+            member.item.kind == lsp::CompletionItemKind::Function;
+        hasToolButton |= member.item.label == QLatin1String("ToolButton") &&
+                         member.item.kind == lsp::CompletionItemKind::Interface;
+    }
+    require(hasFactory && hasToolButton,
+            "Ribbon members absent from object tree");
+
     const QString valid = QStringLiteral(
         "--!strict\nlocal env = require(\"@s/env\")\n"
         "local native = require(\"@b/winghex\")\n"
@@ -1083,6 +1283,71 @@ static void testSystemLibraryDeclarations() {
         {uri, positionOf(valid, "icons.Id.CopyHex", 9), std::nullopt}, nullptr);
     require(hasCompletion(completions, QStringLiteral("CopyHex")),
             "icon enum completion unavailable");
+    server.onCloseDocument(uri);
+    const auto ribbonSource =
+        QStringLiteral("--!strict\nlocal ribbon = require(\"@s/ribbon\")\n"
+                       "local button: ribbon.ToolButton = "
+                       "ribbon.create_tool_button(\"Inspect\")\n"
+                       "button:set_text(\"Ready\")\n");
+    auto incompleteRibbonSource = ribbonSource;
+    incompleteRibbonSource.replace(QStringLiteral("@s/ribbon\""),
+                                   QStringLiteral("@s/ribbo"));
+    QEventLoop analysis;
+    quint64 revision = 0;
+    QObject::connect(&server, &LuauLanguageServer::sigOnPublishDiagnostic,
+                     &analysis,
+                     [&](const lsp::DocumentUri &reported,
+                         const QVector<lsp::Diagnostic> &, quint64 version) {
+                         if (reported == uri) {
+                             revision = version;
+                             analysis.quit();
+                         }
+                     });
+    const auto analyze =
+        [&](const QString &source, quint64 version,
+            std::optional<lsp::CompletionParams> completion = {}) {
+            revision = 0;
+            server.postDocumentAnalysis(uri, source, version);
+            QFuture<QVector<lsp::CompletionItem>> completions;
+            if (completion) {
+                completions = server.requestCompletion(*completion, nullptr);
+            }
+            QTimer timeout;
+            timeout.setSingleShot(true);
+            QObject::connect(&timeout, &QTimer::timeout, &analysis,
+                             &QEventLoop::quit);
+            timeout.start(5000);
+            analysis.exec();
+            require(revision == version,
+                    "diagnostics lost the document revision");
+            if (completion) {
+                require(
+                    completions.isFinished() &&
+                        hasCompletion(completions.result(),
+                                      QStringLiteral("set_text")),
+                    "fragment completion did not return the imported method");
+            }
+        };
+    analyze(incompleteRibbonSource, 1);
+    require(!diagnostics.isEmpty(),
+            "incomplete import did not report an error");
+    for (const auto &diagnostic : diagnostics) {
+        require(diagnostic.message.startsWith(QLatin1String("SyntaxError:")),
+                "type error leaked from a syntax recovery tree");
+    }
+    analyze(ribbonSource, 2);
+    require(diagnostics.isEmpty(), "Ribbon type did not resolve after an edit");
+    auto editedRibbonSource = ribbonSource;
+    editedRibbonSource.replace(QStringLiteral("Ready"),
+                               QStringLiteral("Hello"));
+    analyze(editedRibbonSource, 3,
+            lsp::CompletionParams{
+                uri, positionOf(editedRibbonSource, "button:set_text", 10),
+                lsp::CompletionParams::Context{
+                    lsp::CompletionTriggerKind::TriggerCharacter,
+                    QStringLiteral(":")}});
+    require(diagnostics.isEmpty(),
+            "fragment completion lost the full document's imported types");
     server.onCloseDocument(uri);
     document.setPlainText(
         QStringLiteral("--!strict\nlocal bytes = require(\"@s/bytes\")\nlocal "
@@ -1117,6 +1382,7 @@ int main(int argc, char **argv) {
             testDefinitionsAndOverloads();
         }
         if (scenario.isEmpty() || scenario == QLatin1String("modules")) {
+            testRepositoryConfigurations();
             testRequiredModuleUpdates();
             testRequirePathCompletion();
             testBuiltinRequirePathCompletion();

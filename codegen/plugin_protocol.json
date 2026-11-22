@@ -37,7 +37,7 @@
     {
       "name": "plugin_icon",
       "arguments": [],
-      "returns": "(string | ustring)?",
+      "returns": "(string | ustring | host.Icon)?",
       "required": false,
       "device_only": false,
       "synchronous": true
@@ -188,7 +188,7 @@
     {
       "name": "supported_file_icon",
       "arguments": [],
-      "returns": "(string | ustring)?",
+      "returns": "(string | ustring | host.Icon)?",
       "required": false,
       "device_only": true,
       "synchronous": true

@@ -28,10 +28,24 @@ bool invokeScriptService(PluginSystem &system, const QObject *sender,
                          const QString &puid, const QByteArray &method,
                          QMetaType returnType, const QVariantList &arguments,
                          QVariant &result) {
+    if (!returnType.isValid()) {
+        return false;
+    }
+    QVariant output;
+    void *destination = nullptr;
+    if (returnType == QMetaType::fromType<QVariant>()) {
+        destination = &output;
+    } else if (returnType.id() != QMetaType::Void) {
+        output = QVariant(returnType);
+        if (!output.isValid()) {
+            return false;
+        }
+        destination = output.data();
+    }
     QList<const void *> data;
     QList<const char *> names;
     QList<const QtPrivate::QMetaTypeInterface *> types;
-    data.append(result.isValid() ? result.data() : nullptr);
+    data.append(destination);
     names.append(returnType.name());
     types.append(returnType.iface());
     for (const auto &argument : arguments) {
@@ -43,11 +57,15 @@ bool invokeScriptService(PluginSystem &system, const QObject *sender,
     data.append(nullptr);
     names.append("void");
     types.append(QMetaType::fromType<void>().iface());
-    return system.invokeServiceImpl(
-        sender, puid,
-        std::make_tuple(method.constData(), Qt::DirectConnection, count,
-                        data.constData(), names.constData(),
-                        types.constData()));
+    if (!system.invokeServiceImpl(
+            sender, puid,
+            std::make_tuple(method.constData(), Qt::DirectConnection, count,
+                            data.constData(), names.constData(),
+                            types.constData()))) {
+        return false;
+    }
+    result = std::move(output);
+    return true;
 }
 
 bool invokeScriptPluginService(ScriptPluginRuntime &runtime,

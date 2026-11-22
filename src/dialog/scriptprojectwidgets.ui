@@ -1,0 +1,647 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ProjectDialog</class>
+ <widget name="content" class="QWidget">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>680</width>
+    <height>480</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Project properties</string>
+  </property>
+  <layout name="verticalLayout" class="QVBoxLayout">
+   <item>
+    <widget name="tabs" class="QTabWidget">
+     <widget name="generalTab" class="QWidget">
+      <attribute name="title">
+       <string>General</string>
+      </attribute>
+      <layout name="generalTabLayout" class="QVBoxLayout">
+       <item>
+        <layout name="generalForm" class="QFormLayout">
+         <property name="fieldGrowthPolicy">
+          <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+         </property>
+         <property name="rowWrapPolicy">
+          <enum>QFormLayout::WrapLongRows</enum>
+         </property>
+         <item row="0" column="0">
+          <widget name="locationLabel" class="QLabel">
+           <property name="text">
+            <string>Project file</string>
+           </property>
+           <property name="buddy">
+            <cstring>location</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget name="location" class="QLineEdit">
+           <property name="accessibleName">
+            <string>Project file</string>
+           </property>
+           <property name="readOnly">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget name="nameLabel" class="QLabel">
+           <property name="text">
+            <string>Name</string>
+           </property>
+           <property name="buddy">
+            <cstring>name</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget name="name" class="QLineEdit">
+           <property name="accessibleName">
+            <string>Name</string>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="0">
+          <widget name="idLabel" class="QLabel">
+           <property name="text">
+            <string>Package ID</string>
+           </property>
+           <property name="buddy">
+            <cstring>id</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="1">
+          <widget name="id" class="QLineEdit">
+           <property name="accessibleName">
+            <string>Package ID</string>
+           </property>
+          </widget>
+         </item>
+         <item row="3" column="0">
+          <widget name="versionLabel" class="QLabel">
+           <property name="text">
+            <string>Version</string>
+           </property>
+           <property name="buddy">
+            <cstring>version</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="3" column="1">
+          <widget name="version" class="QLineEdit">
+           <property name="accessibleName">
+            <string>Version</string>
+           </property>
+          </widget>
+         </item>
+         <item row="4" column="0">
+          <widget name="authorLabel" class="QLabel">
+           <property name="text">
+            <string>Author</string>
+           </property>
+           <property name="buddy">
+            <cstring>author</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="4" column="1">
+          <widget name="author" class="QLineEdit">
+           <property name="accessibleName">
+            <string>Author</string>
+           </property>
+          </widget>
+         </item>
+         <item row="5" column="0">
+          <widget name="homepageLabel" class="QLabel">
+           <property name="text">
+            <string>Homepage</string>
+           </property>
+           <property name="buddy">
+            <cstring>homepage</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="5" column="1">
+          <widget name="homepage" class="QLineEdit">
+           <property name="accessibleName">
+            <string>Homepage</string>
+           </property>
+          </widget>
+         </item>
+         <item row="6" column="0">
+          <widget name="descriptionLabel" class="QLabel">
+           <property name="text">
+            <string>Description</string>
+           </property>
+           <property name="buddy">
+            <cstring>description</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="6" column="1">
+          <widget name="description" class="QLineEdit">
+           <property name="accessibleName">
+            <string>Description</string>
+           </property>
+          </widget>
+         </item>
+         <item row="7" column="0">
+          <widget name="kindLabel" class="QLabel">
+           <property name="text">
+            <string>Project type</string>
+           </property>
+           <property name="buddy">
+            <cstring>kind</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="7" column="1">
+          <widget name="kind" class="QComboBox">
+           <property name="accessibleName">
+            <string>Project type</string>
+           </property>
+           <item>
+            <property name="text">
+             <string>Script</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>Plugin</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>Device plugin</string>
+            </property>
+           </item>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <spacer name="generalSpace">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
+     <widget name="scriptsTab" class="QWidget">
+      <attribute name="title">
+       <string>Scripts</string>
+      </attribute>
+      <layout name="scriptsTabLayout" class="QVBoxLayout">
+       <item>
+        <layout name="scriptsForm" class="QFormLayout">
+         <property name="fieldGrowthPolicy">
+          <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+         </property>
+         <property name="rowWrapPolicy">
+          <enum>QFormLayout::WrapLongRows</enum>
+         </property>
+         <item row="0" column="0">
+          <widget name="entryLabel" class="QLabel">
+           <property name="text">
+            <string>Entry script</string>
+           </property>
+           <property name="buddy">
+            <cstring>entry</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <layout name="entryRow" class="QHBoxLayout">
+           <item>
+            <widget name="entry" class="QLineEdit">
+             <property name="accessibleName">
+              <string>Entry script</string>
+             </property>
+             <property name="placeholderText">
+              <string>Search project scripts</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget name="chooseEntry" class="QPushButton">
+             <property name="text">
+              <string notr="true">...</string>
+             </property>
+             <property name="toolTip">
+              <string>Entry script</string>
+             </property>
+             <property name="accessibleName">
+              <string>Entry script</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget name="scriptsLabel" class="QLabel">
+         <property name="text">
+          <string>Explicit scripts</string>
+         </property>
+         <property name="buddy">
+          <cstring>scripts</cstring>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget name="scripts" class="QListWidget">
+         <property name="accessibleName">
+          <string>Explicit scripts</string>
+         </property>
+         <property name="selectionMode">
+          <enum>QAbstractItemView::ExtendedSelection</enum>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout name="scriptsActions" class="QHBoxLayout">
+         <item>
+          <widget name="scriptsAdd" class="QPushButton">
+           <property name="text">
+            <string>Add...</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget name="scriptsRemove" class="QPushButton">
+           <property name="text">
+            <string>Remove</string>
+           </property>
+           <property name="enabled">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="scriptsSpace">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+     <widget name="resourcesTab" class="QWidget">
+      <attribute name="title">
+       <string>Resources</string>
+      </attribute>
+      <layout name="resourcesTabLayout" class="QVBoxLayout">
+       <item>
+        <layout name="resourcesForm" class="QFormLayout">
+         <property name="fieldGrowthPolicy">
+          <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+         </property>
+         <property name="rowWrapPolicy">
+          <enum>QFormLayout::WrapLongRows</enum>
+         </property>
+         <item row="0" column="0">
+          <widget name="iconLabel" class="QLabel">
+           <property name="text">
+            <string>Icon resource</string>
+           </property>
+           <property name="buddy">
+            <cstring>icon</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <layout name="iconRow" class="QHBoxLayout">
+           <item>
+            <widget name="icon" class="QLineEdit">
+             <property name="accessibleName">
+              <string>Icon resource</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget name="iconBrowse" class="QPushButton">
+             <property name="text">
+              <string notr="true">...</string>
+             </property>
+             <property name="toolTip">
+              <string>Icon resource</string>
+             </property>
+             <property name="accessibleName">
+              <string>Icon resource</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item row="1" column="0">
+          <widget name="readmeLabel" class="QLabel">
+           <property name="text">
+            <string>README resource</string>
+           </property>
+           <property name="buddy">
+            <cstring>readme</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <layout name="readmeRow" class="QHBoxLayout">
+           <item>
+            <widget name="readme" class="QLineEdit">
+             <property name="accessibleName">
+              <string>README resource</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget name="readmeBrowse" class="QPushButton">
+             <property name="text">
+              <string notr="true">...</string>
+             </property>
+             <property name="toolTip">
+              <string>README resource</string>
+             </property>
+             <property name="accessibleName">
+              <string>README resource</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item row="2" column="0">
+          <widget name="licenseLabel" class="QLabel">
+           <property name="text">
+            <string>License resource</string>
+           </property>
+           <property name="buddy">
+            <cstring>license</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="1">
+          <layout name="licenseRow" class="QHBoxLayout">
+           <item>
+            <widget name="license" class="QLineEdit">
+             <property name="accessibleName">
+              <string>License resource</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget name="licenseBrowse" class="QPushButton">
+             <property name="text">
+              <string notr="true">...</string>
+             </property>
+             <property name="toolTip">
+              <string>License resource</string>
+             </property>
+             <property name="accessibleName">
+              <string>License resource</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget name="resourcesLabel" class="QLabel">
+         <property name="text">
+          <string>Resource directories</string>
+         </property>
+         <property name="buddy">
+          <cstring>resources</cstring>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget name="resources" class="QListWidget">
+         <property name="accessibleName">
+          <string>Resource directories</string>
+         </property>
+         <property name="selectionMode">
+          <enum>QAbstractItemView::ExtendedSelection</enum>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout name="resourcesActions" class="QHBoxLayout">
+         <item>
+          <widget name="resourcesAdd" class="QPushButton">
+           <property name="text">
+            <string>Add...</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget name="resourcesRemove" class="QPushButton">
+           <property name="text">
+            <string>Remove</string>
+           </property>
+           <property name="enabled">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="resourcesSpace">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+     <widget name="buildTab" class="QWidget">
+      <attribute name="title">
+       <string>Build</string>
+      </attribute>
+      <layout name="buildTabLayout" class="QVBoxLayout">
+       <item>
+        <layout name="buildForm" class="QFormLayout">
+         <property name="fieldGrowthPolicy">
+          <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+         </property>
+         <property name="rowWrapPolicy">
+          <enum>QFormLayout::WrapLongRows</enum>
+         </property>
+         <item row="0" column="0">
+          <widget name="optimizationLabel" class="QLabel">
+           <property name="text">
+            <string>Optimization</string>
+           </property>
+           <property name="buddy">
+            <cstring>optimization</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget name="optimization" class="QComboBox">
+           <property name="accessibleName">
+            <string>Optimization</string>
+           </property>
+           <item>
+            <property name="text">
+             <string>Disabled</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>Balanced</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>More aggressive</string>
+            </property>
+           </item>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget name="debugLabel" class="QLabel">
+           <property name="text">
+            <string>Debug information</string>
+           </property>
+           <property name="buddy">
+            <cstring>debug</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget name="debug" class="QComboBox">
+           <property name="accessibleName">
+            <string>Debug information</string>
+           </property>
+           <item>
+            <property name="text">
+             <string>None</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>Line information</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>Full debug information</string>
+            </property>
+           </item>
+          </widget>
+         </item>
+         <item row="2" column="0">
+          <widget name="packageModeLabel" class="QLabel">
+           <property name="text">
+            <string>Bundle contents</string>
+           </property>
+           <property name="buddy">
+            <cstring>packageMode</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="1">
+          <widget name="packageMode" class="QComboBox">
+           <property name="accessibleName">
+            <string>Bundle contents</string>
+           </property>
+           <item>
+            <property name="text">
+             <string>Source scripts</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>Compiled bytecode</string>
+            </property>
+           </item>
+          </widget>
+         </item>
+         <item row="3" column="0">
+          <widget name="certificateLabel" class="QLabel">
+           <property name="text">
+            <string>Certificate fingerprint</string>
+           </property>
+           <property name="buddy">
+            <cstring>certificate</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="3" column="1">
+          <widget name="certificate" class="QComboBox">
+           <property name="accessibleName">
+            <string>Certificate fingerprint</string>
+           </property>
+           <property name="editable">
+            <bool>true</bool>
+           </property>
+           <property name="insertPolicy">
+            <enum>QComboBox::NoInsert</enum>
+           </property>
+           <property name="minimumContentsLength">
+            <number>24</number>
+           </property>
+           <property name="sizeAdjustPolicy">
+            <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <spacer name="buildSpace">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
+     <widget name="pluginTab" class="QWidget">
+      <attribute name="title">
+       <string>Plugin metadata</string>
+      </attribute>
+      <layout name="pluginTabLayout" class="QVBoxLayout">
+       <item>
+        <widget name="pluginLabel" class="QLabel">
+         <property name="text">
+          <string>Additional plugin metadata (JSON)</string>
+         </property>
+         <property name="buddy">
+          <cstring>plugin</cstring>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget name="plugin" class="QPlainTextEdit">
+         <property name="accessibleName">
+          <string>Additional plugin metadata (JSON)</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+   <item>
+    <widget name="buttons" class="QDialogButtonBox">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::Ok|QDialogButtonBox::Cancel</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources />
+ <connections />
+</ui>

@@ -4,52 +4,40 @@
         <file alias="devs.md">lang/builtin/devs.md</file>
     </qresource>
     <qresource prefix="/com.wingsummer.winghex">
-        <file alias="images/dark/close.svg">theme/dark/dialog-close.svg</file>
-        <file alias="images/light/close.svg">theme/light/dialog-close.svg</file>
-        <file alias="images/dark/menu.svg">theme/dark/menu.svg</file>
-        <file alias="images/light/menu.svg">theme/light/menu.svg</file>
-        <file alias="images/dark/arrow-right.svg">theme/dark/right-arrow.svg</file>
-        <file alias="images/light/arrow-right.svg">theme/light/right-arrow.svg</file>
-        <file alias="images/dark/arrow-left.svg">theme/dark/left-arrow.svg</file>
-        <file alias="images/light/arrow-left.svg">theme/light/left-arrow.svg</file>
-        <file alias="images/dark/apply.svg">theme/dark/dialog-apply.svg</file>
-        <file alias="images/light/apply.svg">theme/light/dialog-apply.svg</file>
-        <file alias="images/dark/apply-all.svg">theme/dark/dialog-yes-to-all.svg</file>
-        <file alias="images/light/apply-all.svg">theme/light/dialog-yes-to-all.svg</file>
-        <file alias="images/dark/arrow-up.svg">theme/dark/up-arrow.svg</file>
-        <file alias="images/light/arrow-up.svg">theme/light/up-arrow.svg</file>
-        <file alias="images/dark/arrow-down.svg">theme/dark/down-arrow.svg</file>
-        <file alias="images/light/arrow-down.svg">theme/light/down-arrow.svg</file>
+        <file>images/address.svg</file>
+        <file>images/application-root.svg</file>
+        <file>images/application.svg</file>
         <file>images/author.jpg</file>
         <file>images/author.svg</file>
-        <file>images/search.svg</file>
         <file>images/bookmark.svg</file>
-        <file>images/clear-bookmarks.svg</file>
-        <file>images/delete-bookmark.svg</file>
-        <file>images/overwrite-allowed.svg</file>
-        <file>images/certificate.svg</file>
+        <file>images/breakpoint-hit.svg</file>
+        <file>images/breakpoint.svg</file>
         <file>images/certificate-file.svg</file>
+        <file>images/certificate.svg</file>
+        <file>images/checksum.svg</file>
+        <file>images/clear-bookmarks.svg</file>
         <file>images/clear-history.svg</file>
+        <file>images/clear-metadata.svg</file>
         <file>images/clone.svg</file>
-        <file>images/compare.svg</file>
-        <file>images/compare-swap.svg</file>
-        <file>images/compare-horizontal.svg</file>
-        <file>images/compare-vertical.svg</file>
-        <file>images/first-difference.svg</file>
-        <file>images/last-difference.svg</file>
-        <file>images/sync-scroll.svg</file>
-        <file>images/compare-stop.svg</file>
         <file>images/close-file.svg</file>
-        <file>images/format-code.svg</file>
+        <file>images/close-folder.svg</file>
+        <file>images/color-palette.svg</file>
+        <file>images/column-info.svg</file>
+        <file>images/compare-horizontal.svg</file>
+        <file>images/compare-stop.svg</file>
+        <file>images/compare-swap.svg</file>
+        <file>images/compare-vertical.svg</file>
+        <file>images/compare.svg</file>
+        <file>images/compile-script.svg</file>
         <file>images/console.svg</file>
         <file>images/convert-project.svg</file>
-        <file>images/copy.svg</file>
         <file>images/copy-hex.svg</file>
+        <file>images/copy.svg</file>
         <file>images/crash.svg</file>
-        <file>images/cut.svg</file>
+        <file>images/current-line.svg</file>
         <file>images/cut-hex.svg</file>
+        <file>images/cut.svg</file>
         <file>images/debug-continue.svg</file>
-        <file>images/debug.svg</file>
         <file>images/debug-pause.svg</file>
         <file>images/debug-restart.svg</file>
         <file>images/debug-run.svg</file>
@@ -57,92 +45,92 @@
         <file>images/debug-step-out.svg</file>
         <file>images/debug-step-over.svg</file>
         <file>images/debug-stop.svg</file>
-        <file>images/color-palette.svg</file>
+        <file>images/debug.svg</file>
+        <file>images/delete-bookmark.svg</file>
+        <file>images/delete-breakpoints.svg</file>
+        <file>images/delete-layout.svg</file>
+        <file>images/delete-metadata.svg</file>
         <file>images/delete.svg</file>
-        <file>images/device.svg</file>
         <file>images/device-disabled.svg</file>
+        <file>images/device.svg</file>
+        <file>images/edit-metadata.svg</file>
         <file>images/edit.svg</file>
         <file>images/encoding.svg</file>
+        <file>images/error.svg</file>
         <file>images/exit.svg</file>
+        <file>images/export-layout.svg</file>
         <file>images/export.svg</file>
+        <file>images/file-manager.svg</file>
         <file>images/file.svg</file>
-        <file>images/fill.svg</file>
         <file>images/fill-zero.svg</file>
+        <file>images/fill.svg</file>
         <file>images/find.svg</file>
+        <file>images/first-difference.svg</file>
+        <file>images/format-code.svg</file>
         <file>images/full-screen.svg</file>
-        <file>images/tools.svg</file>
         <file>images/go-to.svg</file>
         <file>images/hex-width.svg</file>
-        <file>images/application.svg</file>
-        <file>images/application-root.svg</file>
+        <file>images/hide-metadata.svg</file>
         <file>images/information.svg</file>
-        <file>images/location.svg</file>
+        <file>images/inspect-qt-log.svg</file>
+        <file>images/last-difference.svg</file>
         <file>images/layout.svg</file>
-        <file>images/delete-layout.svg</file>
-        <file>images/export-layout.svg</file>
+        <file>images/line-info.svg</file>
+        <file>images/location.svg</file>
         <file>images/locked.svg</file>
-        <file>images/read-only-lock.svg</file>
         <file>images/log.svg</file>
         <file>images/luau.svg</file>
-        <file>images/address.svg</file>
-        <file>images/column-info.svg</file>
-        <file>images/line-info.svg</file>
-        <file>images/string.svg</file>
         <file>images/mark.svg</file>
-        <file>images/metadata.svg</file>
-        <file>images/clear-metadata.svg</file>
-        <file>images/delete-metadata.svg</file>
-        <file>images/edit-metadata.svg</file>
         <file>images/metadata-hidden.svg</file>
-        <file>images/hide-metadata.svg</file>
-        <file>images/show-metadata.svg</file>
+        <file>images/metadata.svg</file>
         <file>images/new.svg</file>
-        <file>images/open-project.svg</file>
         <file>images/open-file.svg</file>
         <file>images/open-other.svg</file>
+        <file>images/open-project.svg</file>
         <file>images/other.svg</file>
-        <file>images/paste.svg</file>
+        <file>images/overwrite-allowed.svg</file>
+        <file>images/overwrite-forbidden.svg</file>
         <file>images/paste-hex.svg</file>
-        <file>images/plugin.svg</file>
+        <file>images/paste.svg</file>
         <file>images/plugin-disabled.svg</file>
+        <file>images/plugin-settings.svg</file>
+        <file>images/plugin.svg</file>
         <file>images/project.svg</file>
         <file>images/qt.svg</file>
-        <file>images/inspect-qt-log.svg</file>
+        <file>images/read-only-lock.svg</file>
         <file>images/read-only.svg</file>
         <file>images/recent.svg</file>
         <file>images/redo.svg</file>
         <file>images/refresh.svg</file>
         <file>images/reload.svg</file>
         <file>images/replace.svg</file>
-        <file>images/save.svg</file>
-        <file>images/save-as.svg</file>
-        <file>images/saved.svg</file>
-        <file>images/save-selection.svg</file>
-        <file>images/scale.svg</file>
         <file>images/reset-scale.svg</file>
-        <file>images/script.svg</file>
-        <file>images/breakpoint.svg</file>
-        <file>images/delete-breakpoints.svg</file>
-        <file>images/error.svg</file>
-        <file>images/breakpoint-hit.svg</file>
-        <file>images/current-line.svg</file>
-        <file>images/toggle-breakpoint.svg</file>
-        <file>images/warning.svg</file>
+        <file>images/save-all.svg</file>
+        <file>images/save-as.svg</file>
+        <file>images/save-selection.svg</file>
+        <file>images/save.svg</file>
+        <file>images/saved.svg</file>
+        <file>images/scale.svg</file>
         <file>images/script-folder.svg</file>
-        <file>images/user-script-folder.svg</file>
+        <file>images/script-project-folder.svg</file>
         <file>images/script-settings.svg</file>
+        <file>images/script.svg</file>
+        <file>images/search.svg</file>
         <file>images/settings.svg</file>
-        <file>images/plugin-settings.svg</file>
-        <file>images/file-manager.svg</file>
+        <file>images/show-metadata.svg</file>
         <file>images/software.svg</file>
         <file>images/sponsor.svg</file>
+        <file>images/string.svg</file>
         <file>images/structure.svg</file>
-        <file>images/checksum.svg</file>
+        <file>images/sync-scroll.svg</file>
+        <file>images/toggle-breakpoint.svg</file>
+        <file>images/tools.svg</file>
         <file>images/undo.svg</file>
         <file>images/unlocked.svg</file>
-        <file>images/overwrite-forbidden.svg</file>
         <file>images/unsaved.svg</file>
         <file>images/update.svg</file>
+        <file>images/user-script-folder.svg</file>
+        <file>images/warning.svg</file>
         <file>images/watch.svg</file>
         <file>images/wiki.svg</file>
         <file>images/window.svg</file>
@@ -152,6 +140,22 @@
         <file>src/TESTCODE.luau</file>
         <file>src/WingCloudStudio.crt</file>
         <file>src/components.md</file>
+        <file alias="images/dark/apply.svg">theme/dark/dialog-apply.svg</file>
+        <file alias="images/dark/close.svg">theme/dark/dialog-close.svg</file>
+        <file alias="images/dark/apply-all.svg">theme/dark/dialog-yes-to-all.svg</file>
+        <file alias="images/dark/arrow-down.svg">theme/dark/down-arrow.svg</file>
+        <file alias="images/dark/arrow-left.svg">theme/dark/left-arrow.svg</file>
+        <file alias="images/dark/menu.svg">theme/dark/menu.svg</file>
+        <file alias="images/dark/arrow-right.svg">theme/dark/right-arrow.svg</file>
+        <file alias="images/dark/arrow-up.svg">theme/dark/up-arrow.svg</file>
+        <file alias="images/light/apply.svg">theme/light/dialog-apply.svg</file>
+        <file alias="images/light/close.svg">theme/light/dialog-close.svg</file>
+        <file alias="images/light/apply-all.svg">theme/light/dialog-yes-to-all.svg</file>
+        <file alias="images/light/arrow-down.svg">theme/light/down-arrow.svg</file>
+        <file alias="images/light/arrow-left.svg">theme/light/left-arrow.svg</file>
+        <file alias="images/light/menu.svg">theme/light/menu.svg</file>
+        <file alias="images/light/arrow-right.svg">theme/light/right-arrow.svg</file>
+        <file alias="images/light/arrow-up.svg">theme/light/up-arrow.svg</file>
     </qresource>
     <qresource prefix="/qeditor">
         <file alias="copy.svg">images/copy.svg</file>
@@ -169,13 +173,15 @@
         <file>images/completion/color.svg</file>
         <file>images/completion/constant.svg</file>
         <file>images/completion/constructor.svg</file>
-        <file>images/completion/enum.svg</file>
         <file>images/completion/enum-member.svg</file>
+        <file>images/completion/enum.svg</file>
+        <file>images/completion/error.svg</file>
         <file>images/completion/event.svg</file>
         <file>images/completion/field.svg</file>
         <file>images/completion/file.svg</file>
         <file>images/completion/folder.svg</file>
         <file>images/completion/function.svg</file>
+        <file>images/completion/hint.svg</file>
         <file>images/completion/information.svg</file>
         <file>images/completion/interface.svg</file>
         <file>images/completion/keyword.svg</file>
@@ -192,8 +198,6 @@
         <file>images/completion/unit.svg</file>
         <file>images/completion/value.svg</file>
         <file>images/completion/variable.svg</file>
-        <file>images/completion/error.svg</file>
-        <file>images/completion/hint.svg</file>
         <file>images/completion/warn.svg</file>
     </qresource>
     <qresource prefix="/WingScript/Luau/syntax">

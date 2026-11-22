@@ -18,18 +18,17 @@
 #include "scriptmanager.h"
 
 #include <QApplication>
+#include <QDebug>
 #include <QDir>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QMenu>
-#include <QSettings>
+#include <QPixmap>
 
 #include "class/settings/languagemanager.h"
-#include "class/settings/localizedmetadata.h"
 #include "class/settings/settingmanager.h"
 #include "control/common/compositeiconengine.h"
 #include "dbghelper.h"
 #include "dialog/common/wingmessagebox.h"
+#include "dialog/scriptprojectdialog.h"
 #include "scriptchunk.h"
 #include "utilities.h"
 
@@ -57,60 +56,44 @@ ScriptManager::ScriptManager() {
 
 ScriptManager::~ScriptManager() {}
 
-QStringList ScriptManager::getScriptFileNames(const QDir &dir) const {
-    if (!dir.exists()) {
-        return {};
-    }
-    QStringList ret;
-    const auto files = dir.entryInfoList(
-        scriptFileCandidates(QStringLiteral("*")), QDir::Files);
-    for (const auto &info : files) {
-        if (scriptChunkFormat(info.fileName())) {
-            ret << info.absoluteFilePath();
-        }
-    }
-    return ret;
-}
-
-QString ScriptManager::readJsonObjString(const QJsonObject &jobj,
-                                         const QString &key) {
-    return LocalizedMetadata::string(
-        jobj.value(key), LanguageManager::instance().defaultLocale().name());
-}
-
-bool ScriptManager::readJsonObjBool(const QJsonObject &jobj,
-                                    const QString &key) {
-    return jobj.value(key).toBool();
-}
-
 QMenu *ScriptManager::buildUpScriptDirMenu(QWidget *parent,
                                            const ScriptDirMeta &meta,
-                                           const QStringList &files,
                                            bool isSys) {
     auto menu = new QMenu(parent);
-    for (const auto &file : files) {
-        auto name = QFileInfo(file).baseName();
+    menu->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(
+        menu, &QMenu::customContextMenuRequested, menu,
+        [menu, parent](const QPoint &position) {
+            const auto action = menu->actionAt(position);
+            if (action && ScriptFiles::isBundle(action->data().toString())) {
+                ScriptProjectDialog::showBundle(action->data().toString(),
+                                                parent);
+            }
+        });
+    for (const auto &entry : meta.entries) {
+        const auto file = entry.path;
+        const auto name = entry.name;
         auto icon = ThemeManager::instance().standardIcon(
             ThemeManager::StandardIcon::Script);
-        auto &md = meta.usrMeta;
-
-        if (md.contains(name)) {
-            auto d = md[name];
-            name = d.displayName;
-            icon = d.icon;
+        if (!entry.iconData.isEmpty()) {
+            QPixmap pixmap;
+            if (pixmap.loadFromData(entry.iconData)) {
+                icon = QIcon(pixmap);
+            }
         }
 
-        menu->addAction(icon, name, parent, [=] {
+        auto action = menu->addAction(icon, name, parent, [=] {
             if (Utilities::isRoot() && !isSys &&
                 !SettingManager::instance().allowUsrScriptInRoot()) {
                 WingMessageBox::critical(
-                    nullptr, tr("Run script"),
+                    parent, tr("Run script"),
                     tr("User scripts cannot run as root under the current "
                        "security policy."));
                 return;
             }
             ScriptManager::instance().runScript(file);
         });
+        action->setData(file);
     }
     return menu;
 }
@@ -122,13 +105,16 @@ void ScriptManager::setBackgroundRunner(
 
 bool ScriptManager::isScriptFile(const QString &file) {
     QFileInfo info(file);
-    return info.isFile() && scriptChunkFormat(file).has_value() &&
-           (scriptChunkFormat(file) == ScriptChunkFormat::Bytecode ||
-            Utilities::isTextFile(info));
+    const auto type = ScriptFiles::kind(file);
+    return info.isFile() && ((type == ScriptFiles::Kind::Source &&
+                              Utilities::isTextFile(info)) ||
+                             type == ScriptFiles::Kind::ScriptBundle);
 }
 
 bool ScriptManager::isScriptFileSuffix(const QString &suffix) {
-    return scriptChunkFormat(QStringLiteral("script.") + suffix).has_value();
+    const auto type = ScriptFiles::kind(QStringLiteral("script.") + suffix);
+    return type == ScriptFiles::Kind::Source ||
+           type == ScriptFiles::Kind::ScriptBundle;
 }
 
 QStringList ScriptManager::sysScriptsDbCats() const {
@@ -136,167 +122,57 @@ QStringList ScriptManager::sysScriptsDbCats() const {
 }
 
 QStringList ScriptManager::getUsrScriptFileNames(const QString &cat) const {
-    QDir scriptDir(m_usrScriptsPath);
-    if (!scriptDir.exists()) {
-        return {};
+    QStringList files;
+    for (const auto &entry : m_usrDirMetas.value(cat).entries) {
+        files.append(entry.path);
     }
-    scriptDir.cd(cat);
-    return getScriptFileNames(scriptDir);
+    return files;
 }
 
 QStringList ScriptManager::getSysScriptFileNames(const QString &cat) const {
-    QDir scriptDir(m_sysScriptsPath);
-    if (!scriptDir.exists()) {
-        return {};
+    QStringList files;
+    for (const auto &entry : m_sysDirMetas.value(cat).entries) {
+        files.append(entry.path);
     }
-    scriptDir.cd(cat);
-    return getScriptFileNames(scriptDir);
+    return files;
 }
 
 void ScriptManager::refreshUsrScriptsDbCats() {
-    m_usrScriptsDbCats.clear();
-
-    QDir scriptDir(m_usrScriptsPath);
-    if (!scriptDir.exists()) {
-        QDir().mkpath(m_usrScriptsPath);
-    } else {
-        const auto dirs =
-            scriptDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
-        for (const auto &info : dirs) {
-            QDir dir(info.absoluteFilePath());
-            auto files = dir.entryList(
-                scriptFileCandidates(QStringLiteral("*")), QDir::Files);
-            m_usrScriptsDbCats << info.baseName();
-            auto meta = ensureDirMeta(info);
-            meta.isSys = false;
-            meta.isEmptyDir = files.isEmpty();
-            m_usrDirMetas.insert(info.baseName(), meta);
-        }
-    }
+    refreshRepositories(m_usrScriptsPath, false, m_usrScriptsDbCats,
+                        m_usrDirMetas);
 }
 
 void ScriptManager::refreshSysScriptsDbCats() {
-    m_sysScriptsDbCats.clear();
-
-    QDir sysScriptDir(m_sysScriptsPath);
-    if (sysScriptDir.exists()) {
-        const auto dirs =
-            sysScriptDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
-        for (const auto &info : dirs) {
-            QDir dir(info.absoluteFilePath());
-            auto files = dir.entryList(
-                scriptFileCandidates(QStringLiteral("*")), QDir::Files);
-            m_sysScriptsDbCats << info.baseName();
-            auto meta = ensureDirMeta(info);
-            meta.isSys = true;
-            meta.isEmptyDir = files.isEmpty();
-            m_sysDirMetas.insert(info.baseName(), meta);
-        }
-    }
+    refreshRepositories(m_sysScriptsPath, true, m_sysScriptsDbCats,
+                        m_sysDirMetas);
 }
 
-ScriptManager::ScriptDirMeta
-ScriptManager::ensureDirMeta(const QFileInfo &info) {
-    ScriptDirMeta meta;
-
-    if (!info.isDir()) {
-        return meta;
+void ScriptManager::refreshRepositories(
+    const QString &root, bool isSys, QStringList &categories,
+    QHash<QString, ScriptDirMeta> &metadata) {
+    categories.clear();
+    metadata.clear();
+    const auto locale = LanguageManager::instance().defaultLocale().name();
+    const auto result = ScriptRepository::scan(root, locale);
+    for (const auto &error : result.errors) {
+        qWarning().noquote() << error;
     }
-    QDir base(info.absoluteFilePath());
-    if (!base.exists(QStringLiteral(".wingasmeta"))) {
-        QJsonObject jobj;
-        jobj.insert(QStringLiteral("name"), info.fileName());
-        jobj.insert(QStringLiteral("icon"), QLatin1String());
-        jobj.insert(QStringLiteral("author"), QLatin1String());
-        jobj.insert(QStringLiteral("license"), QLatin1String());
-        jobj.insert(QStringLiteral("homepage"), QLatin1String());
-        jobj.insert(QStringLiteral("comment"), QLatin1String());
-        jobj.insert(QStringLiteral("hexmenu"), false);
-        QFile f(base.absoluteFilePath(QStringLiteral(".wingasmeta")));
-        if (f.open(QFile::WriteOnly | QFile::Text)) {
-            QJsonDocument jdoc(jobj);
-            if (f.write(jdoc.toJson(QJsonDocument::JsonFormat::Indented)) >=
-                0) {
-                f.close();
-            }
-        }
-        meta.name = info.fileName();
-    } else {
-        QFile f(base.absoluteFilePath(QStringLiteral(".wingasmeta")));
-        if (f.open(QFile::ReadOnly | QFile::Text)) {
-            QJsonParseError err;
-            QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
-            if (err.error == QJsonParseError::NoError) {
-                auto jobj = doc.object();
-                auto name = readJsonObjString(jobj, QStringLiteral("name"));
-                if (name.trimmed().isEmpty()) {
-                    name = info.fileName();
-                }
-                meta.name = name;
-                meta.author = readJsonObjString(jobj, QStringLiteral("author"));
-                meta.license =
-                    readJsonObjString(jobj, QStringLiteral("license"));
-                meta.homepage =
-                    readJsonObjString(jobj, QStringLiteral("homepage"));
-                meta.comment =
-                    readJsonObjString(jobj, QStringLiteral("comment"));
-                meta.isContextMenu =
-                    readJsonObjBool(jobj, QStringLiteral("hexmenu"));
-
-                // for icon
-                auto iconPath = readJsonObjString(jobj, QStringLiteral("icon"));
-                if (!iconPath.isEmpty()) {
-                    QFileInfo finfo(base, iconPath);
-                    auto path = finfo.absoluteFilePath();
-                    meta.icon = QIcon(path);
-                }
-            } else {
-                meta.name = info.fileName();
-            }
-        } else {
-            meta.name = info.fileName();
-        }
+    for (const auto &repository : result.repositories) {
+        ScriptDirMeta meta;
+        meta.rawName = repository.rawName;
+        meta.name = repository.name;
+        meta.icon = QIcon(repository.icon);
+        meta.author = repository.author;
+        meta.license = repository.license;
+        meta.homepage = repository.homepage;
+        meta.comment = repository.comment;
+        meta.isContextMenu = repository.hexmenu;
+        meta.isEmptyDir = repository.entries.isEmpty();
+        meta.isSys = isSys;
+        meta.entries = repository.entries;
+        categories.append(meta.rawName);
+        metadata.insert(meta.rawName, meta);
     }
-
-    // loading user custom data
-    if (base.exists(QStringLiteral(".wingmtr"))) {
-        auto langName = LanguageManager::instance().defaultLocale().name();
-        QSettings set(base.absoluteFilePath(QStringLiteral(".wingmtr")),
-                      QSettings::IniFormat);
-        const auto sections = set.childGroups();
-        for (const auto &sec : sections) {
-            set.beginGroup(sec);
-            auto name =
-                set.value(langName, set.value(QStringLiteral("en_US"), sec))
-                    .toString()
-                    .trimmed();
-            if (name.isEmpty()) {
-                name = set.value(QStringLiteral("en_US"), sec)
-                           .toString()
-                           .trimmed();
-            }
-            if (name.isEmpty()) {
-                name = sec;
-            }
-            auto iconPath =
-                set.value(QStringLiteral("icon")).toString().trimmed();
-            QFileInfo finfo(base, iconPath);
-            auto path = finfo.absoluteFilePath();
-            QIcon icon(path);
-            if (icon.isNull()) {
-                icon = ThemeManager::instance().standardIcon(
-                    ThemeManager::StandardIcon::Script);
-            }
-            meta.usrMeta.insert(sec, {icon, name});
-            set.endGroup();
-        }
-    }
-
-    if (meta.name.trimmed().isEmpty()) {
-        meta.name = info.fileName();
-    }
-    meta.rawName = info.fileName();
-    return meta;
 }
 
 ScriptManager::ScriptDirMeta
@@ -327,8 +203,7 @@ ScriptManager::buildUpScriptRunnerContext(RibbonButtonGroup *group,
         }
 
         auto meta = sm.sysDirMeta(cat);
-        auto files = sm.getSysScriptFileNames(cat);
-        if (!files.isEmpty()) {
+        if (!meta.entries.isEmpty()) {
             auto icon = meta.icon;
             if (icon.isNull()) {
                 icon = folder;
@@ -336,9 +211,9 @@ ScriptManager::buildUpScriptRunnerContext(RibbonButtonGroup *group,
                 icon = QIcon(new CompositeIconEngine(icon, folder));
             }
             addPannelAction(group, icon, meta.name,
-                            buildUpScriptDirMenu(group, meta, files, true));
+                            buildUpScriptDirMenu(group, meta, true));
             if (meta.isContextMenu) {
-                auto m = buildUpScriptDirMenu(parent, meta, files, true);
+                auto m = buildUpScriptDirMenu(parent, meta, meta.isSys);
                 m->setTitle(meta.name);
                 m->setIcon(icon);
                 maps << m;
@@ -355,8 +230,7 @@ ScriptManager::buildUpScriptRunnerContext(RibbonButtonGroup *group,
         }
 
         auto meta = sm.usrDirMeta(cat);
-        auto files = sm.getUsrScriptFileNames(cat);
-        if (!files.isEmpty()) {
+        if (!meta.entries.isEmpty()) {
             auto icon = meta.icon;
             if (icon.isNull()) {
                 icon = folder;
@@ -364,10 +238,10 @@ ScriptManager::buildUpScriptRunnerContext(RibbonButtonGroup *group,
                 icon = QIcon(new CompositeIconEngine(icon, folder));
             }
             addPannelAction(group, icon, meta.name,
-                            buildUpScriptDirMenu(group, meta, files, false));
+                            buildUpScriptDirMenu(group, meta, false));
 
             if (meta.isContextMenu) {
-                auto m = buildUpScriptDirMenu(parent, meta, files, true);
+                auto m = buildUpScriptDirMenu(parent, meta, meta.isSys);
                 m->setTitle(meta.name);
                 m->setIcon(icon);
                 maps << m;

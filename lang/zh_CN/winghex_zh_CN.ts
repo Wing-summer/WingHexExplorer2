@@ -38,7 +38,7 @@
 <context>
     <name>AppManager</name>
     <message>
-        <location filename="../../src/class/application/appmanager.cpp" line="+146"/>
+        <location filename="../../src/class/application/appmanager.cpp" line="+147"/>
         <location line="+23"/>
         <source>Error</source>
         <translation>错误</translation>
@@ -55,7 +55,7 @@
         <translation>打开文件</translation>
     </message>
     <message>
-        <location line="+85"/>
+        <location line="+86"/>
         <location line="+16"/>
         <source>This file is already open</source>
         <translation>文件已被打开</translation>
@@ -202,6 +202,14 @@
     </message>
 </context>
 <context>
+    <name>BundleDetails</name>
+    <message>
+        <location filename="../../src/dialog/scriptprojectdialog.ui" line="+14"/>
+        <source>Bundle details</source>
+        <translation>脚本包详情</translation>
+    </message>
+</context>
+<context>
     <name>CheckSumDialog</name>
     <message>
         <location filename="../../src/dialog/checksumdialog.cpp" line="+37"/>
@@ -240,7 +248,7 @@
 <context>
     <name>CodeEdit</name>
     <message>
-        <location filename="../../src/control/editor/codeedit.cpp" line="+325"/>
+        <location filename="../../src/control/editor/codeedit.cpp" line="+323"/>
         <source>Copy</source>
         <translation>复制</translation>
     </message>
@@ -316,7 +324,7 @@
         <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-size:12pt; font-weight:700;&quot;&gt;哎呀！程序崩溃了。请将下面的信息发送给开发者寻求帮助：&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/crashreport.cpp" line="+57"/>
+        <location filename="../../src/dialog/crashreport.cpp" line="+59"/>
         <source>Copy to clipboard</source>
         <translation>数据已拷贝到粘贴板</translation>
     </message>
@@ -1009,7 +1017,7 @@
         <translation>校验和</translation>
     </message>
     <message>
-        <location line="+257"/>
+        <location line="+269"/>
         <source>Untitled</source>
         <translation>未命名</translation>
     </message>
@@ -1383,6 +1391,90 @@
         <source>Select to remove</source>
         <translation>选择删除项目</translation>
     </message>
+    <message>
+        <location filename="../../src/dialog/historydeldialog.cpp" line="+111"/>
+        <source>File path</source>
+        <translation>文件路径</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <location line="+2"/>
+        <location line="+2"/>
+        <location line="+3"/>
+        <location line="+28"/>
+        <source>Type</source>
+        <translation>类型</translation>
+    </message>
+    <message>
+        <location line="-35"/>
+        <source>Script project</source>
+        <translation>脚本项目</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Workspace</source>
+        <translation>工作区</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Script</source>
+        <translation>脚本</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>File size</source>
+        <translation>文件大小</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Last modified</source>
+        <translation>最后修改时间</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Project name</source>
+        <translation>项目名称</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Entry script</source>
+        <translation>入口脚本</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Version</source>
+        <translation>版本</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Status</source>
+        <translation>状态</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>File is missing</source>
+        <translation>文件不存在</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Device</source>
+        <translation>设备</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Device address</source>
+        <translation>设备地址</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Saved cursor position</source>
+        <translation>保存的光标位置</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Line %1, column %2</source>
+        <translation>第 %1 行，第 %2 列</translation>
+    </message>
 </context>
 <context>
     <name>HueColorPickerSlider</name>
@@ -1560,47 +1652,9 @@
     </message>
 </context>
 <context>
-    <name>LuauCompile</name>
-    <message>
-        <location filename="../../tools/luaucompile.cpp" line="+37"/>
-        <source>Compile source to host-compatible Luau bytecode</source>
-        <translation>将源码编译为与宿主兼容的 Luau 字节码</translation>
-    </message>
-    <message>
-        <location line="+4"/>
-        <source>Write raw Luau bytecode</source>
-        <translation>输出原始 Luau 字节码</translation>
-    </message>
-    <message>
-        <location line="+4"/>
-        <source>Optimization level (0-2)</source>
-        <translation>优化级别（0–2）</translation>
-    </message>
-    <message>
-        <location line="+3"/>
-        <source>Debug information level (0-2)</source>
-        <translation>调试信息级别（0–2）</translation>
-    </message>
-    <message>
-        <location line="+5"/>
-        <source>Source file</source>
-        <translation>源码文件</translation>
-    </message>
-    <message>
-        <location line="+10"/>
-        <source>Expected one source file and levels between 0 and 2</source>
-        <translation>请提供一个源码文件，级别须在 0 到 2 之间</translation>
-    </message>
-    <message>
-        <location line="+23"/>
-        <source>Compilation failed</source>
-        <translation>编译失败</translation>
-    </message>
-</context>
-<context>
     <name>LuauLanguageServer</name>
     <message numerus="yes">
-        <location filename="../../src/luau/lsp/luausymbols.cpp" line="+144"/>
+        <location filename="../../src/luau/lsp/luausymbols.cpp" line="+147"/>
         <source> (+%n overload(s))</source>
         <translation>
             <numerusform> （另有 %n 个重载）</numerusform>
@@ -1610,7 +1664,7 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../../src/dialog/mainwindow.cpp" line="+513"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="+509"/>
         <source>File</source>
         <translation>文件</translation>
     </message>
@@ -1627,12 +1681,12 @@
     </message>
     <message>
         <location filename="../../src/dialog/mainwindow.ui" line="+14"/>
-        <location filename="../../src/dialog/mainwindow.cpp" line="+3315"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="+3293"/>
         <source>WingHexExplorer</source>
         <translation>羽云十六进制编辑器</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/mainwindow.cpp" line="-3679"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="-3650"/>
         <source>Position</source>
         <translation>位置</translation>
     </message>
@@ -1642,7 +1696,7 @@
         <translation>选区</translation>
     </message>
     <message>
-        <location line="+336"/>
+        <location line="+329"/>
         <source>Edit</source>
         <translation>编辑</translation>
     </message>
@@ -1665,12 +1719,12 @@
     </message>
     <message>
         <location line="+219"/>
-        <location line="+1060"/>
+        <location line="+1054"/>
         <source>Log</source>
         <translation>日志</translation>
     </message>
     <message>
-        <location line="-977"/>
+        <location line="-971"/>
         <source>Export search results</source>
         <translation>导出搜索结果</translation>
     </message>
@@ -1699,13 +1753,13 @@
         <location line="-592"/>
         <location line="+86"/>
         <location line="+84"/>
-        <location line="+1315"/>
+        <location line="+1307"/>
         <location line="+262"/>
         <source>Copy to clipboard</source>
         <translation>数据已拷贝到粘贴板</translation>
     </message>
     <message>
-        <location line="-1642"/>
+        <location line="-1634"/>
         <source>Little-endian</source>
         <translation>小端</translation>
     </message>
@@ -1740,21 +1794,21 @@
     <message>
         <location line="-388"/>
         <location line="+379"/>
-        <location line="+1196"/>
+        <location line="+1188"/>
         <location line="+8"/>
         <source>Bookmark</source>
         <translation>书签</translation>
     </message>
     <message>
-        <location line="-1886"/>
+        <location line="-1878"/>
         <location line="+433"/>
-        <location line="+3220"/>
+        <location line="+3196"/>
         <location line="+5"/>
         <source>Decoded text</source>
         <translation>解码文本</translation>
     </message>
     <message>
-        <location line="-3200"/>
+        <location line="-3176"/>
         <source>Script console</source>
         <translation>脚本控制台</translation>
     </message>
@@ -1818,12 +1872,12 @@
     <message>
         <location line="+12"/>
         <location line="+339"/>
-        <location line="+24"/>
+        <location line="+17"/>
         <source>General</source>
         <translation>基本</translation>
     </message>
     <message>
-        <location line="-360"/>
+        <location line="-353"/>
         <source>Undo</source>
         <translation>撤销</translation>
     </message>
@@ -1901,12 +1955,12 @@
     </message>
     <message>
         <location line="+4"/>
-        <location line="+1129"/>
+        <location line="+1121"/>
         <source>Fill</source>
         <translation>填充</translation>
     </message>
     <message>
-        <location line="-1125"/>
+        <location line="-1117"/>
         <source>Fill with zeros</source>
         <translation>填充零</translation>
     </message>
@@ -1945,13 +1999,13 @@
         <translation>缩放</translation>
     </message>
     <message>
-        <location line="+1568"/>
-        <location line="+1584"/>
+        <location line="+1560"/>
+        <location line="+1567"/>
         <source>Restoring layout...</source>
         <translation>恢复 Dock 布局</translation>
     </message>
     <message>
-        <location line="-4224"/>
+        <location line="-4199"/>
         <source>Startup complete</source>
         <translation>启动完毕</translation>
     </message>
@@ -1967,12 +2021,12 @@
         <translation>导出结果</translation>
     </message>
     <message>
-        <location line="+3048"/>
+        <location line="+3024"/>
         <source>There is nothing to save</source>
         <translation>没有保存的数据</translation>
     </message>
     <message>
-        <location line="-2864"/>
+        <location line="-2840"/>
         <source>Open device</source>
         <translation>打开设备</translation>
     </message>
@@ -2012,40 +2066,40 @@
         <translation>文件状态</translation>
     </message>
     <message>
-        <location line="-1394"/>
-        <location line="+1398"/>
+        <location line="-1387"/>
+        <location line="+1391"/>
         <source>Saved</source>
         <translation>是否保存</translation>
     </message>
     <message>
-        <location line="+2183"/>
+        <location line="+2161"/>
         <source>Read-only</source>
         <translation>只读</translation>
     </message>
     <message>
-        <location line="-3562"/>
-        <location line="+1388"/>
+        <location line="-3533"/>
+        <location line="+1381"/>
         <source>Editing lock</source>
         <translation>编辑锁定</translation>
     </message>
     <message>
-        <location line="+1346"/>
+        <location line="+1338"/>
         <source>Could not lock editing</source>
         <translation>锁定编辑失败</translation>
     </message>
     <message>
-        <location line="-2723"/>
-        <location line="+1381"/>
+        <location line="-2708"/>
+        <location line="+1374"/>
         <source>File resizing</source>
         <translation>文件大小调整</translation>
     </message>
     <message>
-        <location line="-1209"/>
+        <location line="-1202"/>
         <source>The script engine failed to start and will be automatically disabled.</source>
         <translation>脚本引擎启动失败，将自动禁用该功能。</translation>
     </message>
     <message>
-        <location line="+558"/>
+        <location line="+551"/>
         <source>Unsigned hexadecimal</source>
         <translation>无符号 Hex</translation>
     </message>
@@ -2060,12 +2114,12 @@
         <translation>后台脚本输出</translation>
     </message>
     <message>
-        <location line="+1669"/>
+        <location line="+1661"/>
         <source>Could not lock the file size</source>
         <translation>锁定文件大小失败</translation>
     </message>
     <message>
-        <location line="-1346"/>
+        <location line="-1338"/>
         <source>Window</source>
         <translation>窗体</translation>
     </message>
@@ -2090,7 +2144,7 @@
         <translation>设置基址</translation>
     </message>
     <message>
-        <location line="+864"/>
+        <location line="+856"/>
         <source>Base address</source>
         <translation>基址</translation>
     </message>
@@ -2110,7 +2164,7 @@
         <translation>非法基址输入</translation>
     </message>
     <message>
-        <location line="-873"/>
+        <location line="-865"/>
         <source>Show address column</source>
         <translation>显示地址列</translation>
     </message>
@@ -2146,21 +2200,21 @@
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1379"/>
+        <location line="+1371"/>
         <location line="+8"/>
         <source>Save layout</source>
         <translation>保存布局</translation>
     </message>
     <message>
-        <location line="-2354"/>
-        <location line="+1070"/>
-        <location line="+1382"/>
+        <location line="-2346"/>
+        <location line="+1064"/>
+        <location line="+1380"/>
         <source>Export logs</source>
         <translation>导出日志</translation>
     </message>
     <message>
-        <location line="-2449"/>
-        <location line="+1069"/>
+        <location line="-2441"/>
+        <location line="+1063"/>
         <source>Clear logs</source>
         <translation>清空日志</translation>
     </message>
@@ -2170,27 +2224,22 @@
         <translation>监视 Qt</translation>
     </message>
     <message>
-        <location line="-93"/>
+        <location line="-87"/>
         <source>Script editor</source>
         <translation>脚本编辑器</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Scripts</source>
-        <translation>脚本仓库</translation>
+        <translation>脚本</translation>
     </message>
     <message>
-        <location line="+23"/>
-        <source>Plugin actions</source>
-        <translation>插件功能</translation>
-    </message>
-    <message>
-        <location line="+33"/>
+        <location line="+49"/>
         <source>Plugin settings</source>
         <translation>插件设置</translation>
     </message>
     <message>
-        <location line="+13"/>
+        <location line="+14"/>
         <source>Information</source>
         <translation>信息</translation>
     </message>
@@ -2215,7 +2264,7 @@
         <translation>网页 Wiki</translation>
     </message>
     <message>
-        <location line="-480"/>
+        <location line="-474"/>
         <source>Console script object</source>
         <translation>控制台脚本对象</translation>
     </message>
@@ -2225,27 +2274,27 @@
         <translation>撤销堆栈</translation>
     </message>
     <message>
-        <location line="+472"/>
+        <location line="+466"/>
         <source>About Qt</source>
         <translation>关于 QT</translation>
     </message>
     <message>
-        <location line="+37"/>
+        <location line="+29"/>
         <source>The page ID is empty. Attempting to use the name as the ID.</source>
         <translation>设置页 ID 为空，尝试使用名称作为 ID</translation>
     </message>
     <message>
-        <location line="+11"/>
+        <location line="+16"/>
         <source>Duplicate ID names on the settings page have been ignored during loading.</source>
         <translation>设置页重复的 ID 名称，已忽略加载</translation>
     </message>
     <message>
-        <location line="+110"/>
+        <location line="+96"/>
         <source>Plugin %1 contains a duplicate ID (%2) that is already registered by plugin %3</source>
         <translation>插件 %1 包含重复 ID (%2)，该 ID 已被插件 %3 注册</translation>
     </message>
     <message>
-        <location line="+89"/>
+        <location line="+104"/>
         <location line="+38"/>
         <source>Select file</source>
         <translation>选择文件</translation>
@@ -2257,10 +2306,10 @@
         <location line="+94"/>
         <location line="+98"/>
         <location line="+1137"/>
-        <location line="+74"/>
+        <location line="+60"/>
         <location line="+9"/>
         <location line="+410"/>
-        <location line="+363"/>
+        <location line="+361"/>
         <location line="+11"/>
         <location line="+348"/>
         <location line="+4"/>
@@ -2274,27 +2323,27 @@
         <translation>错误</translation>
     </message>
     <message>
-        <location line="-2592"/>
-        <location line="+2567"/>
+        <location line="-2576"/>
+        <location line="+2551"/>
         <source>The file does not exist.</source>
         <translation>文件不存在！</translation>
     </message>
     <message>
-        <location line="-2563"/>
-        <location line="+2196"/>
+        <location line="-2547"/>
+        <location line="+2180"/>
         <location line="+11"/>
         <location line="+352"/>
         <source>You do not have permission to access this file.</source>
         <translation>因文件权限无法继续！</translation>
     </message>
     <message>
-        <location line="-2548"/>
-        <location line="+2573"/>
+        <location line="-2532"/>
+        <location line="+2557"/>
         <source>An unknown error occurred.</source>
         <translation>未知错误</translation>
     </message>
     <message>
-        <location line="-3498"/>
+        <location line="-3474"/>
         <source>Custom header</source>
         <translation>自定义表头</translation>
     </message>
@@ -2309,7 +2358,7 @@
         <translation>删除布局</translation>
     </message>
     <message>
-        <location line="+377"/>
+        <location line="+369"/>
         <source>Workspace files (*.wingpro)</source>
         <translation>项目文件 (*.wingpro)</translation>
     </message>
@@ -2326,13 +2375,13 @@
     <message>
         <location line="+125"/>
         <location line="+747"/>
-        <location line="+1229"/>
-        <location line="+733"/>
+        <location line="+1213"/>
+        <location line="+740"/>
         <source>Please select the file save location</source>
         <translation>请选择保存文件路径</translation>
     </message>
     <message>
-        <location line="-2625"/>
+        <location line="-2616"/>
         <location line="+262"/>
         <source>Paste failed. Please check permissions or content length</source>
         <translation>粘贴失败，请注意权限或者内容长度</translation>
@@ -2354,8 +2403,8 @@
         <translation>搜索数量已到达上限，结果可能不全，建议请按区段搜索</translation>
     </message>
     <message>
-        <location line="-765"/>
-        <location line="+893"/>
+        <location line="-757"/>
+        <location line="+885"/>
         <source>Bytes per line</source>
         <translation>十六进制行宽</translation>
     </message>
@@ -2400,12 +2449,12 @@
         <translation>日志文件 (*.log)</translation>
     </message>
     <message>
-        <location line="+262"/>
+        <location line="+248"/>
         <source>This edit page has been cloned for editing. Closing it will also close the associated pages. Are you sure to proceed?</source>
         <translation>该编辑页已被克隆编辑，如果关闭，相关联的页也会被关闭，你确认继续吗？</translation>
     </message>
     <message>
-        <location line="+754"/>
+        <location line="+752"/>
         <source>Save workspace</source>
         <translation>保存工作区</translation>
     </message>
@@ -2430,23 +2479,23 @@
         <translation>找不到设备</translation>
     </message>
     <message>
-        <location line="-1214"/>
-        <location line="+1235"/>
+        <location line="-1198"/>
+        <location line="+1219"/>
         <source>Too many files are open.</source>
         <translation>打开的文件过多，无法继续操作！</translation>
     </message>
     <message>
-        <location line="+85"/>
+        <location line="+84"/>
         <source>The editing views are not in the same area. Restoring the layout will disrupt the current simultaneous editing view arrangement. After restoration, they will be merged. Confirm to proceed?</source>
         <translation>编辑视图不在同一区域，恢复布局会破坏现有的同时可见编辑视图的布局，恢复后会合并，确认继续？</translation>
     </message>
     <message>
-        <location line="+74"/>
+        <location line="+82"/>
         <source>A script is still running. Exit anyway?</source>
         <translation>脚本仍在运行，你确定要退出吗？</translation>
     </message>
     <message>
-        <location line="-493"/>
+        <location line="-500"/>
         <source>File saved</source>
         <translation>保存成功</translation>
     </message>
@@ -2456,12 +2505,12 @@
         <translation>保存工作区错误！</translation>
     </message>
     <message>
-        <location line="-1175"/>
+        <location line="-1173"/>
         <source>Warning</source>
         <translation>警告</translation>
     </message>
     <message>
-        <location line="-1408"/>
+        <location line="-1394"/>
         <source>Opening...</source>
         <translation>打开文件中...</translation>
     </message>
@@ -2508,13 +2557,13 @@
     </message>
     <message>
         <location line="+1167"/>
-        <location line="+1591"/>
+        <location line="+1582"/>
         <location line="+30"/>
         <source>Could not save the file.</source>
         <translation>保存失败！</translation>
     </message>
     <message>
-        <location line="-2776"/>
+        <location line="-2767"/>
         <source>Exporting...</source>
         <translation>导出中...</translation>
     </message>
@@ -2573,7 +2622,7 @@
         <translation>查找中...</translation>
     </message>
     <message>
-        <location line="-2265"/>
+        <location line="-2250"/>
         <source>Initializing interface</source>
         <translation>初始化界面</translation>
     </message>
@@ -2624,11 +2673,6 @@
     </message>
     <message>
         <location line="+53"/>
-        <source>Initializing settings</source>
-        <translation>构建设置窗体</translation>
-    </message>
-    <message>
-        <location line="+7"/>
         <source>Initializing plugin widgets</source>
         <translation>启动插件组件</translation>
     </message>
@@ -2678,7 +2722,7 @@
         <translation>访问</translation>
     </message>
     <message>
-        <location line="+167"/>
+        <location line="+160"/>
         <source>Application</source>
         <translation>应用设置</translation>
     </message>
@@ -2698,7 +2742,7 @@
         <translation>设置脚本编辑器、控制台及 Luau 工具</translation>
     </message>
     <message>
-        <location line="+111"/>
+        <location line="+116"/>
         <source>Application settings</source>
         <translation>应用设置</translation>
     </message>
@@ -2708,7 +2752,7 @@
         <translation>脚本环境</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/mainwindow.cpp" line="+332"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="+326"/>
         <source>Export failed.</source>
         <translation>导出失败。</translation>
     </message>
@@ -2771,12 +2815,12 @@
     </message>
     <message>
         <location line="+32"/>
-        <location line="+846"/>
+        <location line="+832"/>
         <source>Select some bytes first</source>
         <translation>没有选区，无法继续的操作</translation>
     </message>
     <message>
-        <location line="-807"/>
+        <location line="-793"/>
         <source>There is no annotation to edit</source>
         <translation>没有可编辑的标注</translation>
     </message>
@@ -2817,12 +2861,12 @@
         <translation>导出搜索结果成功</translation>
     </message>
     <message>
-        <location line="+384"/>
+        <location line="-1043"/>
         <source>[%1|%2] The editor view widget has an unexpected creator</source>
         <translation>[%1|%2] 编辑器视图控件的创建者与预期不符</translation>
     </message>
     <message>
-        <location line="+299"/>
+        <location line="+1712"/>
         <source>The copy limit has been reached</source>
         <translation>已达到复制大小限制</translation>
     </message>
@@ -2842,7 +2886,7 @@
         <translation>文件指纹匹配失败，请确认你打开的文件内容是否被外部修改。</translation>
     </message>
     <message>
-        <location line="+495"/>
+        <location line="+493"/>
         <source>Decode limit reached</source>
         <translation>已达到解码大小限制</translation>
     </message>
@@ -2857,13 +2901,13 @@
         <translation>非法文件格式</translation>
     </message>
     <message>
-        <location line="+306"/>
+        <location line="+313"/>
         <location line="+30"/>
         <source>File saved.</source>
         <translation>文件已保存。</translation>
     </message>
     <message>
-        <location line="-1888"/>
+        <location line="-1879"/>
         <source>Layout saving...</source>
         <translation>布局保存中...</translation>
     </message>
@@ -2903,8 +2947,8 @@
         <translation>当前软件为最新版本</translation>
     </message>
     <message>
-        <location line="-2755"/>
-        <location line="+2750"/>
+        <location line="-2747"/>
+        <location line="+2742"/>
         <source>You are using an outdated version of the software. We recommend downloading the latest release from the GitHub and Gitee repositories.</source>
         <translation>你使用的软件为老版本，建议到 Github 和 Gitee 的仓库发行版下载更新。</translation>
     </message>
@@ -2914,7 +2958,7 @@
         <translation>检查更新中......</translation>
     </message>
     <message>
-        <location line="+203"/>
+        <location line="+189"/>
         <source>You do not have permission to save this file. Exit anyway?</source>
         <translation>因文件权限无法保存，你确认要退出吗？</translation>
     </message>
@@ -2929,7 +2973,7 @@
         <translation>打开文件出现错误（由于权限不足），如下为打开错误的文件：</translation>
     </message>
     <message>
-        <location line="-2448"/>
+        <location line="-2426"/>
         <source>Compare</source>
         <translation>比较</translation>
     </message>
@@ -3182,6 +3226,72 @@
     </message>
 </context>
 <context>
+    <name>PackageDialog</name>
+    <message>
+        <location filename="../../src/dialog/scriptpackagedialog.ui" line="+14"/>
+        <location filename="../../src/dialog/scriptpackagedialog.cpp" line="+86"/>
+        <source>Package</source>
+        <translation>打包</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <location line="+12"/>
+        <location line="+10"/>
+        <location line="+3"/>
+        <source>Output bundle</source>
+        <translation>输出包</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <location line="+10"/>
+        <source>Bundle contents</source>
+        <translation>包内容</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Compile scripts to bytecode</source>
+        <translation>将脚本编译为字节码</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <location line="+12"/>
+        <location line="+10"/>
+        <location line="+3"/>
+        <source>Signing private key</source>
+        <translation>签名私钥</translation>
+    </message>
+    <message>
+        <location line="-10"/>
+        <source>Ed25519 private key (optional)</source>
+        <translation>Ed25519 私钥（可选）</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptpackagedialog.cpp" line="+12"/>
+        <source>Collecting project files...</source>
+        <translation>正在收集项目文件...</translation>
+    </message>
+    <message>
+        <location line="+34"/>
+        <source>Luau bundle (*%1)</source>
+        <translation>Luau 脚本包 (*%1)</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Choose signing private key</source>
+        <translation>选择签名私钥</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>PEM private keys (*.pem);;All files (*)</source>
+        <translation>PEM 私钥 (*.pem);;所有文件 (*)</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Scripts %1 · Resources %2</source>
+        <translation>脚本 %1 · 资源 %2</translation>
+    </message>
+</context>
+<context>
     <name>PluginSettingDialog</name>
     <message>
         <location filename="../../src/settings/pluginsettingdialog.ui" line="+35"/>
@@ -3200,7 +3310,7 @@
     </message>
     <message>
         <location line="+21"/>
-        <location filename="../../src/settings/pluginsettingdialog.cpp" line="+383"/>
+        <location filename="../../src/settings/pluginsettingdialog.cpp" line="+229"/>
         <source>Plugin information</source>
         <translation>插件信息</translation>
     </message>
@@ -3217,7 +3327,7 @@
     </message>
     <message>
         <location line="-44"/>
-        <location filename="../../src/settings/pluginsettingdialog.cpp" line="+8"/>
+        <location filename="../../src/settings/pluginsettingdialog.cpp" line="+0"/>
         <source>Device extension information</source>
         <translation>设备插件信息</translation>
     </message>
@@ -3237,22 +3347,17 @@
         <translation>证书</translation>
     </message>
     <message>
-        <location filename="../../src/settings/pluginsettingdialog.cpp" line="+39"/>
+        <location filename="../../src/settings/pluginsettingdialog.cpp" line="+68"/>
         <source>Plugin</source>
         <translation>插件</translation>
     </message>
     <message>
-        <location line="+113"/>
+        <location line="+178"/>
         <source>ID</source>
         <translation>ID</translation>
     </message>
     <message>
-        <location line="-1"/>
-        <source>Name</source>
-        <translation>名称</translation>
-    </message>
-    <message>
-        <location line="+2"/>
+        <location line="+1"/>
         <source>License</source>
         <translation>协议</translation>
     </message>
@@ -3267,12 +3372,7 @@
         <translation>厂家</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Version</source>
-        <translation>版本</translation>
-    </message>
-    <message>
-        <location line="-67"/>
+        <location line="-131"/>
         <source>Select all</source>
         <translation>全选</translation>
     </message>
@@ -3297,9 +3397,9 @@
         <translation>丢弃修改</translation>
     </message>
     <message>
-        <location line="+76"/>
+        <location line="+140"/>
         <location line="+9"/>
-        <location line="+7"/>
+        <location line="+6"/>
         <source>Cert ID</source>
         <translation>证书 ID</translation>
     </message>
@@ -3314,25 +3414,41 @@
         <translation>说明</translation>
     </message>
     <message>
-        <location line="+4"/>
-        <source>No plugins are currently loaded.</source>
-        <translation>无加载的插件。</translation>
-    </message>
-    <message>
-        <location line="-49"/>
+        <location line="-44"/>
         <source>URL</source>
         <translation>网址</translation>
+    </message>
+    <message>
+        <location line="+110"/>
+        <source>Debugging</source>
+        <translation>调试中</translation>
+    </message>
+    <message>
+        <location line="+41"/>
+        <source>Development project</source>
+        <translation>开发项目</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Script bundle</source>
+        <translation>脚本包</translation>
+    </message>
+    <message>
+        <location line="-2"/>
+        <location line="+2"/>
+        <source>Source</source>
+        <translation>来源</translation>
     </message>
 </context>
 <context>
     <name>PluginSystem</name>
     <message>
-        <location filename="../../src/class/plugin/pluginsystem.cpp" line="+3253"/>
+        <location filename="../../src/class/plugin/pluginsystem.cpp" line="+3268"/>
         <source>Program shutdown canceled:</source>
         <translation>程序关闭被取消：</translation>
     </message>
     <message>
-        <location line="-749"/>
+        <location line="-760"/>
         <location line="+4"/>
         <source>Script registration failed [%1]: %2</source>
         <translation>脚本注册失败 [%1]：%2</translation>
@@ -3343,13 +3459,48 @@
         <translation>脚本注册失败 [%1]</translation>
     </message>
     <message>
-        <location line="+1082"/>
-        <location line="+71"/>
+        <location line="+813"/>
+        <source>A development plugin is already loaded or the project type is invalid.</source>
+        <translation>已有开发插件加载，或项目类型无效。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Invalid plugin metadata or a plugin with this ID is already loaded.</source>
+        <translation>插件元数据无效，或相同 ID 的插件已加载。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Required plugin is not loaded: %1</source>
+        <translation>所需插件未加载：%1</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Could not create temporary plugin settings.</source>
+        <translation>无法创建临时插件设置。</translation>
+    </message>
+    <message>
+        <location line="+44"/>
+        <source>Could not initialize development plugin.</source>
+        <translation>无法初始化开发插件。</translation>
+    </message>
+    <message>
+        <location line="+44"/>
+        <source>Close the device documents opened by this plugin first.</source>
+        <translation>请先关闭此插件打开的设备文档。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Resume the debugger first.</source>
+        <translation>请先恢复调试器执行。</translation>
+    </message>
+    <message>
+        <location line="+330"/>
+        <location line="+75"/>
         <source>Could not load the plugin: invalid plugin name.</source>
         <translation>插件加载失败：非法插件名称！</translation>
     </message>
     <message>
-        <location line="-48"/>
+        <location line="-52"/>
         <source>Could not initialize the plugin.</source>
         <translation>插件加载失败：初始化插件失败！</translation>
     </message>
@@ -3369,7 +3520,7 @@
         <translation>注册插件对象中......</translation>
     </message>
     <message>
-        <location line="+43"/>
+        <location line="+47"/>
         <source>Device extension plugin author:</source>
         <translation>设备拓展插件作者：</translation>
     </message>
@@ -3389,7 +3540,7 @@
         <translation>选择文件</translation>
     </message>
     <message>
-        <location line="+42"/>
+        <location line="+44"/>
         <source>Empty dock widget name:</source>
         <translation>空的贴边组件名：</translation>
     </message>
@@ -3404,7 +3555,7 @@
         <translation>无效空贴边组件：</translation>
     </message>
     <message>
-        <location line="+169"/>
+        <location line="+143"/>
         <source>Certificate bypass requires interactive confirmation</source>
         <translation>跳过证书验证需要交互确认</translation>
     </message>
@@ -3419,14 +3570,300 @@
         <translation>加载插件完毕！</translation>
     </message>
     <message>
-        <location line="-607"/>
+        <location line="-600"/>
         <source>Native plugin [%1] requires restart: %2</source>
         <translation>原生插件 [%1] 需要重启：%2</translation>
     </message>
     <message>
-        <location filename="../../src/class/plugin/pluginloader.cpp" line="+242"/>
+        <location filename="../../src/class/plugin/pluginloader.cpp" line="+252"/>
         <source>Plugin [%1] initialization failed: %2</source>
         <translation>插件 [%1] 初始化失败：%2</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectDialog</name>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="+14"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+173"/>
+        <location line="+17"/>
+        <location line="+17"/>
+        <location line="+12"/>
+        <location line="+141"/>
+        <source>Project properties</source>
+        <translation>项目属性</translation>
+    </message>
+    <message>
+        <location line="+21"/>
+        <location line="+10"/>
+        <source>Project file</source>
+        <translation>项目文件</translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <location line="+10"/>
+        <source>Package ID</source>
+        <translation>包标识符</translation>
+    </message>
+    <message>
+        <location line="-27"/>
+        <location line="+10"/>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <location line="+41"/>
+        <location line="+10"/>
+        <source>Author</source>
+        <translation>作者</translation>
+    </message>
+    <message>
+        <location line="-27"/>
+        <location line="+10"/>
+        <source>Version</source>
+        <translation>版本</translation>
+    </message>
+    <message>
+        <location line="-78"/>
+        <source>General</source>
+        <translation>常规</translation>
+    </message>
+    <message>
+        <location line="+192"/>
+        <location line="+12"/>
+        <location line="+13"/>
+        <location line="+3"/>
+        <source>Entry script</source>
+        <translation>入口脚本</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-29"/>
+        <source>Luau source (*.luau *.lua)</source>
+        <translation>Luau 源码 (*.luau *.lua)</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="+74"/>
+        <location line="+12"/>
+        <location line="+10"/>
+        <location line="+3"/>
+        <source>Icon resource</source>
+        <translation>图标资源</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-207"/>
+        <location line="+3"/>
+        <source>All files (*)</source>
+        <translation>所有文件 (*)</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="+9"/>
+        <location line="+12"/>
+        <location line="+10"/>
+        <location line="+3"/>
+        <source>README resource</source>
+        <translation>说明资源</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-1"/>
+        <source>Documents (*.md *.txt);;All files (*)</source>
+        <translation>文档 (*.md *.txt);;所有文件 (*)</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="+9"/>
+        <location line="+12"/>
+        <location line="+10"/>
+        <location line="+3"/>
+        <source>License resource</source>
+        <translation>许可证资源</translation>
+    </message>
+    <message>
+        <location line="-285"/>
+        <location line="+10"/>
+        <source>Homepage</source>
+        <translation>主页</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <location line="+10"/>
+        <source>Description</source>
+        <translation>描述</translation>
+    </message>
+    <message>
+        <location line="+49"/>
+        <source>Scripts</source>
+        <translation>脚本</translation>
+    </message>
+    <message>
+        <location line="+102"/>
+        <source>Resources</source>
+        <translation>资源</translation>
+    </message>
+    <message>
+        <location line="+167"/>
+        <source>Build</source>
+        <translation>构建</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <location line="+10"/>
+        <source>Optimization</source>
+        <translation>优化</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Disabled</source>
+        <translation>禁用</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Balanced</source>
+        <translation>均衡</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>More aggressive</source>
+        <translation>更积极的优化</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <location line="+10"/>
+        <source>Debug information</source>
+        <translation>调试信息</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+158"/>
+        <source>None</source>
+        <translation>无</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Line information</source>
+        <translation>行号信息</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Full debug information</source>
+        <translation>完整调试信息</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <location line="+10"/>
+        <source>Bundle contents</source>
+        <translation>包内容</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Source scripts</source>
+        <translation>脚本源码</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Compiled bytecode</source>
+        <translation>已编译的字节码</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <location line="+10"/>
+        <source>Certificate fingerprint</source>
+        <translation>证书指纹</translation>
+    </message>
+    <message>
+        <location line="-309"/>
+        <location line="+167"/>
+        <source>Add...</source>
+        <translation>添加...</translation>
+    </message>
+    <message>
+        <location line="-160"/>
+        <location line="+167"/>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+77"/>
+        <source>Choose a file or directory inside the project.</source>
+        <translation>请选择项目内的文件或目录。</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="-277"/>
+        <source>Script</source>
+        <translation>脚本</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Plugin</source>
+        <translation>插件</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Device plugin</source>
+        <translation>设备插件</translation>
+    </message>
+    <message>
+        <location line="-24"/>
+        <location line="+10"/>
+        <source>Project type</source>
+        <translation>项目类型</translation>
+    </message>
+    <message>
+        <location line="+252"/>
+        <location line="+10"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-33"/>
+        <source>Resource directories</source>
+        <translation>资源目录</translation>
+    </message>
+    <message>
+        <location line="-177"/>
+        <location line="+10"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+2"/>
+        <source>Explicit scripts</source>
+        <translation>显式脚本</translation>
+    </message>
+    <message>
+        <location line="+356"/>
+        <location line="+10"/>
+        <source>Additional plugin metadata (JSON)</source>
+        <translation>附加插件元数据（JSON）</translation>
+    </message>
+    <message>
+        <location line="-16"/>
+        <source>Plugin metadata</source>
+        <translation>插件元数据</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-156"/>
+        <source>Additional metadata must be a JSON object.</source>
+        <translation>附加元数据必须是 JSON 对象。</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Project ID and name are required.</source>
+        <translation>必须填写项目标识符和名称。</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="-384"/>
+        <source>Search project scripts</source>
+        <translation>搜索项目脚本</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+64"/>
+        <source>Show project scripts</source>
+        <translation>显示项目脚本</translation>
+    </message>
+    <message>
+        <location line="-35"/>
+        <source>Choose an entry script inside the project.</source>
+        <translation>请选择项目内的入口脚本。</translation>
+    </message>
+    <message>
+        <location line="-145"/>
+        <source>Path does not exist</source>
+        <translation>路径不存在</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Last modified: %1</source>
+        <translation>最后修改时间：%1</translation>
     </message>
 </context>
 <context>
@@ -3637,7 +4074,7 @@
 <context>
     <name>RecentFileManager</name>
     <message>
-        <location filename="../../src/class/file/recentfilemanager.cpp" line="+45"/>
+        <location filename="../../src/class/file/recentfilemanager.cpp" line="+41"/>
         <source>Clear history</source>
         <translation>清空历史</translation>
     </message>
@@ -3649,22 +4086,22 @@
     <message>
         <location line="+8"/>
         <location line="+12"/>
-        <location line="+212"/>
+        <location line="+99"/>
         <source>No history entries to remove</source>
         <translation>无打开历史项目可删除</translation>
     </message>
     <message>
-        <location line="-198"/>
+        <location line="-90"/>
         <source>History entries removed</source>
         <translation>删除历史项目成功</translation>
     </message>
     <message>
-        <location line="+77"/>
+        <location filename="../../src/class/file/recenthistory.cpp" line="+122"/>
         <source>[File]</source>
         <translation>【文件】</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+4"/>
         <source>[Workspace]</source>
         <translation>【是否工作区】</translation>
     </message>
@@ -3679,14 +4116,273 @@
         <translation>否</translation>
     </message>
     <message>
-        <location line="+83"/>
+        <location filename="../../src/class/file/recentfilemanager.cpp" line="+65"/>
         <source>The file does not exist; this entry has been removed</source>
         <translation>文件不存在，该选项已被清除</translation>
     </message>
     <message>
-        <location line="+47"/>
+        <location line="+38"/>
         <source>History cleared</source>
         <translation>历史记录已清空</translation>
+    </message>
+</context>
+<context>
+    <name>ScriptBuild</name>
+    <message>
+        <location filename="../../src/luau/scriptbuild.cpp" line="+231"/>
+        <source>Open a .wluaproj project file: %1</source>
+        <translation>请打开 .wluaproj 项目文件：%1</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Invalid project JSON: %1</source>
+        <translation>项目 JSON 无效：%1</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Expected a string: %1</source>
+        <translation>应为字符串：%1</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <location line="+93"/>
+        <source>Project ID and name are required.</source>
+        <translation>必须填写项目标识符和名称。</translation>
+    </message>
+    <message>
+        <location line="-87"/>
+        <source>Invalid project type.</source>
+        <translation>项目类型无效。</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Ambiguous default entry.</source>
+        <translation>存在多个默认入口。</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Invalid source entry: %1</source>
+        <translation>源码入口无效：%1</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Expected an array: %1</source>
+        <translation>应为数组：%1</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Invalid path in %1</source>
+        <translation>%1 中的路径无效</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <location line="+15"/>
+        <source>Invalid build options.</source>
+        <translation>构建选项无效。</translation>
+    </message>
+    <message>
+        <location line="-6"/>
+        <location line="+382"/>
+        <source>Compiler levels must be between 0 and 2.</source>
+        <translation>编译器级别必须介于 0 和 2 之间。</translation>
+    </message>
+    <message>
+        <location line="-359"/>
+        <source>Invalid project entry or type.</source>
+        <translation>项目入口或类型无效。</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Invalid project path: %1</source>
+        <translation>项目路径无效：%1</translation>
+    </message>
+    <message>
+        <location line="+46"/>
+        <source>Invalid resource directory: %1</source>
+        <translation>资源目录无效：%1</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Symbolic links are not resources: %1</source>
+        <translation>符号链接不能作为资源：%1</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Reserved resource path: %1</source>
+        <translation>资源路径为保留路径：%1</translation>
+    </message>
+    <message>
+        <location line="+32"/>
+        <source>Invalid source module: %1</source>
+        <translation>源码模块无效：%1</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>File is both a resource and an executable script: %1</source>
+        <translation>文件同时属于资源和可执行脚本：%1</translation>
+    </message>
+    <message>
+        <location line="+39"/>
+        <source>Cannot parse module: %1</source>
+        <translation>无法解析模块：%1</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>%1:%2: Dynamic require needs an explicit scripts declaration.</source>
+        <translation>%1:%2：动态 require 需要在 scripts 中显式声明。</translation>
+    </message>
+    <message>
+        <location line="+25"/>
+        <source>%1: Cannot resolve project dependency %2</source>
+        <translation>%1：无法解析项目依赖 %2</translation>
+    </message>
+    <message>
+        <location line="+44"/>
+        <source>Conflicting path: %1</source>
+        <translation>路径冲突：%1</translation>
+    </message>
+    <message>
+        <location line="-505"/>
+        <location line="+27"/>
+        <location line="+338"/>
+        <location line="+58"/>
+        <location line="+74"/>
+        <location line="+35"/>
+        <source>Project exceeds bundle size limits.</source>
+        <translation>项目超过脚本包大小限制。</translation>
+    </message>
+    <message>
+        <location line="-21"/>
+        <source>PEM file will be included in the build: %1</source>
+        <translation>PEM 文件将被包含在构建产物中：%1</translation>
+    </message>
+    <message>
+        <location line="+47"/>
+        <source>Ambiguous %1 resource; select an explicit path.</source>
+        <translation>存在多个 %1 资源，请显式选择路径。</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>%1 must refer to a declared resource: %2</source>
+        <translation>%1 必须引用已声明的资源：%2</translation>
+    </message>
+    <message>
+        <location line="+71"/>
+        <source>Choose a separate bytecode output file.</source>
+        <translation>请选择独立的字节码输出文件。</translation>
+    </message>
+    <message>
+        <location line="+39"/>
+        <source>Choose an output outside the project.</source>
+        <translation>请选择项目目录之外的输出位置。</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Output suffix does not match the project type.</source>
+        <translation>输出后缀与项目类型不匹配。</translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <source>Conflicting compiled path: %1</source>
+        <translation>编译输出路径冲突：%1</translation>
+    </message>
+    <message>
+        <location line="-718"/>
+        <location line="+10"/>
+        <location line="+7"/>
+        <source>Could not write bundle.</source>
+        <translation>无法写入脚本包。</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <location line="+8"/>
+        <source>Output is not a previous build of this project.</source>
+        <translation>输出目录不是此项目的先前构建。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Cannot stage build output.</source>
+        <translation>无法暂存构建产物。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Cannot create output directory.</source>
+        <translation>无法创建输出目录。</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <location line="+4"/>
+        <source>Cannot stage previous output.</source>
+        <translation>无法暂存先前产物。</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Cannot restore previous output at %1</source>
+        <translation>无法恢复位于 %1 的先前产物</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Cannot publish build output.</source>
+        <translation>无法发布构建产物。</translation>
+    </message>
+</context>
+<context>
+    <name>ScriptBuildDialog</name>
+    <message>
+        <location filename="../../src/dialog/scriptpackagedialog.cpp" line="-88"/>
+        <source>Replace the existing file?</source>
+        <translation>替换现有文件？</translation>
+    </message>
+</context>
+<context>
+    <name>ScriptFileSystemModel</name>
+    <message>
+        <location filename="../../src/model/scriptfilesystemmodel.cpp" line="+39"/>
+        <source>Build status</source>
+        <translation>构建状态</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Not included</source>
+        <translation>未纳入</translation>
+    </message>
+    <message>
+        <location line="+62"/>
+        <source>Resource</source>
+        <translation>资源</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Configuration</source>
+        <translation>配置</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Explicit script</source>
+        <translation>显式脚本</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Dependency</source>
+        <translation>依赖</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Resource directory</source>
+        <translation>资源目录</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <location line="+2"/>
+        <location line="+6"/>
+        <source>Resource/script conflict</source>
+        <translation>资源与脚本冲突</translation>
+    </message>
+    <message>
+        <location line="-1"/>
+        <location line="+2"/>
+        <source>Entry</source>
+        <translation>入口</translation>
     </message>
 </context>
 <context>
@@ -3728,16 +4424,113 @@
     </message>
 </context>
 <context>
+    <name>ScriptMachine</name>
+    <message>
+        <location filename="../../src/luau/runtime/scriptmachine.cpp" line="+1059"/>
+        <source>Plugin loaded for debugging. Trigger a plugin action to reach a breakpoint.</source>
+        <translation>插件已加载并进入调试。触发插件操作可命中断点。</translation>
+    </message>
+</context>
+<context>
     <name>ScriptManager</name>
     <message>
-        <location filename="../../src/luau/runtime/scriptmanager.cpp" line="+107"/>
+        <location filename="../../src/luau/runtime/scriptmanager.cpp" line="+89"/>
         <source>Run script</source>
-        <translation>执行脚本</translation>
+        <translation>运行脚本</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>User scripts cannot run as root under the current security policy.</source>
         <translation>由于限制策略，无法在 Root 模式下运行用户脚本！</translation>
+    </message>
+</context>
+<context>
+    <name>ScriptProjectDialog</name>
+    <message>
+        <location filename="../../src/dialog/scriptprojectdialog.cpp" line="+56"/>
+        <location line="+48"/>
+        <source>Bundle details</source>
+        <translation>脚本包详情</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Package ID</source>
+        <translation>包 ID</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Author</source>
+        <translation>作者</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Entry script</source>
+        <translation>入口脚本</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Contents</source>
+        <translation>内容格式</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Bytecode</source>
+        <translation>字节码</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Source</source>
+        <translation>源码</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Certificate fingerprint</source>
+        <translation>证书指纹</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <location line="+24"/>
+        <source>README</source>
+        <translation>说明</translation>
+    </message>
+    <message>
+        <location line="-20"/>
+        <location line="+20"/>
+        <source>License</source>
+        <translation>许可证</translation>
+    </message>
+</context>
+<context>
+    <name>ScriptProjectView</name>
+    <message>
+        <location filename="../../src/control/editor/scriptprojectview.cpp" line="+54"/>
+        <source>Project files</source>
+        <translation>项目文件</translation>
+    </message>
+    <message>
+        <location line="+100"/>
+        <source>Open file</source>
+        <translation>打开文件</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Show in file manager</source>
+        <translation>在文件管理器中显示</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Copy path</source>
+        <translation>复制路径</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Copy relative path</source>
+        <translation>复制相对路径</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Copy to clipboard</source>
+        <translation>已复制到剪贴板</translation>
     </message>
 </context>
 <context>
@@ -3805,7 +4598,7 @@ Active tasks: %3</source>
 <context>
     <name>ScriptSettingDialog</name>
     <message>
-        <location filename="../../src/settings/scriptsettingdialog.cpp" line="+183"/>
+        <location filename="../../src/settings/scriptsettingdialog.cpp" line="+157"/>
         <source>Show selected</source>
         <translation>显示所选</translation>
     </message>
@@ -3835,7 +4628,7 @@ Active tasks: %3</source>
         <translation>脚本</translation>
     </message>
     <message>
-        <location line="-48"/>
+        <location line="-151"/>
         <source>[Empty]</source>
         <translation>[空]</translation>
     </message>
@@ -3898,7 +4691,7 @@ Active tasks: %3</source>
         <translation>【控制台】</translation>
     </message>
     <message>
-        <location line="+255"/>
+        <location line="+241"/>
         <source>Copy</source>
         <translation>复制</translation>
     </message>
@@ -3935,55 +4728,55 @@ Active tasks: %3</source>
 <context>
     <name>ScriptingDialog</name>
     <message>
-        <location filename="../../src/dialog/scriptingdialog.cpp" line="+1143"/>
+        <location filename="../../src/dialog/scriptingdialog.cpp" line="+2168"/>
+        <source>All files (*)</source>
+        <translation>所有文件 (*)</translation>
+    </message>
+    <message>
+        <location line="-927"/>
         <source>Script editor</source>
         <translation>脚本编辑器</translation>
     </message>
     <message>
-        <location line="-848"/>
+        <location line="-951"/>
         <source>File</source>
         <translation>文件</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+340"/>
+        <location line="+359"/>
         <source>Edit</source>
         <translation>编辑</translation>
     </message>
     <message>
-        <location line="-338"/>
+        <location line="-357"/>
         <source>Debugger</source>
         <translation>调试器</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+243"/>
+        <location line="+262"/>
         <source>Settings</source>
         <translation>设置</translation>
     </message>
     <message>
-        <location line="-242"/>
+        <location line="-261"/>
         <source>About</source>
         <translation>关于</translation>
     </message>
     <message>
         <location line="+15"/>
-        <source>Unsupported script file</source>
-        <translation>非法代码文件</translation>
-    </message>
-    <message>
-        <location line="+10"/>
         <source>Basic</source>
         <translation>基础</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1377"/>
+        <location line="+1620"/>
         <source>New</source>
         <translation>新建</translation>
     </message>
     <message>
-        <location line="-1373"/>
+        <location line="-1616"/>
         <source>Open</source>
         <translation>打开文件</translation>
     </message>
@@ -3994,17 +4787,17 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1307"/>
+        <location line="+1550"/>
         <source>Reload</source>
         <translation>重新加载</translation>
     </message>
     <message>
-        <location line="-1304"/>
+        <location line="-1547"/>
         <source>Exit</source>
         <translation>退出</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+20"/>
         <location line="+3"/>
         <source>Save</source>
         <translation>保存</translation>
@@ -4015,12 +4808,61 @@ Active tasks: %3</source>
         <translation>另存为</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+6"/>
+        <source>Save all</source>
+        <translation>全部保存</translation>
+    </message>
+    <message>
+        <location line="+9"/>
         <source>General</source>
         <translation>基本</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="-76"/>
+        <location line="+160"/>
+        <source>Build</source>
+        <translation>构建</translation>
+    </message>
+    <message>
+        <location line="-124"/>
+        <source>Project</source>
+        <translation>项目</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+1679"/>
+        <location line="+9"/>
+        <location line="+31"/>
+        <location line="+7"/>
+        <source>New project</source>
+        <translation>新建项目</translation>
+    </message>
+    <message>
+        <location line="-1724"/>
+        <location line="+1041"/>
+        <location line="+614"/>
+        <source>Open project</source>
+        <translation>打开项目</translation>
+    </message>
+    <message>
+        <location line="-1653"/>
+        <source>Recent projects</source>
+        <translation>最近的项目</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <location line="+1108"/>
+        <source>Close project</source>
+        <translation>关闭项目</translation>
+    </message>
+    <message>
+        <location line="-1105"/>
+        <location line="+1729"/>
+        <source>Project properties</source>
+        <translation>项目属性</translation>
+    </message>
+    <message>
+        <location line="-1699"/>
         <source>Undo</source>
         <translation>撤销</translation>
     </message>
@@ -4036,12 +4878,12 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+5"/>
-        <location line="+407"/>
+        <location line="+418"/>
         <source>Copy</source>
         <translation>复制</translation>
     </message>
     <message>
-        <location line="-402"/>
+        <location line="-413"/>
         <source>Paste</source>
         <translation>粘贴</translation>
     </message>
@@ -4087,12 +4929,12 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+116"/>
+        <location line="+127"/>
         <source>Editor</source>
         <translation>编辑器</translation>
     </message>
     <message>
-        <location line="-113"/>
+        <location line="-124"/>
         <source>Tools</source>
         <translation>工具</translation>
     </message>
@@ -4112,17 +4954,22 @@ Active tasks: %3</source>
         <translation>恢复默认布局</translation>
     </message>
     <message>
-        <location line="+22"/>
-        <source>Run the current script in the debugger</source>
-        <translation>在调试器中运行当前脚本</translation>
+        <location line="+13"/>
+        <source>Compile</source>
+        <translation>编译</translation>
     </message>
     <message>
-        <location line="+42"/>
+        <location line="+3"/>
+        <source>Package</source>
+        <translation>打包</translation>
+    </message>
+    <message>
+        <location line="+58"/>
         <source>Breakpoint</source>
         <translation>断点</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+3"/>
         <source>Toggle breakpoint</source>
         <translation>切换断点</translation>
     </message>
@@ -4142,7 +4989,22 @@ Active tasks: %3</source>
         <translation>本地</translation>
     </message>
     <message>
-        <location line="-4"/>
+        <location line="+264"/>
+        <source>Open or create a project</source>
+        <translation>打开或新建项目</translation>
+    </message>
+    <message>
+        <location line="+1341"/>
+        <source>Could not save the current script.</source>
+        <translation>无法保存当前脚本。</translation>
+    </message>
+    <message>
+        <location line="-56"/>
+        <source>Could not save all script files.</source>
+        <translation>无法保存所有脚本文件。</translation>
+    </message>
+    <message>
+        <location line="-1553"/>
         <source>Global</source>
         <translation>全局</translation>
     </message>
@@ -4244,14 +5106,16 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+22"/>
-        <location filename="../../src/dialog/scriptingdialog.cpp" line="+97"/>
-        <location line="+339"/>
-        <location line="+371"/>
+        <location filename="../../src/dialog/scriptingdialog.cpp" line="+115"/>
+        <location line="+548"/>
+        <location line="+358"/>
         <location line="+80"/>
-        <location line="+40"/>
-        <location line="+32"/>
-        <location line="+30"/>
-        <location line="+452"/>
+        <location line="+128"/>
+        <location line="+44"/>
+        <location line="+17"/>
+        <location line="+33"/>
+        <location line="+23"/>
+        <location line="+608"/>
         <source>Error</source>
         <translation>错误</translation>
     </message>
@@ -4263,23 +5127,23 @@ Active tasks: %3</source>
 %1</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptingdialog.cpp" line="-1343"/>
+        <location filename="../../src/dialog/scriptingdialog.cpp" line="-1838"/>
         <source>Too many files are open.</source>
         <translation>打开的文件过多，无法继续操作！</translation>
     </message>
     <message>
-        <location line="+66"/>
+        <location line="+90"/>
         <source>Could not save the script. Close anyway?</source>
         <translation>脚本保存失败，你仍确认关闭吗？</translation>
     </message>
     <message>
-        <location line="+278"/>
+        <location line="+463"/>
         <source>This file is already open</source>
         <translation>文件已被打开</translation>
     </message>
     <message>
         <location line="-5"/>
-        <location line="+451"/>
+        <location line="+438"/>
         <source>Invalid file format or insufficient file access permissions</source>
         <translation>非法格式文件或访问文件权限不足</translation>
     </message>
@@ -4294,22 +5158,104 @@ Active tasks: %3</source>
         <translation>新建的文件名和正在调试的文件冲突</translation>
     </message>
     <message>
-        <location line="+583"/>
+        <location line="+365"/>
+        <source>Build failed</source>
+        <translation>构建失败</translation>
+    </message>
+    <message>
+        <location line="-53"/>
+        <source>Building scripts...</source>
+        <translation>正在构建脚本...</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Building %1</source>
+        <translation>正在构建 %1</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Choose build output parent</source>
+        <translation>选择构建输出的父目录</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Compile script</source>
+        <translation>编译脚本</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Wing Luau bytecode (*.luauc)</source>
+        <translation>Wing Luau 字节码 (*.luauc)</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Created %1</source>
+        <translation>已生成 %1</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Build complete</source>
+        <translation>构建完成</translation>
+    </message>
+    <message>
+        <location line="+238"/>
+        <source>Stop plugin</source>
+        <translation>停止插件</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Unload this plugin? Its services will be disconnected.</source>
+        <translation>卸载此插件？其服务连接将断开。</translation>
+    </message>
+    <message>
+        <location line="+279"/>
         <source>A script is already running.</source>
         <translation>脚本运行繁忙</translation>
     </message>
     <message>
-        <location line="-1082"/>
+        <location line="-1470"/>
         <source>Debugging...</source>
         <translation>调试中...</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="-873"/>
+        <source>Run</source>
+        <translation>运行</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Debug the project or script</source>
+        <translation>调试项目或脚本</translation>
+    </message>
+    <message>
+        <location line="+402"/>
+        <location line="+253"/>
+        <location line="+1"/>
+        <source>Project files</source>
+        <translation>项目文件</translation>
+    </message>
+    <message>
+        <location line="-104"/>
+        <source>%1: source changed during debugging. Restart to use the latest version.</source>
+        <translation>%1：调试期间源文件已修改。请重启调试以使用最新版本。</translation>
+    </message>
+    <message>
+        <location line="+111"/>
+        <source>Project entry: %1</source>
+        <translation>项目入口：%1</translation>
+    </message>
+    <message>
+        <location line="+208"/>
         <source>Running...</source>
         <translation>运行中...</translation>
     </message>
     <message>
-        <location line="+418"/>
+        <location line="+99"/>
+        <source>Save changes to project files?</source>
+        <translation>保存项目文件中的改动？</translation>
+    </message>
+    <message>
+        <location line="+408"/>
         <source>Line %1, column %2</source>
         <translation>行 %1, 列 %2</translation>
     </message>
@@ -4320,91 +5266,96 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+64"/>
-        <location line="+56"/>
+        <location line="+55"/>
         <source>Select file</source>
         <translation>选择文件</translation>
     </message>
     <message>
-        <location line="+54"/>
+        <location line="+11"/>
+        <location line="+22"/>
+        <source>Luau projects (*.wluaproj)</source>
+        <translation>Luau 项目 (*.wluaproj)</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Choose a new project file.</source>
+        <translation>请选择新的项目文件名。</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Could not create the entry script.</source>
+        <translation>无法创建入口脚本。</translation>
+    </message>
+    <message>
+        <location line="+82"/>
         <source>You do not have permission to access this file.</source>
         <translation>因文件权限无法继续！</translation>
     </message>
     <message>
-        <location line="-155"/>
-        <location line="+120"/>
+        <location line="-255"/>
+        <location line="+208"/>
         <source>File reloaded</source>
         <translation>文件重新加载成功</translation>
     </message>
     <message>
-        <location line="-117"/>
-        <location line="+120"/>
+        <location line="-205"/>
+        <location line="+208"/>
         <source>Could not reload the file.</source>
         <translation>文件重新加载失败！</translation>
     </message>
     <message>
-        <location line="+44"/>
+        <location line="+76"/>
         <source>Please select the file save location</source>
         <translation>请选择保存文件路径</translation>
     </message>
     <message>
-        <location line="-16"/>
-        <location line="+31"/>
+        <location line="-36"/>
+        <location line="+51"/>
         <source>File saved</source>
         <translation>保存成功</translation>
     </message>
     <message>
-        <location line="-496"/>
-        <location line="+499"/>
+        <location line="-603"/>
+        <location line="+606"/>
         <source>Could not save the file.</source>
         <translation>保存失败！</translation>
     </message>
     <message>
-        <location line="+74"/>
+        <location line="+200"/>
         <source>Code formatting failed</source>
         <translation>代码格式化失败</translation>
     </message>
     <message>
-        <location line="+55"/>
+        <location line="+56"/>
         <source>The editing views are not in the same area. Restoring the layout will disrupt the current simultaneous editing view arrangement. After restoration, they will be merged. Confirm to proceed?</source>
         <translation>编辑视图不在同一区域，恢复布局会破坏现有的同时可见编辑视图的布局，恢复后会合并，确认继续？</translation>
     </message>
     <message>
-        <location line="+43"/>
-        <location line="+28"/>
-        <source>Unable to save, therefore unable to continue running the script.</source>
-        <translation>无法保存，故无法继续运行脚本。</translation>
-    </message>
-    <message>
-        <location line="-1041"/>
-        <location line="+303"/>
-        <location line="+830"/>
+        <location line="-1389"/>
+        <location line="+488"/>
+        <location line="+1108"/>
         <source>A script is still running. Exit anyway?</source>
         <translation>脚本仍在运行，你确定要退出吗？</translation>
     </message>
     <message>
-        <location line="-1858"/>
-        <location line="+700"/>
+        <location line="-2382"/>
+        <location line="+737"/>
         <source>Save changes to the modified scripts?</source>
         <translation>你尝试关闭程序，但仍存在未保存的脚本文件，你确定保存这些更改吗？</translation>
     </message>
     <message>
-        <location line="-673"/>
+        <location line="-710"/>
         <source>View</source>
         <translation>视图</translation>
     </message>
     <message>
-        <location line="+156"/>
+        <location line="+177"/>
         <location line="+8"/>
         <source>Debug</source>
         <translation>调试</translation>
     </message>
     <message>
-        <location line="-5"/>
-        <source>Run</source>
-        <translation>运行</translation>
-    </message>
-    <message>
-        <location line="+13"/>
+        <location line="+7"/>
         <source>Pause</source>
         <translation>暂停</translation>
     </message>
@@ -4439,7 +5390,7 @@ Active tasks: %3</source>
         <translation>单步跳出</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+16"/>
         <source>Remove breakpoint</source>
         <translation>删除断点</translation>
     </message>
@@ -4630,25 +5581,25 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+47"/>
-        <location filename="../../src/dialog/settingdialog.cpp" line="+87"/>
+        <location filename="../../src/dialog/settingdialog.cpp" line="+88"/>
         <location line="+18"/>
         <source>Restore</source>
         <translation>恢复</translation>
     </message>
     <message>
         <location filename="../../src/dialog/settingdialog.cpp" line="-59"/>
-        <location line="+158"/>
+        <location line="+204"/>
         <source>Unsaved changes</source>
         <translation>未保存的更改</translation>
     </message>
     <message>
-        <location line="-157"/>
-        <location line="+158"/>
+        <location line="-203"/>
+        <location line="+204"/>
         <source>Discard unsaved changes and close?</source>
         <translation>还有更改未保存，你确认要丢弃离开吗？</translation>
     </message>
     <message>
-        <location line="-121"/>
+        <location line="-167"/>
         <source>Restore current</source>
         <translation>恢复当前默认设置</translation>
     </message>
@@ -4668,10 +5619,7 @@ Active tasks: %3</source>
         <translation>此修改不可撤销，你确认恢复所有的默认设置吗？</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/mainwindow.cpp" line="+417"/>
-        <location filename="../../src/dialog/settingdialog.cpp" line="+118"/>
-        <location line="+8"/>
-        <location line="+5"/>
+        <location line="+172"/>
         <source>Restart the application to apply these changes</source>
         <translation>该选项重启软件生效</translation>
     </message>
@@ -4738,18 +5686,68 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+2"/>
+        <source>Compile executable bundle modules to bytecode</source>
+        <translation>将脚本包中的可执行模块编译为字节码</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Ed25519 private key for bundle signing</source>
+        <translation>用于脚本包签名的 Ed25519 私钥</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Compile a Luau source file or project</source>
+        <translation>编译 Luau 源文件或项目</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Package a Luau source file or project</source>
+        <translation>打包 Luau 源码文件或项目</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Build output file or directory</source>
+        <translation>构建输出文件或目录</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Optimization level (0-2)</source>
+        <translation>优化级别（0-2）</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Debug information level (0-2)</source>
+        <translation>调试信息级别（0-2）</translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Files to open or script to execute</source>
         <translation>要打开的文件或执行的脚本</translation>
     </message>
     <message>
-        <location line="+72"/>
-        <source>--headless, --diff and --script are mutually exclusive</source>
-        <translation>--headless、--diff 与 --script 不能同时使用</translation>
+        <location line="+90"/>
+        <source>--bytecode and --sign-key require --package</source>
+        <translation>--bytecode 和 --sign-key 需要 --package</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+6"/>
+        <source>--headless, --diff, --script, --compile and --package are mutually exclusive</source>
+        <translation>--headless、--diff、--script、--compile 和 --package 互斥</translation>
+    </message>
+    <message>
+        <location line="+3"/>
         <source>--live requires --headless</source>
         <translation>--live 必须与 --headless 一起使用</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>--output, --optimization and --debug-level require --compile or --package</source>
+        <translation>--output、--optimization 和 --debug-level 需要 --compile 或 --package</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Build modes require one input, --output, and compiler levels between 0 and 2</source>
+        <translation>构建模式需要一个输入、--output，以及介于 0 和 2 之间的编译器级别</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -4798,7 +5796,7 @@ Active tasks: %3</source>
 <context>
     <name>ThemeManager</name>
     <message>
-        <location filename="../../src/class/settings/thememanager.cpp" line="+528"/>
+        <location filename="../../src/class/settings/thememanager.cpp" line="+251"/>
         <source>System</source>
         <translation>系统默认</translation>
     </message>

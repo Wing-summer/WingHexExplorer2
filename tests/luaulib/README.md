@@ -3,7 +3,7 @@
 ```sh
 python3 -m unittest discover -s tests/luaulib -p 'test_*.py'
 python3 tests/luaulib/run.py --luau luau
-python3 tests/examples/run.py --luau luau
+python3 tests/scriptexamples/run.py --luau luau
 cmake --build build
 python3 tests/headless/build_process_probe.py --build build
 python3 tests/luaulib/integration.py --binary build/WingHexHeadlessProbe

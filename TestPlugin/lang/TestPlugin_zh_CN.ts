@@ -34,38 +34,38 @@
         <translation>类型</translation>
     </message>
     <message>
-        <location filename="../ctltestform.cpp" line="35"/>
+        <location filename="../ctltestform.cpp" line="51"/>
         <source>PleaseInputInt8</source>
         <translation>请输入8位整数</translation>
     </message>
     <message>
-        <location filename="../ctltestform.cpp" line="59"/>
+        <location filename="../ctltestform.cpp" line="75"/>
         <source>PleaseInputInt16</source>
         <translation>请输入16位整数</translation>
     </message>
     <message>
-        <location filename="../ctltestform.cpp" line="83"/>
+        <location filename="../ctltestform.cpp" line="99"/>
         <source>PleaseInputInt32</source>
         <translation>请输入32位整数</translation>
     </message>
     <message>
-        <location filename="../ctltestform.cpp" line="107"/>
+        <location filename="../ctltestform.cpp" line="123"/>
         <source>PleaseInputInt64</source>
         <translation>请输入64位整数</translation>
     </message>
     <message>
-        <location filename="../ctltestform.cpp" line="135"/>
-        <location filename="../ctltestform.cpp" line="161"/>
+        <location filename="../ctltestform.cpp" line="151"/>
+        <location filename="../ctltestform.cpp" line="177"/>
         <source>PleaseInputFloat</source>
         <translation>请输入单精度浮点数</translation>
     </message>
     <message>
-        <location filename="../ctltestform.cpp" line="186"/>
+        <location filename="../ctltestform.cpp" line="202"/>
         <source>PleaseInputString</source>
         <translation>请输入字符串</translation>
     </message>
     <message>
-        <location filename="../ctltestform.cpp" line="202"/>
+        <location filename="../ctltestform.cpp" line="218"/>
         <source>PleaseInputByteArray(00 23 5A)</source>
         <translation>请输入字节数组（举例：00 23 5A）</translation>
     </message>

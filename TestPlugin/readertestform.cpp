@@ -28,52 +28,70 @@ ReaderTestForm::ReaderTestForm(WingHex::IWingPlugin *plg, QTextBrowser *br,
     : WingHex::WingPluginWidget(plg, parent), ui(new Ui::ReaderTestForm),
       m_br(br) {
     ui->setupUi(this);
+    connect(ui->btnReadInt8, &QPushButton::clicked, this,
+            &ReaderTestForm::showInt8);
+    connect(ui->btnReadInt16, &QPushButton::clicked, this,
+            &ReaderTestForm::showInt16);
+    connect(ui->btnReadInt32, &QPushButton::clicked, this,
+            &ReaderTestForm::showInt32);
+    connect(ui->btnReadInt64, &QPushButton::clicked, this,
+            &ReaderTestForm::showInt64);
+    connect(ui->btnReadFloat, &QPushButton::clicked, this,
+            &ReaderTestForm::showFloat);
+    connect(ui->btnReadDouble, &QPushButton::clicked, this,
+            &ReaderTestForm::showDouble);
+    connect(ui->btnReadString, &QPushButton::clicked, this,
+            &ReaderTestForm::showString);
+    connect(ui->btnReadByteArray, &QPushButton::clicked, this,
+            &ReaderTestForm::readByteArray);
+    connect(ui->btnStatus, &QPushButton::clicked, this,
+            &ReaderTestForm::showStatus);
     ui->sbOffset->setRange(0, INT_MAX);
 }
 
 ReaderTestForm::~ReaderTestForm() { delete ui; }
 
-void ReaderTestForm::on_btnReadInt8_clicked() {
+void ReaderTestForm::showInt8() {
     auto v = readInt8(ui->sbOffset->value());
     m_br->append(QStringLiteral("[ReadInt8] ") + QString::number(v));
 }
 
-void ReaderTestForm::on_btnReadInt16_clicked() {
+void ReaderTestForm::showInt16() {
     auto v = readInt16(ui->sbOffset->value());
     m_br->append(QStringLiteral("[ReadInt16] ") + QString::number(v));
 }
 
-void ReaderTestForm::on_btnReadInt32_clicked() {
+void ReaderTestForm::showInt32() {
     auto v = readInt32(ui->sbOffset->value());
     m_br->append(QStringLiteral("[ReadInt32] ") + QString::number(v));
 }
 
-void ReaderTestForm::on_btnReadInt64_clicked() {
+void ReaderTestForm::showInt64() {
     auto v = readInt64(ui->sbOffset->value());
     m_br->append(QStringLiteral("[ReadInt64] ") + QString::number(v));
 }
 
-void ReaderTestForm::on_btnReadFloat_clicked() {
+void ReaderTestForm::showFloat() {
     auto v = readFloat(ui->sbOffset->value());
     m_br->append(QStringLiteral("[ReadFloat] ") + QString::number(v));
 }
 
-void ReaderTestForm::on_btnReadDouble_clicked() {
+void ReaderTestForm::showDouble() {
     auto v = readDouble(ui->sbOffset->value());
     m_br->append(QStringLiteral("[ReadDouble] ") + QString::number(v));
 }
 
-void ReaderTestForm::on_btnReadString_clicked() {
+void ReaderTestForm::showString() {
     auto v = readString(ui->sbOffset->value());
     m_br->append(QStringLiteral("[ReadString] ") + v);
 }
 
-void ReaderTestForm::on_btnReadByteArray_clicked() {
+void ReaderTestForm::readByteArray() {
     auto v = readBytes(ui->sbOffset->value(), ui->sbLen->value());
     m_br->append(QStringLiteral("[ReadByteArray] ") + v.toHex(' '));
 }
 
-void ReaderTestForm::on_btnStatus_clicked() {
+void ReaderTestForm::showStatus() {
     static auto lf = QStringLiteral("\n");
     static auto strue = QStringLiteral("true");
     static auto sfalse = QStringLiteral("false");

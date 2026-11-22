@@ -38,21 +38,21 @@ public:
     ~CtlTestForm();
 
 private slots:
-    void on_btnInt8_clicked();
+    void promptWriteInt8();
 
-    void on_btnInt16_clicked();
+    void promptWriteInt16();
 
-    void on_btnInt32_clicked();
+    void promptWriteInt32();
 
-    void on_btnInt64_clicked();
+    void promptWriteInt64();
 
-    void on_btnFloat_clicked();
+    void promptWriteFloat();
 
-    void on_btnDouble_clicked();
+    void promptWriteDouble();
 
-    void on_btnString_clicked();
+    void promptWriteString();
 
-    void on_btnByteArray_clicked();
+    void writeByteArray();
 
 private:
     template <typename T>

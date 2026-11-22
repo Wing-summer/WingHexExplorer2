@@ -4,6 +4,10 @@
 宿主能力通过 `require("@b/winghex")` 提供只读的 `env`、`StandardIcon` 和标准图标接口，并生成模块类型声明。
 The read-only `@b/winghex` module exposes host data and standard-icon operations, with generated module declarations.
 
+`standard_icon` 和 `standard_pixmap` 分别返回装有 `QIcon` 和 `QPixmap` 的值，类型为 `winghex.Icon` 和 `winghex.Pixmap`。两者可以传给接受 QVariant 的现有接口，`:type_name()` 可查看封装的 Qt 类型。
+
+`standard_icon` and `standard_pixmap` return `winghex.Icon` and `winghex.Pixmap`, which carry `QIcon` and `QPixmap` respectively. Both work with existing APIs that accept QVariant, and `:type_name()` reports the contained Qt type.
+
 Load system modules explicitly with `require("@s/name")`. Builds and installs deploy
 sources, generated `.d.luau` declarations and licenses without network access.
 
@@ -12,6 +16,9 @@ sources, generated `.d.luau` declarations and licenses without network access.
 | `env` | 深度只读的宿主 UI 语言、应用和运行时 Qt 版本 / Deeply read-only UI locale, application and runtime Qt versions |
 | `i18n` | 每脚本独立词典和 `tr` / Independent dictionaries and `tr` |
 | `icons` | `StandardIcon` 枚举及当前主题图像 / StandardIcon IDs and current-theme images |
+| `ribbon` | 构建插件 Ribbon 标签页、按钮组和按钮 / Plugin Ribbon tabs, button groups and buttons |
+| `dock` | 构建插件停靠窗口描述 / Plugin dock descriptions |
+| `url` | 构建文件、设备和工作区 URL / File, device and workspace URLs |
 | `binary` | 固定布局编解码、cffi 布局适配 / Fixed layouts and cffi adaptation |
 | `analysis` | 文档作用域、事务写回及标注 / Document scopes, transactional writes and annotations |
 | `binaryreader` | PE/ELF 有界随机访问解析计划 / Bounded random-access parser plans |
@@ -35,6 +42,10 @@ relative values are based on the build directory. Installs retain the platform l
 explicitly export those types through ordinary requires, following hexdoc. LSP and
 runtime use the same source paths, with no sidecar precedence policy or ambient
 global declarations. Deployment removes only obsolete, unmodified files it owns.
+
+内置模块 `@b/winghex` 的声明及依赖随 WingLuauQt 绑定一起生成和部署。`StandardIcon` 的键来自 Qt 元对象数据，与运行时使用同一枚举。
+
+The declaration for `@b/winghex` and its dependencies are generated and deployed with the WingLuauQt bindings. Qt meta-object data supplies the `StandardIcon` keys from the same enum the runtime uses.
 
 ## 翻译与图标 / Translation and icons
 
@@ -161,3 +172,6 @@ the library never automatically exposes editor operations.
 
 LZ4 仅处理 block，不处理 frame；默认解压输出上限 64 MiB，可显式调整。
 LZ4 handles blocks, not frames, with a configurable 64 MiB default output limit.
+
+`@s/bundle` 提供当前项目／bundle 的只读信息与资源读取：`info()`、`read(path)`、`list(path?)`，详见[项目文档](../docs/luau-projects.md)。
+`@s/bundle` exposes current project/bundle information and resources through `info()`, `read(path)` and `list(path?)`; see the [project guide](../docs/luau-projects.md).

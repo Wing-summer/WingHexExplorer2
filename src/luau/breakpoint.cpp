@@ -29,12 +29,12 @@ int BreakPoint::enable(lua_State *L, int funcIndex, bool enable) {
     lua_checkstack(L, 1);
     lua_getref(L, funcIndex);
     int result = lua_breakpoint(L, -1, m_line, enable);
+    lua_pop(L, 1);
     auto old = m_line;
     if (result == -1) {
         return -1;
     } else {
         m_line = result;
     }
-    lua_pop(L, 1);
     return old;
 }

@@ -23,11 +23,11 @@
 namespace LuauIndentation {
 
 // Source must contain only the current script up to the insertion point.
-QString forNewLine(const QString &source, const WingCodeEdit &editor);
+QString forNewLine(const QString &source, const WingCodeEdit *editor);
 
 // Source includes the entire current line, excluding console prefixes.
 std::optional<QString> forCurrentLine(const QString &source,
-                                      const WingCodeEdit &editor);
+                                      const WingCodeEdit *editor);
 
 std::optional<QString>
 forEditor(const WingCodeEdit::IndentationContext &context);

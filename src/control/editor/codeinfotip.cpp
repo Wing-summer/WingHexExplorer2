@@ -27,6 +27,7 @@
 #include <QMetaEnum>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QTextBlock>
 #include <QTime>
 #include <QUuid>
 
@@ -43,9 +44,15 @@ struct PendingTextEdit {
 };
 
 bool resolveRange(const QTextDocument *document, const lsp::Range &range,
-                  int &start, int &end) {
+                  const CodeInfoTip::PositionMapper &mapper, int &start,
+                  int &end) {
     if (!document) {
         return false;
+    }
+    if (mapper) {
+        start = mapper(range.start);
+        end = mapper(range.end);
+        return start >= 0 && end >= start;
     }
     start = EditorLspEvent::absolutePositionForLineCharacter(
         document, range.start.line, range.start.character);
@@ -121,11 +128,12 @@ bool CodeInfoTip::usesSnippet() const {
     return m_insertionFormat == lsp::InsertTextFormat::Snippet;
 }
 
-void CodeInfoTip::applyEdit(QPlainTextEdit *editor,
+bool CodeInfoTip::applyEdit(QPlainTextEdit *editor,
                             const QString &completionPrefix,
-                            bool hasCodeLineContext) const {
+                            bool hasCodeLineContext,
+                            const PositionMapper &mapper) const {
     if (!editor) {
-        return;
+        return false;
     }
 
     auto *document = editor->document();
@@ -134,19 +142,19 @@ void CodeInfoTip::applyEdit(QPlainTextEdit *editor,
     int primaryEnd = cursor.position();
 
     if (m_textEditRange) {
-        if (!resolveRange(document, *m_textEditRange, primaryStart,
+        if (!resolveRange(document, *m_textEditRange, mapper, primaryStart,
                           primaryEnd)) {
-            return;
+            return false;
         }
     } else if (!completionPrefix.isEmpty()) {
         if (completionPrefix.size() > primaryEnd) {
-            return;
+            return false;
         }
         primaryStart = primaryEnd - completionPrefix.size();
         cursor.setPosition(primaryStart);
         cursor.setPosition(primaryEnd, QTextCursor::KeepAnchor);
         if (cursor.selectedText() != completionPrefix) {
-            return;
+            return false;
         }
     }
 
@@ -164,15 +172,19 @@ void CodeInfoTip::applyEdit(QPlainTextEdit *editor,
 
     std::vector<PendingTextEdit> edits;
     edits.reserve(m_additionalTextEdits.size() + 1);
+    edits.push_back({primaryStart, primaryEnd, insertedText});
     int insertionStart = primaryStart;
     for (const auto &additional : m_additionalTextEdits) {
         int start = 0;
         int end = 0;
-        if (!resolveRange(document, additional.range, start, end)) {
-            return;
+        if (!resolveRange(document, additional.range, mapper, start, end)) {
+            return false;
         }
-        if (start < primaryEnd && end > primaryStart) {
-            return;
+        const auto overlaps = [start, end](const PendingTextEdit &edit) {
+            return start < edit.end && end > edit.start;
+        };
+        if (std::any_of(edits.cbegin(), edits.cend(), overlaps)) {
+            return false;
         }
 
         const auto text = additional.newText;
@@ -182,17 +194,16 @@ void CodeInfoTip::applyEdit(QPlainTextEdit *editor,
         edits.push_back({start, end, text});
     }
 
-    edits.push_back({primaryStart, primaryEnd, insertedText});
-    std::sort(edits.begin(), edits.end(),
-              [](const PendingTextEdit &a, const PendingTextEdit &b) {
-                  if (a.start != b.start) {
-                      return a.start > b.start;
-                  }
+    std::stable_sort(edits.begin(), edits.end(),
+                     [](const PendingTextEdit &a, const PendingTextEdit &b) {
+                         if (a.start != b.start) {
+                             return a.start > b.start;
+                         }
 
-                  return a.end > b.end;
-              });
+                         return a.end > b.end;
+                     });
 
-    QTextCursor editCursor(document);
+    auto editCursor = editor->textCursor();
     editCursor.beginEditBlock();
     for (const auto &edit : edits) {
         editCursor.setPosition(edit.start);
@@ -209,6 +220,7 @@ void CodeInfoTip::applyEdit(QPlainTextEdit *editor,
                                QTextCursor::KeepAnchor);
     }
     editor->setTextCursor(editCursor);
+    return true;
 }
 
 QString CodeInfoTip::processSnippt(const QString &name, QPlainTextEdit *editor,

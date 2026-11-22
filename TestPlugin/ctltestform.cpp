@@ -26,11 +26,27 @@ CtlTestForm::CtlTestForm(WingHex::IWingPlugin *plg, QTextBrowser *br,
     : WingHex::WingPluginWidget(plg, parent), ui(new Ui::CtlTestForm),
       m_br(br) {
     ui->setupUi(this);
+    connect(ui->btnInt8, &QPushButton::clicked, this,
+            &CtlTestForm::promptWriteInt8);
+    connect(ui->btnInt16, &QPushButton::clicked, this,
+            &CtlTestForm::promptWriteInt16);
+    connect(ui->btnInt32, &QPushButton::clicked, this,
+            &CtlTestForm::promptWriteInt32);
+    connect(ui->btnInt64, &QPushButton::clicked, this,
+            &CtlTestForm::promptWriteInt64);
+    connect(ui->btnFloat, &QPushButton::clicked, this,
+            &CtlTestForm::promptWriteFloat);
+    connect(ui->btnDouble, &QPushButton::clicked, this,
+            &CtlTestForm::promptWriteDouble);
+    connect(ui->btnString, &QPushButton::clicked, this,
+            &CtlTestForm::promptWriteString);
+    connect(ui->btnByteArray, &QPushButton::clicked, this,
+            &CtlTestForm::writeByteArray);
 }
 
 CtlTestForm::~CtlTestForm() { delete ui; }
 
-void CtlTestForm::on_btnInt8_clicked() {
+void CtlTestForm::promptWriteInt8() {
     bool ok;
     auto ret = dlgGetInt(this, QStringLiteral("Test"), tr("PleaseInputInt8"), 0,
                          INT8_MIN, UINT8_MAX, 1, &ok);
@@ -54,7 +70,7 @@ void CtlTestForm::on_btnInt8_clicked() {
     }
 }
 
-void CtlTestForm::on_btnInt16_clicked() {
+void CtlTestForm::promptWriteInt16() {
     bool ok;
     auto ret = dlgGetInt(this, QStringLiteral("Test"), tr("PleaseInputInt16"),
                          0, INT16_MIN, UINT16_MAX, 1, &ok);
@@ -78,7 +94,7 @@ void CtlTestForm::on_btnInt16_clicked() {
     }
 }
 
-void CtlTestForm::on_btnInt32_clicked() {
+void CtlTestForm::promptWriteInt32() {
     bool ok;
     auto ret = dlgGetInt(this, QStringLiteral("Test"), tr("PleaseInputInt32"),
                          0, INT32_MIN, INT32_MAX, 1, &ok);
@@ -102,7 +118,7 @@ void CtlTestForm::on_btnInt32_clicked() {
     }
 }
 
-void CtlTestForm::on_btnInt64_clicked() {
+void CtlTestForm::promptWriteInt64() {
     bool ok;
     auto ret = dlgGetText(this, QStringLiteral("Test"), tr("PleaseInputInt64"),
                           QLineEdit::Normal, QStringLiteral("0"), &ok);
@@ -128,7 +144,7 @@ void CtlTestForm::on_btnInt64_clicked() {
     }
 }
 
-void CtlTestForm::on_btnFloat_clicked() {
+void CtlTestForm::promptWriteFloat() {
     bool ok;
     auto limit = std::numeric_limits<float>();
     auto ret =
@@ -154,7 +170,7 @@ void CtlTestForm::on_btnFloat_clicked() {
     }
 }
 
-void CtlTestForm::on_btnDouble_clicked() {
+void CtlTestForm::promptWriteDouble() {
     bool ok;
     auto limit = std::numeric_limits<double>();
     auto ret =
@@ -180,7 +196,7 @@ void CtlTestForm::on_btnDouble_clicked() {
     }
 }
 
-void CtlTestForm::on_btnString_clicked() {
+void CtlTestForm::promptWriteString() {
     bool ok;
     auto buffer =
         dlgGetText(this, QStringLiteral("Test"), tr("PleaseInputString"),
@@ -196,7 +212,7 @@ void CtlTestForm::on_btnString_clicked() {
     }
 }
 
-void CtlTestForm::on_btnByteArray_clicked() {
+void CtlTestForm::writeByteArray() {
     bool ok;
     auto ret = dlgGetText(this, QStringLiteral("Test"),
                           tr("PleaseInputByteArray(00 23 5A)"),

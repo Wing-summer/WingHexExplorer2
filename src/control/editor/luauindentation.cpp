@@ -62,26 +62,26 @@ int leadingColumns(const QString &line, int tabWidth) {
     return columns;
 }
 
-QString whitespace(int columns, const WingCodeEdit &editor) {
-    if (editor.indentationMode() ==
+QString whitespace(int columns, const WingCodeEdit *editor) {
+    if (editor->indentationMode() ==
         WingCodeEdit::IndentationMode::IndentSpaces) {
         return QString(columns, QLatin1Char(' '));
     }
-    const int width = qMax(1, editor.tabWidth());
+    const int width = qMax(1, editor->tabWidth());
     return QString(columns / width, QLatin1Char('\t')) +
            QString(columns % width, QLatin1Char(' '));
 }
 } // namespace
 
 static QString
-computeIndentation(const QString &source, const WingCodeEdit &editor,
+computeIndentation(const QString &source, const WingCodeEdit *editor,
                    std::optional<QString> *lineIndent = nullptr) {
     const auto lines = source.split(QLatin1Char('\n'));
-    const int tabWidth = qMax(1, editor.tabWidth());
+    const int tabWidth = qMax(1, editor->tabWidth());
     const int step =
-        editor.indentationMode() == WingCodeEdit::IndentationMode::IndentTabs
+        editor->indentationMode() == WingCodeEdit::IndentationMode::IndentTabs
             ? tabWidth
-            : qMax(1, editor.indentWidth());
+            : qMax(1, editor->indentWidth());
     const int baseline = leadingColumns(lines.last(), tabWidth);
 
     struct Frame {
@@ -187,7 +187,8 @@ computeIndentation(const QString &source, const WingCodeEdit &editor,
 }
 
 QString LuauIndentation::forNewLine(const QString &source,
-                                    const WingCodeEdit &editor) {
+                                    const WingCodeEdit *editor) {
+    Q_ASSERT(editor);
     return computeIndentation(source, editor);
 }
 
@@ -211,7 +212,8 @@ static bool isClosingLine(const QString &text) {
 
 std::optional<QString>
 LuauIndentation::forCurrentLine(const QString &source,
-                                const WingCodeEdit &editor) {
+                                const WingCodeEdit *editor) {
+    Q_ASSERT(editor);
     if (!isClosingLine(source.section(QLatin1Char('\n'), -1))) {
         return std::nullopt;
     }
@@ -222,6 +224,7 @@ LuauIndentation::forCurrentLine(const QString &source,
 
 std::optional<QString>
 LuauIndentation::forEditor(const WingCodeEdit::IndentationContext &context) {
+    Q_ASSERT(context.editor);
     auto cursor = context.cursor;
     const bool currentLine =
         context.trigger == WingCodeEdit::IndentationTrigger::TextInput;

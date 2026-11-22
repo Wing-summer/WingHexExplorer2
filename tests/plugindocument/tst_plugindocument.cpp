@@ -9,6 +9,7 @@
 #include <QSharedPointer>
 #include <QTest>
 
+#include "WingPlugin/iwingdevice.h"
 #include "WingPlugin/iwingplugin.h"
 #include "WingPlugin/winghexdocument.h"
 #include "WingPlugin/wingplugincalls_p.h"
@@ -237,7 +238,7 @@ public slots:
         DocumentInfo info;
         if (target) {
             info.fileNameUrl = target->url;
-            info.documentType = target->url.scheme() == QStringLiteral("wdrv")
+            info.documentType = WingHex::IWingDevice::isDeviceUrl(target->url)
                                     ? DocumentType::Extension
                                     : DocumentType::File;
             if (target->url.scheme() == QStringLiteral("wingpro")) {
@@ -533,6 +534,10 @@ private slots:
         const auto device = QStringLiteral("/中文 # %?x/a");
         const auto url = WingHex::deviceUrl(QStringLiteral("driver"), device);
         QCOMPARE(url.scheme(), QStringLiteral("wdrv"));
+        QVERIFY(WingHex::IWingDevice::isDeviceUrl(url));
+        QVERIFY(WingHex::IWingDevice::isDeviceUrl(
+            QUrl(QStringLiteral("WDRV://driver/path"))));
+        QVERIFY(!WingHex::IWingDevice::isDeviceUrl(WingHex::fileUrl(path)));
         QCOMPARE(url.path().mid(1), device);
         QVERIFY(!url.hasQuery());
         QVERIFY(!url.hasFragment());

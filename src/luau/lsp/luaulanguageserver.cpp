@@ -19,18 +19,22 @@
 
 #include <algorithm>
 #include <string_view>
+#include <utility>
 
 #include <QDebug>
-#include <QDir>
+#include <QPromise>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSet>
 #include <QTextBlock>
+#include <QTimer>
 #include <QUrl>
 
 #include "lua.h"
 
 #include "Luau/AstQuery.h"
 #include "Luau/BuiltinDefinitions.h"
+#include "Luau/Cancellation.h"
 #include "Luau/Config.h"
 #include "Luau/FileResolver.h"
 #include "Luau/FragmentAutocomplete.h"
@@ -47,8 +51,12 @@
 #include "Luau/UnifierSharedState.h"
 
 #include "attachcommentsvisitor.h"
+#include "class/file/fileutilities.h"
 #include "findnodetype.h"
-#include "luau/wingluaurequire.h"
+#include "luau/luauconfigfiles.h"
+#include "luau/luaumoduleresolver.h"
+#include "luau/runtime/scriptfile.h"
+#include "luau/runtime/scriptrepository.h"
 #include "semantictokensvisitor.h"
 #include "typehelpers.h"
 
@@ -370,28 +378,6 @@ static inline lsp::DocumentUri getUri(const Luau::ModuleName &moduleName) {
 static inline Luau::ModuleName getModuleName(const lsp::DocumentUri &uri) {
     return uri.isLocalFile() ? uri.toLocalFile().toStdString()
                              : uri.toString().toStdString();
-}
-
-static bool isPathSubdirectory(const QString &parentPath,
-                               const QString &childPath) {
-    const auto parent = QDir::cleanPath(parentPath);
-    const auto child = QDir::cleanPath(childPath);
-    if (parent == child) {
-        return false;
-    }
-
-    const auto relative = QDir(parent).relativeFilePath(child);
-    if (relative.isEmpty() || relative == QLatin1String(".")) {
-        return false;
-    }
-    if (QDir::isAbsolutePath(relative)) {
-        return false;
-    }
-    if (relative == QLatin1String("..") ||
-        relative.startsWith(QLatin1String("../"))) {
-        return false;
-    }
-    return true;
 }
 
 constexpr auto keywords = {
@@ -996,8 +982,25 @@ LuauLanguageServer::DocumentHandle::DocumentHandle(
       ownedDocument(std::move(document)) {}
 
 LuauLanguageServer &LuauLanguageServer::instance() {
-    static LuauLanguageServer server;
-    return server;
+    struct ServerThread {
+        QThread thread;
+        LuauLanguageServer *server = new LuauLanguageServer;
+
+        ServerThread() {
+            server->moveToThread(&thread);
+            QObject::connect(&thread, &QThread::finished, server,
+                             &QObject::deleteLater);
+            thread.start();
+        }
+
+        ~ServerThread() {
+            thread.quit();
+            thread.wait();
+        }
+    };
+
+    static ServerThread worker;
+    return *worker.server;
 }
 
 LuauLanguageServer::LuauLanguageServer()
@@ -1008,46 +1011,174 @@ LuauLanguageServer::LuauLanguageServer()
     m_defaultConfig.mode = Luau::Mode::Nonstrict;
 }
 
+LuauLanguageServer::~LuauLanguageServer() = default;
+
 void LuauLanguageServer::onOpenDocument(const lsp::DocumentUri &uri,
                                         QTextDocument *document) {
-    if (document == nullptr) {
-        return;
+    if (document) {
+        const auto source = document->toPlainText();
+        invokeOnServer([&] {
+            updateDocument(uri, source);
+            publishAnalysis(uri, std::nullopt);
+        });
     }
-    const auto moduleName = getModuleName(uri);
-    m_managedFiles.insert_or_assign(moduleName, document);
-    m_frontend.markDirty(moduleName);
-    documentDiagnostics(moduleName);
 }
 
 void LuauLanguageServer::onSaveDocument(const lsp::DocumentUri &uri) {
-    documentDiagnostics(getModuleName(uri));
+    invokeOnServer([&] { documentDiagnostics(getModuleName(uri)); });
 }
 
 void LuauLanguageServer::onCloseDocument(const lsp::DocumentUri &uri) {
-    auto moduleName = getModuleName(uri);
-    m_managedFiles.erase(moduleName);
-    m_frontend.markDirty(moduleName);
-
-    clearDiagnosticsForFile(getUri(moduleName));
+    invokeOnServer([&] {
+        const auto moduleName = getModuleName(uri);
+        m_managedFiles.erase(moduleName);
+        invalidateDocument(moduleName);
+        clearDiagnosticsForFile(getUri(moduleName));
+    });
 }
 
 void LuauLanguageServer::clearConfigCache() { m_configCache.clear(); }
 
 void LuauLanguageServer::onUpdateDocument(const lsp::DocumentUri &uri,
                                           QTextDocument *document) {
-    if (document == nullptr) {
+    onOpenDocument(uri, document);
+}
+
+void LuauLanguageServer::updateDocument(const lsp::DocumentUri &uri,
+                                        const QString &source,
+                                        std::optional<quint64> revision) {
+    const auto name = getModuleName(uri);
+    auto &document = m_managedFiles[name];
+    document.revision = revision;
+    if (document.snapshot && document.snapshot->toPlainText() == source) {
         return;
     }
+    if (!document.snapshot) {
+        document.snapshot = std::make_unique<QTextDocument>();
+    }
+    document.snapshot->setPlainText(source);
+    invalidateDocument(name);
+}
 
-    const auto moduleName = getModuleName(uri);
-    m_managedFiles.insert_or_assign(moduleName, document);
-    m_frontend.markDirty(moduleName);
-    documentDiagnostics(moduleName);
+void LuauLanguageServer::invalidateDocument(const Luau::ModuleName &name) {
+    std::vector<Luau::ModuleName> dirty;
+    m_frontend.markDirty(name, &dirty);
+    const auto changed = m_managedFiles.find(name);
+    if (changed != m_managedFiles.end()) {
+        auto &dependents = changed->second.dirtyDependents;
+        dependents.insert(dependents.end(), dirty.begin(), dirty.end());
+    }
+    for (const auto &dependent : dirty) {
+        // Keep the previous result for this exact snapshot. Undo or repeated
+        // requests at the same position can reuse it while imports stay valid.
+        if (dependent != name) {
+            const auto managed = m_managedFiles.find(dependent);
+            if (managed != m_managedFiles.end()) {
+                managed->second.completion.reset();
+            }
+        }
+    }
+}
+
+void LuauLanguageServer::scheduleAnalysis(const lsp::DocumentUri &uri) {
+    auto &document = m_managedFiles.at(getModuleName(uri));
+    if (document.analysisScheduled) {
+        return;
+    }
+    document.analysisScheduled = true;
+    QTimer::singleShot(60, this, [this, uri] {
+        const auto found = m_managedFiles.find(getModuleName(uri));
+        if (found == m_managedFiles.end() || !found->second.analysisScheduled) {
+            return;
+        }
+        found->second.analysisScheduled = false;
+        const auto token = std::make_shared<Luau::FrontendCancellationToken>();
+        {
+            const QMutexLocker lock(&m_pendingDocumentsMutex);
+            m_activeAnalysis = token;
+        }
+        publishAnalysis(uri, found->second.revision, token);
+        {
+            const QMutexLocker lock(&m_pendingDocumentsMutex);
+            m_activeAnalysis.reset();
+        }
+        if (token->requested()) {
+            scheduleAnalysis(uri);
+        }
+    });
+}
+
+void LuauLanguageServer::interruptAnalysis() {
+    const QMutexLocker lock(&m_pendingDocumentsMutex);
+    if (m_activeAnalysis) {
+        m_activeAnalysis->cancel();
+    }
+}
+
+void LuauLanguageServer::publishAnalysis(const lsp::DocumentUri &uri,
+                                         std::optional<quint64> revision,
+                                         const LSPCancellationToken &token) {
+    documentDiagnostics(getModuleName(uri), token);
+    if (revision && uri.isLocalFile() && !(token && token->requested())) {
+        const auto tokens = semanticTokens({uri}, token);
+        if (!(token && token->requested())) {
+            Q_EMIT sigOnDocumentAnalyzed(uri, *revision, tokens);
+        }
+    }
+}
+
+void LuauLanguageServer::postDocumentAnalysis(const lsp::DocumentUri &uri,
+                                              QString source,
+                                              std::optional<quint64> revision) {
+    std::shared_ptr<PendingDocument> pending;
+    {
+        QMutexLocker lock(&m_pendingDocumentsMutex);
+        auto &slot = m_pendingDocuments[uri];
+        if (slot) {
+            *slot = {std::move(source), revision};
+            return;
+        }
+        pending = std::make_shared<PendingDocument>(
+            PendingDocument{std::move(source), revision});
+        slot = pending;
+    }
+    QMetaObject::invokeMethod(
+        this,
+        [this, uri, pending] {
+            {
+                QMutexLocker lock(&m_pendingDocumentsMutex);
+                if (m_pendingDocuments.value(uri) != pending) {
+                    return;
+                }
+                m_pendingDocuments.remove(uri);
+            }
+            updateDocument(uri, pending->source, pending->revision);
+            scheduleAnalysis(uri);
+        },
+        Qt::QueuedConnection);
+}
+
+void LuauLanguageServer::postCloseDocument(const lsp::DocumentUri &uri) {
+    {
+        QMutexLocker lock(&m_pendingDocumentsMutex);
+        m_pendingDocuments.remove(uri);
+    }
+    QMetaObject::invokeMethod(
+        this, [this, uri] { onCloseDocument(uri); }, Qt::QueuedConnection);
+}
+
+void LuauLanguageServer::postProjectRoot(const QString &root) {
+    QMetaObject::invokeMethod(
+        this, [this, root] { setProjectRoot(root); }, Qt::QueuedConnection);
 }
 
 QVector<lsp::CompletionItem>
 LuauLanguageServer::completion(const lsp::CompletionParams &params,
                                const LSPCancellationToken &cancellationToken) {
+    if (QThread::currentThread() != thread()) {
+        return invokeOnServer(
+            [&] { return completion(params, cancellationToken); });
+    }
     if (params.context &&
         params.context->triggerCharacter == QStringLiteral("\n")) {
         return {};
@@ -1057,6 +1188,14 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
     auto textDocument = getTextDocument(moduleName);
     if (!textDocument) {
         return {};
+    }
+
+    auto &cached = m_managedFiles.at(moduleName).completion;
+    const auto source = textDocument->toPlainText();
+    if (cached && cached->source == source &&
+        cached->position.line == params.position.line &&
+        cached->position.character == params.position.character) {
+        return cached->items;
     }
 
     std::unordered_set<std::string> tags;
@@ -1069,7 +1208,21 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
         return std::nullopt;
     };
 
-    auto position = convertPosition(params.position);
+    const auto line = textDocument->findBlockByNumber(params.position.line);
+    if (!line.isValid() || params.position.character >= uint(line.length())) {
+        return {};
+    }
+    const auto afterCursor =
+        line.text().sliced(params.position.character).trimmed();
+    const bool hasCallArguments = afterCursor.startsWith(QLatin1Char('('));
+    const auto utf8Prefix =
+        line.text().left(params.position.character).toUtf8();
+    const Luau::Position position(params.position.line, utf8Prefix.size());
+    const auto textPosition = [textDocument](const Luau::Position &at) {
+        const auto block = textDocument->findBlockByNumber(at.line);
+        const auto prefix = block.text().toUtf8().left(at.column);
+        return lsp::Position{at.line, uint(QString::fromUtf8(prefix).size())};
+    };
 
     Luau::FragmentAutocompleteStatusResult fragmentStatusResult;
     Luau::AutocompleteResult result;
@@ -1089,7 +1242,7 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
             return {};
         }
 
-        const auto sourceText = textDocument->toPlainText().toUtf8();
+        const auto sourceText = source.toUtf8();
         const std::string newSrc(sourceText.constData(),
                                  static_cast<std::size_t>(sourceText.size()));
         Luau::ParseResult fragmentParseResult;
@@ -1105,9 +1258,20 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
         // It is important to keep the fragmentResult in scope for the whole
         // completion step Otherwise the incremental module may de-allocate
         // leading to a use-after-free when accessing the result ancestry
-        fragmentStatusResult =
-            Luau::tryFragmentAutocomplete(m_frontend, moduleName, position,
-                                          fragmentContext, stringCompletionCB);
+        {
+            // Fragment checking installs and erases a temporary require trace
+            // under the same name as the full document.
+            auto &traces = m_frontend.requireTrace;
+            auto documentTrace = traces.extract(moduleName);
+            const auto restoreTrace = qScopeGuard([&] {
+                if (!documentTrace.empty()) {
+                    traces.insert(std::move(documentTrace));
+                }
+            });
+            fragmentStatusResult = Luau::tryFragmentAutocomplete(
+                m_frontend, moduleName, position, fragmentContext,
+                stringCompletionCB);
+        }
         if (cancellationToken && cancellationToken->requested()) {
             return {};
         }
@@ -1118,8 +1282,11 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
                 return {};
             }
 
-            result = fragmentStatusResult.result->acResults;
-            fragmentWasSuccessful = true;
+            if (fragmentStatusResult.result->incrementalModule &&
+                !fragmentStatusResult.result->acResults.entryMap.empty()) {
+                result = std::move(fragmentStatusResult.result->acResults);
+                fragmentWasSuccessful = true;
+            }
         }
     }
 
@@ -1135,9 +1302,35 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
                                     stringCompletionCB);
     }
 
-    QVector<lsp::CompletionItem> items;
+    const bool memberTrigger =
+        params.context &&
+        (params.context->triggerCharacter == QLatin1String(".") ||
+         params.context->triggerCharacter == QLatin1String(":"));
+    if (memberTrigger && result.entryMap.empty() &&
+        !(cancellationToken && cancellationToken->requested())) {
+        // The parsed snapshot can outlive an interrupted background check.
+        // Retry with a fresh type graph before presenting an empty member list.
+        m_frontend.markDirty(moduleName);
+        checkStrict(moduleName, cancellationToken);
+        if (cancellationToken && cancellationToken->requested()) {
+            return {};
+        }
+        result = Luau::autocomplete(m_frontend, moduleName, position,
+                                    stringCompletionCB);
+    }
 
-    for (auto &[name, entry] : result.entryMap) {
+    QVector<lsp::CompletionItem> items;
+    items.reserve(result.entryMap.size());
+    const auto localModule =
+        fragmentWasSuccessful ? fragmentStatusResult.result->incrementalModule
+                              : getModule(moduleName);
+    LuauLsp::TypeDisplayOptions displayOptions;
+    configureTypeDisplay(displayOptions);
+
+    for (const auto &[name, entry] : result.entryMap) {
+        if (cancellationToken && cancellationToken->requested()) {
+            return {};
+        }
         lsp::CompletionItem item;
         auto uname = QString::fromStdString(name);
         item.label = uname;
@@ -1152,10 +1345,6 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
             }
         }
 
-        const auto localModule =
-            fragmentWasSuccessful
-                ? fragmentStatusResult.result->incrementalModule
-                : getModule(moduleName);
         if (auto documentationString = getDocumentationForAutocompleteEntry(
                 name, entry, result.ancestry, localModule, position)) {
             item.documentation = {lsp::MarkupKind::Markdown,
@@ -1200,36 +1389,24 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
             }
         }
 
-        if (entry.kind == Luau::AutocompleteEntryKind::RequirePath) {
-            if (entry.insertText) {
-                LUAU_ASSERT(!result.ancestry.empty());
-                auto containingString =
-                    result.ancestry.back()->as<Luau::AstExprConstantString>();
-                LUAU_ASSERT(containingString);
-
-                auto insertText = QString::fromStdString(*entry.insertText);
-                if (!insertText.isEmpty() && insertText.back() == '/') {
-                    insertText.removeLast();
-                }
-
-                item.textEdit = lsp::TextEdit{
-                    {params.position,
-                     convertPosition(Luau::Position{
-                         containingString->location.end.line,
-                         containingString->location.end.column - 1})},
-                    insertText};
-
-                // TextEdit cannot replace the old text for some reason, so
-                // we need an additional edit
-                item.additionalTextEdits.emplace_back(lsp::TextEdit{
-                    {convertPosition(Luau::Position{
-                         containingString->location.begin.line,
-                         containingString->location.begin.column + 1}),
-                     convertPosition(Luau::Position{
-                         containingString->location.end.line,
-                         containingString->location.end.column - 1})},
-                    ""});
+        if (entry.kind == Luau::AutocompleteEntryKind::RequirePath &&
+            entry.insertText) {
+            const auto *containingString =
+                result.ancestry.empty()
+                    ? nullptr
+                    : result.ancestry.back()->as<Luau::AstExprConstantString>();
+            if (!containingString) {
+                continue;
             }
+            auto insertText = QString::fromStdString(*entry.insertText);
+            if (insertText.endsWith(QLatin1Char('/'))) {
+                insertText.chop(1);
+            }
+            const auto &range = containingString->location;
+            item.textEdit = lsp::TextEdit{
+                {textPosition({range.begin.line, range.begin.column + 1}),
+                 textPosition({range.end.line, range.end.column - 1})},
+                insertText};
         }
 
         // Handle if name is not an identifier
@@ -1240,16 +1417,15 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
                 lsp::TextEdit textEdit;
                 textEdit.newText =
                     QLatin1String("[\"") + uname + QLatin1String("\"]");
-                textEdit.range = {
-                    convertPosition(indexName->indexLocation.begin),
-                    convertPosition(indexName->indexLocation.end)};
+                textEdit.range = {textPosition(indexName->indexLocation.begin),
+                                  textPosition(indexName->indexLocation.end)};
                 item.textEdit = textEdit;
 
                 // For some reason, the above text edit can't handle
                 // replacing the index operator Hence we remove it using an
                 // additional text edit
                 item.additionalTextEdits.emplace_back(
-                    lsp::TextEdit{{convertPosition(indexName->opPosition),
+                    lsp::TextEdit{{textPosition(indexName->opPosition),
                                    {indexName->opPosition.line,
                                     indexName->opPosition.column + 1}},
                                   ""});
@@ -1268,38 +1444,27 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
                 textEdit.newText = uname;
                 // Range is inside the quotes
                 textEdit.range = {
-                    convertPosition(
+                    textPosition(
                         Luau::Position{str->location.begin.line,
                                        str->location.begin.column + 1}),
-                    convertPosition(Luau::Position{
-                        str->location.end.line, str->location.end.column - 1})};
+                    textPosition(Luau::Position{str->location.end.line,
+                                                str->location.end.column - 1})};
                 item.textEdit = textEdit;
             }
         }
 
-        // Handle parentheses suggestions
-        if (entry.parens == Luau::ParenthesesRecommendation::CursorAfter) {
-            if (item.textEdit) {
-                item.textEdit->newText += QLatin1String("()$0");
-            } else {
-                item.insertText = uname + QLatin1String("()$0");
+        QString callSnippet;
+        if (!hasCallArguments) {
+            if (entry.parens == Luau::ParenthesesRecommendation::CursorAfter) {
+                callSnippet = QStringLiteral("()$0");
+            } else if (entry.parens ==
+                       Luau::ParenthesesRecommendation::CursorInside) {
+                callSnippet = QStringLiteral("($0)");
             }
-            item.insertTextFormat = lsp::InsertTextFormat::Snippet;
-        } else if (entry.parens ==
-                   Luau::ParenthesesRecommendation::CursorInside) {
-            auto parenthesesSnippet = QLatin1String("($0)");
-            if (item.textEdit) {
-                item.textEdit->newText += parenthesesSnippet;
-            } else {
-                item.insertText = uname + parenthesesSnippet;
-            }
-            item.insertTextFormat = lsp::InsertTextFormat::Snippet;
         }
 
         if (entry.type.has_value()) {
             auto id = Luau::follow(entry.type.value());
-            LuauLsp::TypeDisplayOptions displayOptions;
-            configureTypeDisplay(displayOptions);
             item.detail = QString::fromStdString(
                 LuauLsp::displayType(id, displayOptions));
 
@@ -1315,24 +1480,33 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
                     computeLabelDetailsForFunction(entry, ftv, displayOptions);
                 item.labelDetails = {detail};
 
-                // If we had CursorAfter, then the function call would not
-                // have any arguments
-                if (entry.parens != Luau::ParenthesesRecommendation::None) {
-                    // if (config.completion.addTabstopAfterParentheses)
-                    parenthesesSnippet += QLatin1String("$0");
-                    if (item.textEdit) {
-                        item.textEdit->newText += parenthesesSnippet;
-                    } else {
-                        item.insertText = uname + parenthesesSnippet;
-                    }
-                    item.insertTextFormat = lsp::InsertTextFormat::Snippet;
+                if (!callSnippet.isEmpty()) {
+                    callSnippet = parenthesesSnippet + QLatin1String("$0");
                 }
             }
         }
 
-        items.emplace_back(item);
+        if (!callSnippet.isEmpty()) {
+            if (item.textEdit) {
+                item.textEdit->newText += callSnippet;
+            } else {
+                item.insertText = uname + callSnippet;
+            }
+            item.insertTextFormat = lsp::InsertTextFormat::Snippet;
+        }
+        items.append(std::move(item));
     }
 
+    std::sort(items.begin(), items.end(),
+              [](const auto &left, const auto &right) {
+                  return left.sortText == right.sortText
+                             ? left.label < right.label
+                             : left.sortText < right.sortText;
+              });
+    if (!items.isEmpty() &&
+        !(cancellationToken && cancellationToken->requested())) {
+        cached = CompletionSnapshot{source, params.position, items};
+    }
     return items;
 }
 
@@ -1471,6 +1645,10 @@ static std::optional<Luau::TypeId> findCallMetamethod(Luau::TypeId type) {
 std::optional<lsp::SignatureHelp> LuauLanguageServer::signatureHelp(
     const lsp::SignatureHelpParams &params,
     const LSPCancellationToken &cancellationToken) {
+    if (QThread::currentThread() != thread()) {
+        return invokeOnServer(
+            [&] { return signatureHelp(params, cancellationToken); });
+    }
     auto moduleName = getModuleName(params.textDocument);
     auto textDocument = getTextDocument(moduleName);
     if (!textDocument) {
@@ -1478,55 +1656,63 @@ std::optional<lsp::SignatureHelp> LuauLanguageServer::signatureHelp(
     }
     auto position = convertPosition(params.position);
 
-    // Run the type checker to ensure we are up to date
-    checkStrict(moduleName, cancellationToken);
-
-    if (cancellationToken && cancellationToken->requested()) {
-        return std::nullopt;
-    }
-
+    m_frontend.parse(moduleName);
     auto sourceModule = m_frontend.getSourceModule(moduleName);
     if (!sourceModule) {
         return std::nullopt;
     }
+    const auto findCall =
+        [&](const Luau::SourceModule &source) -> Luau::AstExprCall * {
+        const auto ancestry = Luau::findAstAncestryOfPosition(source, position);
 
-    auto module = getModule(moduleName);
+        for (auto it = ancestry.crbegin(); it != ancestry.crend(); ++it) {
+            if ((*it)->is<Luau::AstExprFunction>()) {
+                break;
+            }
+            auto *call = (*it)->as<Luau::AstExprCall>();
+            if (!call || !call->argLocation.containsClosed(position)) {
+                continue;
+            }
+            if (position == call->argLocation.end &&
+                (call->args.size == 0 ||
+                 call->args.data[call->args.size - 1]->location.end <
+                     position)) {
+                const auto line = textDocument->findBlockByNumber(position.line)
+                                      .text()
+                                      .toUtf8();
+                // AST ancestry includes the end of the last call at EOF. A
+                // closed inner call must yield to its enclosing call, or
+                // dismiss the tip. An incomplete outer call ending in inner()
+                // still owns its tip.
+                if (position.column > 0 && position.column <= line.size() &&
+                    line.at(position.column - 1) == ')') {
+                    continue;
+                }
+            }
+            return call;
+        }
+
+        return nullptr;
+    };
+    if (!findCall(*sourceModule)) {
+        return std::nullopt;
+    }
+
+    checkStrict(moduleName, cancellationToken);
+    if (cancellationToken && cancellationToken->requested()) {
+        return std::nullopt;
+    }
+    const auto module = getModule(moduleName);
     if (!module) {
         return std::nullopt;
     }
-    auto ancestry = Luau::findAstAncestryOfPosition(*sourceModule, position);
-    auto scope = Luau::findScopeAtPosition(*module, position);
-
-    if (ancestry.size() == 0 || !scope) {
+    const auto scope = Luau::findScopeAtPosition(*module, position);
+    if (!scope) {
         return std::nullopt;
     }
 
-    Luau::AstExprCall *candidate = nullptr;
-    for (auto it = ancestry.crbegin(); it != ancestry.crend(); ++it) {
-        if ((*it)->is<Luau::AstExprFunction>()) {
-            break;
-        }
-        auto *call = (*it)->as<Luau::AstExprCall>();
-        if (!call || !call->argLocation.containsClosed(position)) {
-            continue;
-        }
-        if (position == call->argLocation.end &&
-            (call->args.size == 0 ||
-             call->args.data[call->args.size - 1]->location.end < position)) {
-            const auto line =
-                textDocument->findBlockByNumber(position.line).text().toUtf8();
-            // AST ancestry includes the end of the last call at EOF. A closed
-            // inner call must yield to its enclosing call, or dismiss the tip.
-            // An incomplete outer call ending in inner() still owns its tip.
-            if (position.column > 0 && position.column <= line.size() &&
-                line.at(position.column - 1) == ')') {
-                continue;
-            }
-        }
-        candidate = call;
-        break;
-    }
-
+    sourceModule = m_frontend.getSourceModule(moduleName);
+    auto *candidate = sourceModule ? findCall(*sourceModule) : nullptr;
     if (!candidate) {
         return std::nullopt;
     }
@@ -1772,9 +1958,61 @@ struct DocumentationLocation {
 
 static constexpr auto kDocumentationBreaker = "\n----------\n";
 
+template <typename Request>
+static auto postServerRequest(QObject *server, Request request) {
+    using Result = decltype(request());
+    auto promise = std::make_shared<QPromise<Result>>();
+    promise->start();
+    const auto future = promise->future();
+    QMetaObject::invokeMethod(
+        server,
+        [request = std::move(request), promise] {
+            try {
+                promise->addResult(request());
+            } catch (const std::exception &error) {
+                qWarning("Luau language request failed: %s", error.what());
+                promise->addResult(Result{});
+            }
+            promise->finish();
+        },
+        Qt::QueuedConnection);
+    return future;
+}
+
+QFuture<QVector<lsp::CompletionItem>>
+LuauLanguageServer::requestCompletion(lsp::CompletionParams params,
+                                      LSPCancellationToken token) {
+    interruptAnalysis();
+    return postServerRequest(this, [this, params = std::move(params), token] {
+        if (token && token->requested()) {
+            return QVector<lsp::CompletionItem>{};
+        }
+        return completion(params, token);
+    });
+}
+
+QFuture<std::optional<lsp::Hover>>
+LuauLanguageServer::requestHover(lsp::HoverParams params) {
+    interruptAnalysis();
+    return postServerRequest(this, [this, params = std::move(params)] {
+        return hover(params, nullptr);
+    });
+}
+
+QFuture<std::optional<lsp::SignatureHelp>>
+LuauLanguageServer::requestSignatureHelp(lsp::SignatureHelpParams params) {
+    interruptAnalysis();
+    return postServerRequest(this, [this, params = std::move(params)] {
+        return signatureHelp(params, nullptr);
+    });
+}
+
 std::optional<lsp::Hover>
 LuauLanguageServer::hover(const lsp::HoverParams &params,
                           const LSPCancellationToken &cancellationToken) {
+    if (QThread::currentThread() != thread()) {
+        return invokeOnServer([&] { return hover(params, cancellationToken); });
+    }
     constexpr auto showTableKinds = true;
     constexpr auto multilineFunctionDefinitions = false;
 
@@ -2061,6 +2299,10 @@ getSemanticTokens(const Luau::Frontend &frontend, const Luau::ModulePtr &module,
 QVector<SemanticToken> LuauLanguageServer::semanticTokens(
     const lsp::SemanticTokensParams &params,
     const LSPCancellationToken &cancellationToken) {
+    if (QThread::currentThread() != thread()) {
+        return invokeOnServer(
+            [&] { return semanticTokens(params, cancellationToken); });
+    }
     auto moduleName = getModuleName(params.textDocument);
     auto textDocument = getTextDocument(moduleName);
     if (!textDocument) {
@@ -2208,6 +2450,10 @@ matchRequire(const Luau::AstExprCall &call) {
 lsp::DefinitionResult LuauLanguageServer::gotoDefinition(
     const lsp::DefinitionParams &params,
     const LSPCancellationToken &cancellationToken) {
+    if (QThread::currentThread() != thread()) {
+        return invokeOnServer(
+            [&] { return gotoDefinition(params, cancellationToken); });
+    }
     lsp::DefinitionResult result{};
 
     auto moduleName = getModuleName(params.textDocument);
@@ -2372,6 +2618,10 @@ lsp::DefinitionResult LuauLanguageServer::gotoDefinition(
 std::optional<lsp::Location> LuauLanguageServer::gotoTypeDefinition(
     const lsp::TypeDefinitionParams &params,
     const LSPCancellationToken &cancellationToken) {
+    if (QThread::currentThread() != thread()) {
+        return invokeOnServer(
+            [&] { return gotoTypeDefinition(params, cancellationToken); });
+    }
     // If its a binding, we should find its assigned type if possible, and
     // then find the definition of that type If its a type, then just find
     // the definintion of that type (i.e. the type alias)
@@ -2478,6 +2728,9 @@ std::optional<lsp::Location> LuauLanguageServer::gotoTypeDefinition(
 }
 
 QList<LuauLanguageServer::Symbol> LuauLanguageServer::globalSymbols() {
+    if (QThread::currentThread() != thread()) {
+        return invokeOnServer([&] { return globalSymbols(); });
+    }
     if (!m_isReady) {
         return {};
     }
@@ -2531,7 +2784,62 @@ QList<LuauLanguageServer::Symbol> LuauLanguageServer::globalSymbols() {
     return symbols;
 }
 
+void LuauLanguageServer::setDevelopmentDefinitions(
+    const QStringList &files,
+    const WingScriptBind::ScriptSymbolCatalog &symbols) {
+    if (QThread::currentThread() != thread()) {
+        invokeOnServer([&] { setDevelopmentDefinitions(files, symbols); });
+        return;
+    }
+    if (!m_isReady) {
+        return;
+    }
+    auto &scope = *m_frontend.globals.globalScope;
+    if (m_developmentScope) {
+        scope.bindings = m_developmentScope->bindings;
+        scope.exportedTypeBindings = m_developmentScope->types;
+        scope.privateTypeBindings = m_developmentScope->privateTypes;
+        for (const auto &file : m_developmentDefinitions) {
+            m_definitionsFileState.erase(file.toStdString());
+        }
+        m_developmentDefinitions.clear();
+        m_developmentScope.reset();
+    }
+    if (!files.isEmpty()) {
+        m_developmentScope =
+            DefinitionScopeSnapshot{scope.bindings, scope.exportedTypeBindings,
+                                    scope.privateTypeBindings};
+        Luau::unfreeze(m_frontend.globals.globalTypes);
+        for (const auto &path : files) {
+            if (m_pluginDefinitionFiles.contains(path)) {
+                continue;
+            }
+            QFile file(path);
+            if (file.open(QIODevice::ReadOnly)) {
+                const auto source = file.readAll();
+                const auto loaded = loadDefinitionFile(path.toStdString(),
+                                                       source.toStdString());
+                m_developmentDefinitions.append(path);
+                if (!loaded.success) {
+                    qWarning().noquote()
+                        << "Development plugin definitions failed:" << path;
+                }
+            }
+        }
+        Luau::freeze(m_frontend.globals.globalTypes);
+    }
+    initializeSymbolCatalog(symbols);
+    for (auto &entry : m_managedFiles) {
+        entry.second.completion.reset();
+        m_frontend.markDirty(entry.first);
+    }
+}
+
 void LuauLanguageServer::initialize(const InitializationOptions &options) {
+    if (QThread::currentThread() != thread()) {
+        invokeOnServer([&] { initialize(options); });
+        return;
+    }
     if (m_isReady) {
         return;
     }
@@ -2539,11 +2847,15 @@ void LuauLanguageServer::initialize(const InitializationOptions &options) {
     m_builtinModuleFiles.clear();
     for (auto it = options.builtinModuleFiles.cbegin();
          it != options.builtinModuleFiles.cend(); ++it) {
-        m_builtinModuleFiles.insert(it.key().toLower(), it.value());
+        const auto path = FileUtilities::normalizedPath(it.value());
+        m_builtinModuleFiles.insert(it.key().toLower(), path);
+        m_definitionModuleDirectories.insert(
+            FileUtilities::absoluteParentPath(path));
     }
-    WingLuauRequire::Options requireOptions;
+    LuauModuleResolver::Options requireOptions;
     requireOptions.userRoot = options.userModuleRoot;
     requireOptions.systemRoot = options.systemModuleRoot;
+    requireOptions.scriptStoreRoots = options.scriptStoreRoots;
     QSet<QString> names;
     for (auto it = m_builtinModuleFiles.cbegin();
          it != m_builtinModuleFiles.cend(); ++it) {
@@ -2551,16 +2863,20 @@ void LuauLanguageServer::initialize(const InitializationOptions &options) {
     }
     QStringList builtinModules = names.values();
     builtinModules.sort(Qt::CaseSensitive);
-    m_requireResolver = std::make_unique<WingLuauRequire::ResolutionSession>(
+    m_requireResolver = std::make_unique<LuauModuleResolver>(
         requireOptions, names, options.readCfgRoots);
-    requireSuggester = WingLuauRequire::createPathSuggester(
+    m_requireResolver->setConfigurationRoot(m_projectRoot);
+    requireSuggester = LuauModuleResolver::createPathSuggester(
         builtinModules, options.userModuleRoot, options.systemModuleRoot,
         m_requireResolver.get());
-    m_symbolCatalogFile = options.symbolCatalogFile;
+    m_symbolCatalogFile =
+        FileUtilities::normalizedPath(options.symbolCatalogFile);
     m_pluginDefinitionFiles = options.pluginDefinitionFiles;
     initializeSymbolCatalog(options.pluginSymbols);
+    initializeSystemSymbols(options.systemModuleRoot);
     m_defaultConfig.mode = options.defaultMode;
     m_readAllowedCfgRoots = options.readCfgRoots;
+    m_scriptStoreRoots = options.scriptStoreRoots;
     m_definitionsFiles.clear();
     for (auto it = options.definitionsFiles.cbegin();
          it != options.definitionsFiles.cend(); ++it) {
@@ -2582,7 +2898,7 @@ QTextDocument *
 LuauLanguageServer::getTextDocument(const Luau::ModuleName &moduleName) {
     auto it = m_managedFiles.find(moduleName);
     if (it != m_managedFiles.end()) {
-        return it->second;
+        return it->second.snapshot.get();
     }
     return nullptr;
 }
@@ -2673,15 +2989,14 @@ LuauLanguageServer::resolveStringRequire(const Luau::ModuleInfo *context,
         QString::fromStdString(context->name),
         QString::fromUtf8(requiredString.data(),
                           qsizetype(requiredString.size())));
-    if (result.kind == WingLuauRequire::FileModuleResolution::Kind::Builtin) {
+    if (result.kind == LuauModuleResolver::Result::Kind::Builtin) {
         return Luau::ModuleInfo{
             QFileInfo(m_builtinModuleFiles.value(result.path))
                 .absoluteFilePath()
                 .toStdString()};
     }
-    if (result.kind == WingLuauRequire::FileModuleResolution::Kind::File ||
-        result.kind ==
-            WingLuauRequire::FileModuleResolution::Kind::ModuleDirectory) {
+    if (result.kind == LuauModuleResolver::Result::Kind::File ||
+        result.kind == LuauModuleResolver::Result::Kind::ModuleDirectory) {
         if (scriptChunkFormat(result.path) == ScriptChunkFormat::Bytecode) {
             return std::nullopt;
         }
@@ -2736,48 +3051,54 @@ bool LuauLanguageServer::isDefinitionFile(
 const Luau::Config &
 LuauLanguageServer::getConfig(const Luau::ModuleName &name,
                               const Luau::TypeCheckLimits &limits) const {
-    auto path = getParentPath(QString::fromStdString(name));
+    const auto modulePath = QString::fromStdString(name);
+    auto path = getParentPath(modulePath);
+    const QFileInfo moduleInfo(modulePath);
+    if (path.isEmpty() && moduleInfo.isAbsolute() &&
+        !ScriptRepository::rootForPath(modulePath, m_scriptStoreRoots)
+             .isEmpty()) {
+        // Newly opened editor buffers may not have been saved to disk yet.
+        path = moduleInfo.absolutePath();
+    }
     if (path.isEmpty()) {
         return m_defaultConfig;
     }
-    for (const auto &entry : m_builtinModuleFiles) {
-        if (endsWith(name, ".d.luau") &&
-            QFileInfo(entry).absolutePath() == path) {
-            const auto key = QString::fromStdString(name);
-            auto found = m_configCache.find(key);
-            if (found != m_configCache.end()) {
-                return found->second;
-            }
-            auto config = readConfigRec(path, limits);
-            config.parseOptions.allowDeclarationSyntax = true;
-            return m_configCache[key] = std::move(config);
+    if (endsWith(name, ".d.luau") &&
+        m_definitionModuleDirectories.contains(path)) {
+        const auto key = QString::fromStdString(name);
+        auto found = m_configCache.find(key);
+        if (found != m_configCache.end()) {
+            return found->second;
         }
+        auto config = readConfigRec(path, limits);
+        config.parseOptions.allowDeclarationSyntax = true;
+        return m_configCache[key] = std::move(config);
     }
     return readConfigRec(path, limits);
 }
 
 void LuauLanguageServer::documentDiagnostics(
-    const Luau::ModuleName &moduleName) {
-    if (m_managedFiles.find(moduleName) == m_managedFiles.end()) {
-        qCritical("[LuauLanguageServer] Cannot diagnose unopened document '%s'",
-                  moduleName.c_str());
+    const Luau::ModuleName &moduleName, const LSPCancellationToken &token) {
+    const auto found = m_managedFiles.find(moduleName);
+    if (found == m_managedFiles.end()) {
         return;
     }
-
-    // Keep a vector of reverse dependencies marked dirty to extend
-    // diagnostics for them
-    std::vector<Luau::ModuleName> markedDirty{};
-
-    // Mark the module dirty for the typechecker
-    m_frontend.markDirty(moduleName, &markedDirty);
+    auto markedDirty = std::exchange(found->second.dirtyDependents, {});
+    std::sort(markedDirty.begin(), markedDirty.end());
+    markedDirty.erase(std::unique(markedDirty.begin(), markedDirty.end()),
+                      markedDirty.end());
 
     // Convert the diagnostics report into a series of diagnostics published
     // for each relevant file
     const auto documentUri = getUri(moduleName);
     auto diagnostics =
-        documentDiagnostics(lsp::DocumentDiagnosticParams{documentUri},
-                            /* cancellationToken= */ nullptr);
-    publishDiagnostics(documentUri, diagnostics.items);
+        documentDiagnostics(lsp::DocumentDiagnosticParams{documentUri}, token);
+    if (token && token->requested()) {
+        found->second.dirtyDependents.swap(markedDirty);
+        return;
+    }
+    publishDiagnostics(documentUri, diagnostics.items,
+                       found->second.revision.value_or(0));
 
     // Compute diagnostics for reverse dependencies
     for (auto &moduleName : markedDirty) {
@@ -2788,9 +3109,16 @@ void LuauLanguageServer::documentDiagnostics(
             !isIgnoredFile(moduleName)) {
             auto dependencyDiags =
                 documentDiagnostics(lsp::DocumentDiagnosticParams{dirtyUri},
-                                    /* cancellationToken=*/nullptr,
-                                    /* allowUnmanagedFiles= */ true);
-            publishDiagnostics(dirtyUri, dependencyDiags.items);
+                                    token, /* allowUnmanagedFiles= */ true);
+            if (token && token->requested()) {
+                found->second.dirtyDependents.swap(markedDirty);
+                return;
+            }
+            const auto dependent = m_managedFiles.find(moduleName);
+            const auto revision = dependent == m_managedFiles.end()
+                                      ? 0
+                                      : dependent->second.revision.value_or(0);
+            publishDiagnostics(dirtyUri, dependencyDiags.items, revision);
         }
     }
 }
@@ -2826,15 +3154,25 @@ lsp::DocumentDiagnosticReport LuauLanguageServer::documentDiagnostics(
         return report;
     }
 
-    // If there was an error retrieving the source module
-    // Bail early with an empty report - it is likely that the file was
-    // closed
-    if (!m_frontend.getSourceModule(moduleName)) {
+    const auto *source = m_frontend.getSourceModule(moduleName);
+    if (!source) {
         return report;
     }
 
     // If the file is a definitions file, then don't display any diagnostics
     if (isDefinitionFile(moduleName)) {
+        return report;
+    }
+
+    // The recovered AST can lose imports and produce spurious type errors.
+    // Diagnose the syntax first and check types when the document parses.
+    if (!source->parseErrors.empty()) {
+        for (const auto &error : source->parseErrors) {
+            report.items.append(
+                createTypeErrorDiagnostic({error.getLocation(), moduleName,
+                                           Luau::SyntaxError{error.what()}},
+                                          this));
+        }
         return report;
     }
 
@@ -2907,9 +3245,10 @@ LuauLanguageServer::checkStrict(const Luau::ModuleName &moduleName,
     // actually retain the type graph if the module is not marked dirty. We
     // do a manual check and dirty marking to fix this
     auto module = getModule(moduleName);
-    if (module && module->internalTypes->types
-                      .empty()) { // If we didn't retain type graphs, then the
-                                  // internalTypes arena is empty
+    if (module && (module->cancelled ||
+                   module->internalTypes->types
+                       .empty())) { // If we didn't retain type graphs, then the
+                                    // internalTypes arena is empty
         m_frontend.markDirty(moduleName);
     }
 
@@ -2927,10 +3266,10 @@ LuauLanguageServer::checkStrict(const Luau::ModuleName &moduleName,
 }
 
 void LuauLanguageServer::publishDiagnostics(
-    const lsp::DocumentUri &uri,
-    const QVector<lsp::Diagnostic> &diagnostic) const {
+    const lsp::DocumentUri &uri, const QVector<lsp::Diagnostic> &diagnostic,
+    quint64 revision) const {
     Q_EMIT const_cast<LuauLanguageServer *>(this)->sigOnPublishDiagnostic(
-        uri, diagnostic);
+        uri, diagnostic, revision);
 }
 
 std::optional<QString> LuauLanguageServer::getDocumentationForAutocompleteEntry(
@@ -2945,7 +3284,8 @@ std::optional<QString> LuauLanguageServer::getDocumentationForAutocompleteEntry(
     }
 
     if (entry.type.has_value()) {
-        if (auto documentation = getDocumentationForType(entry.type.value())) {
+        if (auto documentation = getDocumentationForType(entry.type.value());
+            documentation && !documentation->isEmpty()) {
             return documentation;
         }
     }
@@ -3034,47 +3374,43 @@ std::optional<QString> LuauLanguageServer::getDocumentationForAutocompleteEntry(
 
 QStringList LuauLanguageServer::getComments(const Luau::ModuleName &moduleName,
                                             const Luau::Location &node) {
-    Luau::SourceModule *sourceModule;
-    DocumentHandle textDocument;
-
-    if (auto it = m_definitionsFileState.find(moduleName);
-        it != m_definitionsFileState.end()) {
-        sourceModule = &it->second.sourceModule;
-        textDocument =
-            DocumentHandle(getUri(moduleName), it->second.textDocument.get());
-    } else {
-        sourceModule = m_frontend.getSourceModule(moduleName);
-        if (!sourceModule) {
-            return {};
-        }
-
-        textDocument = getOrCreateTextDocumentFromModuleName(moduleName);
-        if (!textDocument) {
-            return {};
-        }
-    }
-
-    auto commentLocations = getCommentLocations(sourceModule, node);
-    if (commentLocations.empty()) {
+    const auto definition = m_definitionsFileState.find(moduleName);
+    auto *sourceModule = definition == m_definitionsFileState.end()
+                             ? m_frontend.getSourceModule(moduleName)
+                             : &definition->second.sourceModule;
+    if (!sourceModule || sourceModule->commentLocations.empty()) {
         return {};
     }
 
+    const auto locations = getCommentLocations(sourceModule, node);
+    if (locations.empty()) {
+        return {};
+    }
+
+    // Candidate lists can reference many symbols from the same generated
+    // definition. Read its text only when the AST has an attached comment.
+    const auto textDocument = getOrCreateTextDocumentFromModuleName(moduleName);
+    if (!textDocument) {
+        return {};
+    }
     const auto source = textDocument.document->toPlainText();
-    const auto offsetForPosition = [&source](const Luau::Position &position) {
-        qsizetype offset = 0;
-        for (std::uint32_t line = 0; line < position.line; ++line) {
-            const auto newline = source.indexOf('\n', offset);
-            if (newline < 0) {
+    const auto offsetForPosition =
+        [&textDocument](const Luau::Position &position) {
+            const auto block =
+                textDocument.document->findBlockByNumber(position.line);
+            if (!block.isValid()) {
                 return qsizetype(-1);
             }
-            offset = newline + 1;
-        }
-        const auto result = offset + position.column;
-        return result <= source.size() ? result : qsizetype(-1);
-    };
+            const auto bytes = block.text().toUtf8();
+            if (position.column > bytes.size()) {
+                return qsizetype(-1);
+            }
+            return block.position() +
+                   QString::fromUtf8(bytes.first(position.column)).size();
+        };
 
     QStringList comments;
-    for (auto &comment : commentLocations) {
+    for (const auto &comment : locations) {
         if (comment.type == Luau::Lexeme::Type::BrokenComment) {
             continue;
         }
@@ -3367,42 +3703,49 @@ const Luau::Config &
 LuauLanguageServer::readConfigRec(const QString &path,
                                   const Luau::TypeCheckLimits &limits) const {
     Luau::Config result = m_defaultConfig;
-    if (!m_readAllowedCfgRoots.isEmpty() &&
-        std::none_of(m_readAllowedCfgRoots.cbegin(),
-                     m_readAllowedCfgRoots.cend(),
-                     [&path](const QString &root) {
-                         return isPathSubdirectory(root, path);
-                     })) {
+    const auto repositoryRoot = m_projectRoot;
+    if (repositoryRoot.isEmpty() ||
+        !FileUtilities::containsPath(repositoryRoot, path)) {
         return m_defaultConfig;
     }
-
     auto it = m_configCache.find(path);
     if (it != m_configCache.end()) {
         return it->second;
     }
 
-    const auto parentPath = getParentPath(path);
-    if (parentPath != path) {
+    const auto parentPath = repositoryRoot.isEmpty()
+                                ? getParentPath(path)
+                                : FileUtilities::absoluteParentPath(path);
+    if (parentPath != path &&
+        (repositoryRoot.isEmpty() ||
+         FileUtilities::normalizedPath(path) != repositoryRoot)) {
         result = readConfigRec(parentPath, limits);
     }
 
-    QDir pathDir(path);
-    auto configPath =
-        pathDir.absoluteFilePath(QString::fromLatin1(Luau::kConfigName));
-    auto luauConfigPath =
-        pathDir.absoluteFilePath(QString::fromLatin1(Luau::kLuauConfigName));
-
-    if (QFile::exists(luauConfigPath)) {
+    const auto files = LuauConfigFiles::find(path, repositoryRoot);
+    const auto &configPath = files.jsonPath;
+    const auto &luauConfigPath = files.luauPath;
+    if (!repositoryRoot.isEmpty() && files.isAmbiguous()) {
+        lsp::Diagnostic diagnostic;
+        diagnostic.message = QStringLiteral(
+            "Both .luaurc and .config.luau exist in this directory");
+        diagnostic.severity = lsp::DiagnosticSeverity::Error;
+        diagnostic.source = QLatin1String("Luau");
+        publishDiagnostics(QUrl::fromLocalFile(configPath), {diagnostic});
+        publishDiagnostics(QUrl::fromLocalFile(luauConfigPath), {diagnostic});
+        return m_configCache[path] = std::move(result);
+    }
+    if (!luauConfigPath.isEmpty()) {
         loadConfig(
-            result, luauConfigPath,
+            luauConfigPath,
             [&](const std::string &contents) -> std::optional<std::string> {
                 return parseLuauConfig(luauConfigPath, contents, result,
                                        limits);
             });
     }
-    if (QFile::exists(configPath)) {
+    if (!configPath.isEmpty()) {
         loadConfig(
-            result, configPath,
+            configPath,
             [&](const std::string &contents) -> std::optional<std::string> {
                 return parseConfig(configPath, contents, result);
             });
@@ -3412,35 +3755,22 @@ LuauLanguageServer::readConfigRec(const QString &path,
 }
 
 void LuauLanguageServer::loadConfig(
-    const Luau::Config &cfg, const QString &filePath,
+    const QString &filePath,
     const std::function<std::optional<std::string>(const std::string &)> &parse)
     const {
-    QFile file(filePath);
     const auto diagnosticUri = QUrl::fromLocalFile(filePath);
-    if (!file.open(QFile::ReadOnly | QFile::Text)) {
-        qCritical("[LuauLanguageServer] Failed to open configuration '%s': %s",
-                  qUtf8Printable(filePath), qUtf8Printable(file.errorString()));
+    const auto data = FileUtilities::readData(filePath, -1);
+    if (!data) {
+        qCritical("[LuauLanguageServer] Failed to read configuration '%s': %s",
+                  qUtf8Printable(filePath), qUtf8Printable(data.message));
         lsp::Diagnostic diagnostic;
-        diagnostic.message = file.errorString();
+        diagnostic.message = data.message;
         diagnostic.severity = lsp::DiagnosticSeverity::Error;
         diagnostic.source = QLatin1String("Luau");
         publishDiagnostics(diagnosticUri, {diagnostic});
         return;
     }
-
-    auto total = file.size();
-    std::string contents(total, 0);
-    auto bc = file.read(contents.data(), total);
-    if (bc != total) {
-        qCritical("[LuauLanguageServer] Failed to read configuration '%s'",
-                  qUtf8Printable(filePath));
-        lsp::Diagnostic diagnostic;
-        diagnostic.message = file.errorString();
-        diagnostic.severity = lsp::DiagnosticSeverity::Error;
-        diagnostic.source = QLatin1String("Luau");
-        publishDiagnostics(diagnosticUri, {diagnostic});
-        return;
-    }
+    const auto contents = data.bytes.toStdString();
 
     if (const auto error = parse(contents)) {
         qCritical("[LuauLanguageServer] Failed to parse configuration '%s': %s",
@@ -3458,4 +3788,37 @@ void LuauLanguageServer::loadConfig(
 void LuauLanguageServer::clearDiagnosticsForFile(
     const lsp::DocumentUri &uri) const {
     publishDiagnostics(uri, {});
+}
+
+void LuauLanguageServer::setProjectRoot(const QString &root) {
+    if (QThread::currentThread() != thread()) {
+        invokeOnServer([&] { setProjectRoot(root); });
+        return;
+    }
+    const auto previousRoot = m_projectRoot;
+    m_projectRoot = FileUtilities::normalizedPath(root);
+    clearConfigCache();
+    if (m_requireResolver) {
+        m_requireResolver->setConfigurationRoot(m_projectRoot);
+    }
+    const auto inProject = [&](const Luau::ModuleName &name) {
+        const auto path = QString::fromStdString(name);
+        return (!previousRoot.isEmpty() &&
+                FileUtilities::containsPath(previousRoot, path)) ||
+               (!m_projectRoot.isEmpty() &&
+                FileUtilities::containsPath(m_projectRoot, path));
+    };
+    for (const auto &entry : m_frontend.sourceNodes) {
+        if (inProject(entry.first)) {
+            m_frontend.markDirty(entry.first);
+        }
+    }
+    for (auto &entry : m_managedFiles) {
+        if (inProject(entry.first)) {
+            entry.second.completion.reset();
+            if (entry.second.revision) {
+                scheduleAnalysis(getUri(entry.first));
+            }
+        }
+    }
 }

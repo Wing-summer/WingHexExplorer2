@@ -23,9 +23,12 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "WingCodeEdit/wingcodeedit.h"
+
 #include "control/editor/codeinfotip.h"
 #include "control/editor/luaucompletion.h"
 #include "luau/lsp/luaulanguageserver.h"
+#include "luau/luauformatter.h"
 #include "model/codecompletionmodel.h"
 
 class TestEditor final : public WingCodeEdit, public LspEditorInterace {
@@ -33,6 +36,8 @@ public:
     explicit TestEditor(const QUrl &uri) : m_uri(uri) {
         m_completion = new LuauCompletion(this, this);
         LuauLanguageServer::instance().onOpenDocument(m_uri, document());
+        QObject::connect(this, &QPlainTextEdit::textChanged, this,
+                         &TestEditor::syncDocChange);
     }
 
     virtual ~TestEditor() override {
@@ -40,8 +45,6 @@ public:
         delete m_completion;
         LuauLanguageServer::instance().onCloseDocument(m_uri);
     }
-
-    virtual const WingCodeEdit *editorPtr() const override { return this; }
 
     virtual lsp::DocumentUri lspFileNameURL() const override { return m_uri; }
 
@@ -55,6 +58,7 @@ public:
 
     virtual void showFunctionTip(
         const QList<WingSignatureTooltip::Signature> &signatures) override {
+        ++m_presentations;
         m_label = signatures.front().label;
         showHelpTooltip(signatures);
     }
@@ -65,15 +69,14 @@ public:
     }
 
     virtual void syncDocChange() override {
-        ++m_queries;
-        LuauLanguageServer::instance().onUpdateDocument(m_uri, document());
+        LuauLanguageServer::instance().postDocumentAnalysis(m_uri,
+                                                            toPlainText());
     }
 
-    virtual void syncSemanticTokens() override {}
 
     QString label() const { return m_label; }
 
-    int queries() const { return m_queries; }
+    int presentations() const { return m_presentations; }
 
     LuauCompletion *completion() const { return m_completion; }
 
@@ -85,10 +88,6 @@ public:
     }
 
 protected:
-    virtual QVector<lsp::SemanticToken> parseSemanticTokens() override {
-        return {};
-    }
-
     virtual void onCompletion(const QModelIndex &index) override {
         CodeInfoTip(index.data(Qt::SelfDataRole).value<CodeInfoTip>())
             .applyEdit(this, m_completion->completionPrefix(), true);
@@ -98,7 +97,7 @@ private:
     QUrl m_uri;
     LuauCompletion *m_completion = nullptr;
     QString m_label;
-    int m_queries = 0;
+    int m_presentations = 0;
 };
 
 class EditorCompletionTests : public QObject {
@@ -206,13 +205,12 @@ private slots:
         const auto source = definitions() + QStringLiteral("outer(1, 2)");
         m_editor->setSource(source, source.size() - 1);
         QTRY_VERIFY(m_editor->isHelpTooltipVisible());
-        const int previousQueries = m_editor->queries();
+        const int previousPresentations = m_editor->presentations();
         for (int i = 0; i < 10; ++i) {
             m_editor->insertPlainText(QStringLiteral(" "));
         }
-        QCOMPARE(m_editor->queries(), previousQueries);
-        QTRY_VERIFY(m_editor->queries() > previousQueries);
-        QCOMPARE(m_editor->queries(), previousQueries + 1);
+        QCOMPARE(m_editor->presentations(), previousPresentations);
+        QTRY_COMPARE(m_editor->presentations(), previousPresentations + 1);
     }
 
     void completionRefreshesWithSelectedPlaceholder() {
@@ -243,7 +241,6 @@ private slots:
         completion->complete(m_editor->cursorRect());
         QTRY_VERIFY(completion->popup()->isVisible());
         QVERIFY(!m_editor->isHelpTooltipVisible());
-        m_editor->insertPlainText(QStringLiteral(" "));
         QTest::qWait(150);
         QVERIFY(!m_editor->isHelpTooltipVisible());
         // Escape closes the list first; a second Escape dismisses help.
@@ -254,17 +251,25 @@ private slots:
         QVERIFY(!m_editor->isHelpTooltipVisible());
     }
 
+    void pendingCompletionStopsAfterEditing() {
+        auto *completion = m_editor->completion();
+        m_editor->setSource(QStringLiteral("require(\"@b/\")"), 12);
+        completion->trigger(QStringLiteral("/"), QStringLiteral("require(\"@b"),
+                            m_editor->cursorRect());
+        m_editor->setSource(QStringLiteral("return nil"));
+        QTest::qWait(150);
+        QVERIFY(!completion->popup()->isVisible());
+    }
+
     void typedRequireParentActivation() {
         m_editor->setSource(QStringLiteral("require(\"@b/\")"), 12);
         m_editor->syncDocChange();
-        // Mirror the host's document update before completion is triggered.
-        connect(m_editor.get(), &QPlainTextEdit::textChanged, m_editor.get(),
-                [this] { m_editor->syncDocChange(); });
         auto *completion = m_editor->completion();
         completion->trigger(QStringLiteral("/"), QStringLiteral("require(\"@b"),
                             m_editor->cursorRect());
         QTest::keyClicks(m_editor.get(), ".");
-        auto *model = completion->completionModel();
+        QTRY_VERIFY(completion->popup()->isVisible());
+        const auto *model = completion->completionModel();
         QModelIndex parent;
         for (int row = 0; row < model->rowCount(); ++row) {
             const auto index = model->index(row, 0);
@@ -278,6 +283,134 @@ private slots:
         completion->popup()->setCurrentIndex(parent);
         QTest::keyClick(completion->popup(), Qt::Key_Tab);
         QCOMPARE(m_editor->toPlainText(), QStringLiteral("require(\"@b\")"));
+        m_editor->undo();
+        QCOMPARE(m_editor->toPlainText(), QStringLiteral("require(\"@b/.\")"));
+    }
+
+    void completingMethodKeepsExistingArguments() {
+        const auto source =
+            QStringLiteral("local thing = {}\nfunction thing:visit(value: "
+                           "number) end\nthing(1)");
+        m_editor->setSource(source, source.size() - 3);
+        auto *completion = m_editor->completion();
+        QTest::keyClicks(m_editor.get(), ":");
+        QTRY_VERIFY(completion->popup()->isVisible());
+        const auto *model = completion->completionModel();
+        QModelIndex method;
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const auto index = model->index(row, 0);
+            if (index.data().toString() == QStringLiteral("visit")) {
+                method = index;
+                break;
+            }
+        }
+        QVERIFY(method.isValid());
+        completion->popup()->setCurrentIndex(method);
+        QTest::keyClick(completion->popup(), Qt::Key_Tab);
+        QVERIFY(
+            m_editor->toPlainText().endsWith(QStringLiteral("thing:visit(1)")));
+    }
+
+    void completesMembersAtEndOfLine_data() {
+        QTest::addColumn<QString>("keys");
+        QTest::newRow("colon") << QStringLiteral(":");
+        QTest::newRow("colon-with-prefix") << QStringLiteral(":vis");
+    }
+
+    void completesMembersAtEndOfLine() {
+        QFETCH(QString, keys);
+        const auto source = QStringLiteral(
+            "local thing = {}\nfunction thing:visit(value: number) end\nthing");
+        m_editor->setSource(source);
+        auto *completion = m_editor->completion();
+        QTest::keyClicks(m_editor.get(), keys);
+        QTRY_VERIFY(completion->popup()->isVisible());
+        const auto *model = completion->completionModel();
+        QModelIndex method;
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const auto index = model->index(row, 0);
+            if (index.data().toString() == QStringLiteral("visit")) {
+                method = index;
+                break;
+            }
+        }
+        QVERIFY(method.isValid());
+        completion->popup()->setCurrentIndex(method);
+        QTest::keyClick(completion->popup(), Qt::Key_Tab);
+        QVERIFY(
+            m_editor->toPlainText().contains(QStringLiteral("\nthing:visit(")));
+    }
+
+    void fuzzyMemberCompletionReplacesTypedText() {
+        const auto source =
+            QStringLiteral("local button = {}\n"
+                           "function button:set_text(text: string) end\n"
+                           "function button:settexture(name: string) end\n"
+                           "button");
+        m_editor->setSource(source);
+        auto *completion = m_editor->completion();
+        QTest::keyClicks(m_editor.get(), ":settex");
+        QTRY_VERIFY(completion->popup()->isVisible());
+        const auto *model = completion->completionModel();
+        QCOMPARE(model->index(0, 0).data().toString(),
+                 QStringLiteral("settexture"));
+        const auto fuzzy = model->index(1, 0);
+        QCOMPARE(fuzzy.data().toString(), QStringLiteral("set_text"));
+        completion->popup()->setCurrentIndex(fuzzy);
+        QTest::keyClick(completion->popup(), Qt::Key_Tab);
+        QVERIFY(m_editor->toPlainText().contains(
+            QStringLiteral("\nbutton:set_text(")));
+        m_editor->undo();
+        QCOMPARE(m_editor->toPlainText(), source + QStringLiteral(":settex"));
+        QCOMPARE(m_editor->textCursor().position(),
+                 m_editor->toPlainText().size());
+    }
+
+    void formatterPreservesMultilineTables() {
+        const auto source = QStringLiteral("type State = {\n"
+                                           "    read widget: string,\n"
+                                           "    [\"value-name\"]: number,\n"
+                                           "}\n"
+                                           "local values = {\n"
+                                           "    1,\n"
+                                           "    -- preserve this comment\n"
+                                           "    2,\n"
+                                           "}\n"
+                                           "local nested = {{run = function()\n"
+                                           "    return values\n"
+                                           "end}}\n"
+                                           "return nested\n");
+        const LuauFormat::FormatOptions options(4, false);
+        const auto formatted = LuauFormat::format(source, options);
+        QVERIFY(formatted);
+        QVERIFY(formatted->formatted.contains(
+            QStringLiteral("local values = {\n    1,\n    -- preserve this "
+                           "comment\n    2,\n}")));
+        QVERIFY(formatted->formatted.contains(QStringLiteral(
+            "    read widget: string,\n    [\"value-name\"]: number,\n}")));
+        QVERIFY(formatted->formatted.contains(
+            QStringLiteral("        run = function()\n            return "
+                           "values\n        end,")));
+        const auto repeated = LuauFormat::format(formatted->formatted, options);
+        QVERIFY(repeated);
+        QCOMPARE(repeated->formatted, formatted->formatted);
+    }
+
+    void formatterPreservesMultilineCalls() {
+        const auto source = QStringLiteral("return make(1,\n"
+                                           "    -- nested arguments\n"
+                                           "    make(\n"
+                                           "        2,\n"
+                                           "        3\n"
+                                           "    ),\n"
+                                           "    function()\n"
+                                           "        return 4\n"
+                                           "    end\n"
+                                           ")\n");
+        const LuauFormat::FormatOptions options(4, false);
+        const auto formatted = LuauFormat::format(source, options);
+        QVERIFY(formatted);
+        QCOMPARE(formatted->formatted, source);
     }
 
     void requireNavigationEdits_data() {

@@ -26,14 +26,10 @@
 #include <QLibraryInfo>
 #include <QMap>
 #include <QTranslator>
+#include <qmicroz.h>
 
+#include "class/file/fileutilities.h"
 #include "class/settings/settingmanager.h"
-
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 2)
-#include <QtCore/private/qzipreader_p.h>
-#else
-#include <QtGui/private/qzipreader_p.h>
-#endif
 
 LanguageManager &LanguageManager::instance() {
     static LanguageManager ins;
@@ -67,8 +63,8 @@ LanguageManager::LanguageManager() {
     const QString langPath =
         qApp->applicationDirPath() + QStringLiteral("/lang");
     QMap<QString, QLocale> localeMap;
-    const auto langFiles =
-        QDir(langPath).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+    const auto langFiles = FileUtilities::directoryEntries(
+        langPath, QDir::Dirs | QDir::NoDotAndDotDot);
     for (const auto &langinfo : langFiles) {
         const auto lang = langinfo.fileName();
         const QLocale locale(lang);
@@ -100,9 +96,9 @@ LanguageManager::LanguageManager() {
             available.country() == requested.country()) {
 #endif
             LanguageData candidate;
-            const auto package = langPath + QStringLiteral("/") + key +
-                                 QStringLiteral("/") +
-                                 QStringLiteral(LANG_PAK_NAME);
+            const QString package = langPath + QStringLiteral("/") + key +
+                                    QStringLiteral("/") +
+                                    QStringLiteral(LANG_PAK_NAME);
             auto translator = new QTranslator(qApp);
             if (unpackTr(package, requested, candidate) &&
                 translator->load(reinterpret_cast<const uchar *>(
@@ -149,34 +145,35 @@ LanguageManager::LanguageManager() {
 
 bool LanguageManager::unpackTr(const QString &filename, const QLocale &locale,
                                LanguageData &data) {
-    if (!QFile::exists(filename)) {
+    QMicroz archive(filename, QMicroz::ModeRead);
+    if (!archive) {
         return false;
     }
 
-    QZipReader reader(filename);
+    LanguageData candidate;
+    const QString translation =
+        QStringLiteral("winghex_") + locale.name() + QStringLiteral(".qm");
 
-    if (reader.count() != 3) {
+    auto idx = archive.findIndex(translation);
+    if (idx < 0) {
         return false;
     }
+    candidate.trFiles = archive.extractData(idx);
 
-    data = {};
-    const auto finfos = reader.fileInfoList();
-    for (const auto &file : finfos) {
-        if (file.isValid() && file.isFile) {
-            if (file.filePath == QStringLiteral("winghex_") + locale.name() +
-                                     QStringLiteral(".qm")) {
-                data.trFiles = reader.fileData(file.filePath);
-            } else if (file.filePath == QStringLiteral("about.md")) {
-                data.about = QString::fromUtf8(reader.fileData(file.filePath));
-            } else if (file.filePath == QStringLiteral("devs.md")) {
-                data.dev = QString::fromUtf8(reader.fileData(file.filePath));
-            }
-        }
+    idx = archive.findIndex(QStringLiteral("about.md"));
+    if (idx < 0) {
+        return false;
     }
-    reader.close();
+    candidate.about = QString::fromUtf8(archive.extractData(idx));
 
-    return reader.status() == QZipReader::NoError && !data.trFiles.isEmpty() &&
-           !data.about.isEmpty() && !data.dev.isEmpty();
+    idx = archive.findIndex(QStringLiteral("devs.md"));
+    if (idx < 0) {
+        return false;
+    }
+    candidate.dev = QString::fromUtf8(archive.extractData(idx));
+
+    data = std::move(candidate);
+    return true;
 }
 
 QStringList LanguageManager::langs() const { return m_langs; }

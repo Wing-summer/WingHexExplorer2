@@ -35,6 +35,7 @@
 #include "class/settings/settingmanager.h"
 #include "define.h"
 #include "dialog/common/wingmessagebox.h"
+#include "luau/scriptbuild.h"
 #ifndef QT_DEBUG
 #include "class/file/fileaccesscheck.h"
 #endif
@@ -180,8 +181,9 @@ int main(int argc, char *argv[]) {
     const bool liveService =
         bootstrapMode == StartupMode::Headless && bootstrap.live() &&
         !bootstrap.informationRequested() && bootstrap.error().isEmpty();
-    if (bootstrapMode == StartupMode::Headless || bootstrap.live() ||
-        bootstrap.informationRequested() || !bootstrap.error().isEmpty()) {
+    if (bootstrapMode == StartupMode::Headless || bootstrap.buildRequested() ||
+        bootstrap.live() || bootstrap.informationRequested() ||
+        !bootstrap.error().isEmpty()) {
         TerminalServices::prepareStreams();
         qputenv("QT_FORCE_STDERR_LOGGING", "1");
         if (!liveService || (!TerminalServices::desktopConfigured() &&
@@ -228,6 +230,22 @@ int main(int argc, char *argv[]) {
         qputenv("WINGHEX_CERT_SKIP", "1");
 #endif
         const auto mode = options.mode();
+        if (options.buildRequested()) {
+            Luau::CompileOptions compileOptions;
+            compileOptions.optimizationLevel = options.optimizationLevel();
+            compileOptions.debugLevel = options.debugLevel();
+            const auto built = ScriptBuild::build(
+                options.files().first(), options.output(),
+                mode == StartupMode::Package, compileOptions,
+                {options.bytecode() ? std::optional{true} : std::nullopt,
+                 options.signKey(), options.optimizationSpecified(),
+                 options.debugSpecified()});
+            if (!built) {
+                TerminalServices::write(true,
+                                        built.message + QLatin1Char('\n'));
+            }
+            return built ? 0 : 1;
+        }
         if (mode == StartupMode::Headless) {
             HeadlessRunner runner;
             return runner.run(options);
@@ -262,13 +280,15 @@ int main(int argc, char *argv[]) {
         startupPhases.checkpoint("process.show");
         return a.exec();
     } catch (CrashCode errCode) {
-        if (bootstrapMode == StartupMode::Headless || !application) {
+        if (bootstrapMode == StartupMode::Headless ||
+            bootstrap.buildRequested() || !application) {
             std::fprintf(stderr, "Startup failed (exit code %d)\n",
                          int(errCode));
         }
         return int(errCode);
     } catch (const std::bad_alloc &) {
-        if (bootstrapMode == StartupMode::Headless || !application) {
+        if (bootstrapMode == StartupMode::Headless ||
+            bootstrap.buildRequested() || !application) {
             std::fputs("Out of memory\n", stderr);
             return int(CrashCode::OutofMemory);
         }
@@ -289,7 +309,8 @@ int main(int argc, char *argv[]) {
         }
         return int(CrashCode::OutofMemory);
     } catch (const std::exception &error) {
-        if (bootstrapMode != StartupMode::Headless && application) {
+        if (bootstrapMode != StartupMode::Headless &&
+            !bootstrap.buildRequested() && application) {
             if (ApplicationMode::hasMainWindow()) {
                 throw;
             }
@@ -302,7 +323,8 @@ int main(int argc, char *argv[]) {
         std::fprintf(stderr, "Initialization failed: %s\n", error.what());
         return int(CrashCode::InitializationFailed);
     } catch (...) {
-        if (bootstrapMode != StartupMode::Headless && application) {
+        if (bootstrapMode != StartupMode::Headless &&
+            !bootstrap.buildRequested() && application) {
             if (ApplicationMode::hasMainWindow()) {
                 throw;
             }

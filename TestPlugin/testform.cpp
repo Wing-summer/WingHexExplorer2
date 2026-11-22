@@ -36,6 +36,39 @@
 TestForm::TestForm(WingHex::IWingPlugin *plg, QWidget *parent)
     : WingHex::WingPluginWidget(plg, parent), ui(new Ui::TestForm) {
     ui->setupUi(this);
+    connect(ui->btnSendLog, &QPushButton::clicked, this, &TestForm::sendLog);
+    connect(ui->btnSendToast, &QPushButton::clicked, this,
+            &TestForm::sendToast);
+    connect(ui->btnAboutQt, &QPushButton::clicked, this,
+            &TestForm::showAboutQt);
+    connect(ui->btnQuestion, &QPushButton::clicked, this,
+            &TestForm::showQuestion);
+    connect(ui->btnWarning, &QPushButton::clicked, this,
+            &TestForm::showWarning);
+    connect(ui->btnCritical, &QPushButton::clicked, this,
+            &TestForm::showCritical);
+    connect(ui->btnAbout, &QPushButton::clicked, this, &TestForm::showAbout);
+    connect(ui->btnMsgBox, &QPushButton::clicked, this, &TestForm::showMsgBox);
+    connect(ui->btnText, &QPushButton::clicked, this, &TestForm::showText);
+    connect(ui->btnMultiLineText, &QPushButton::clicked, this,
+            &TestForm::showMultiLineText);
+    connect(ui->btnItem, &QPushButton::clicked, this, &TestForm::showItem);
+    connect(ui->btnInt, &QPushButton::clicked, this, &TestForm::showInt);
+    connect(ui->btnDouble, &QPushButton::clicked, this, &TestForm::showDouble);
+    connect(ui->btnExistingDirectory, &QPushButton::clicked, this,
+            &TestForm::showExistingDirectory);
+    connect(ui->btnOpenFileName, &QPushButton::clicked, this,
+            &TestForm::showOpenFileName);
+    connect(ui->btnOpenFileNames, &QPushButton::clicked, this,
+            &TestForm::showOpenFileNames);
+    connect(ui->btnSaveFileName, &QPushButton::clicked, this,
+            &TestForm::showSaveFileName);
+    connect(ui->btnGetColor, &QPushButton::clicked, this,
+            &TestForm::showGetColor);
+    connect(ui->btnStatusVisible, &QPushButton::clicked, this,
+            &TestForm::showStatusVisible);
+    connect(ui->btnStatusInvisible, &QPushButton::clicked, this,
+            &TestForm::showStatusInvisible);
 
     ui->saReader->widget()->layout()->addWidget(
         new ReaderTestForm(plg, ui->tbReaderLogger, this));
@@ -148,7 +181,7 @@ QFileDialog::Options TestForm::getFileDialogOptions() const {
     return options;
 }
 
-void TestForm::on_btnSendLog_clicked() {
+void TestForm::sendLog() {
     auto txt = ui->leLogText->text();
     switch (Level(ui->cbLogLevel->currentIndex())) {
     case q1ERROR:
@@ -171,47 +204,45 @@ void TestForm::on_btnSendLog_clicked() {
     }
 }
 
-void TestForm::on_btnSendToast_clicked() {
+void TestForm::sendToast() {
     auto idx = ui->cbToastIcon->currentIndex();
     Q_ASSERT(idx >= 0);
     auto icon = ui->cbToastIcon->itemData(idx).value<QPixmap>();
     toast(icon, ui->leToastText->text());
 }
 
-void TestForm::on_btnAboutQt_clicked() {
-    msgAboutQt(this, ui->leAboutTitle->text());
-}
+void TestForm::showAboutQt() { msgAboutQt(this, ui->leAboutTitle->text()); }
 
-void TestForm::on_btnQuestion_clicked() {
+void TestForm::showQuestion() {
     msgQuestion(
         this, ui->leMsgTitle->text(), ui->leMsgText->text(), getMsgButtons(),
         QMessageBox::StandardButton(ui->cbMsgDefButton->currentData().toInt()));
 }
 
-void TestForm::on_btnWarning_clicked() {
+void TestForm::showWarning() {
     msgWarning(
         this, ui->leMsgTitle->text(), ui->leMsgText->text(), getMsgButtons(),
         QMessageBox::StandardButton(ui->cbMsgDefButton->currentData().toInt()));
 }
 
-void TestForm::on_btnCritical_clicked() {
+void TestForm::showCritical() {
     msgCritical(
         this, ui->leMsgTitle->text(), ui->leMsgText->text(), getMsgButtons(),
         QMessageBox::StandardButton(ui->cbMsgDefButton->currentData().toInt()));
 }
 
-void TestForm::on_btnAbout_clicked() {
+void TestForm::showAbout() {
     msgAbout(this, ui->leMsgTitle->text(), ui->leMsgText->text());
 }
 
-void TestForm::on_btnMsgBox_clicked() {
+void TestForm::showMsgBox() {
     msgbox(
         this, ui->cbMsgIcon->currentData().value<QMessageBox::Icon>(),
         ui->leMsgTitle->text(), ui->leMsgText->text(), getMsgButtons(),
         QMessageBox::StandardButton(ui->cbMsgDefButton->currentData().toInt()));
 }
 
-void TestForm::on_btnText_clicked() {
+void TestForm::showText() {
     bool ok = false;
     auto ret =
         dlgGetText(this, ui->leInputTitle->text(), ui->leInputLabel->text(),
@@ -222,7 +253,7 @@ void TestForm::on_btnText_clicked() {
         QStringLiteral(" ) ") % ret);
 }
 
-void TestForm::on_btnMultiLineText_clicked() {
+void TestForm::showMultiLineText() {
     bool ok = false;
     auto ret = dlgGetMultiLineText(this, ui->leInputTitle->text(),
                                    ui->leInputLabel->text(), __FUNCTION__, &ok);
@@ -232,7 +263,7 @@ void TestForm::on_btnMultiLineText_clicked() {
         QStringLiteral(" ) ") % ret);
 }
 
-void TestForm::on_btnItem_clicked() {
+void TestForm::showItem() {
     QStringList l;
     for (int i = 0; i < WingHex::SDKVERSION; ++i) {
         l.append(QStringLiteral("WingSummer WingHex2 - %1").arg(i));
@@ -246,7 +277,7 @@ void TestForm::on_btnItem_clicked() {
         QStringLiteral(" ) ") % ret);
 }
 
-void TestForm::on_btnInt_clicked() {
+void TestForm::showInt() {
     bool ok = false;
     auto ret =
         dlgGetInt(this, ui->leInputTitle->text(), ui->leInputLabel->text(), 0,
@@ -257,7 +288,7 @@ void TestForm::on_btnInt_clicked() {
         QStringLiteral(" ) ") % QString::number(ret));
 }
 
-void TestForm::on_btnDouble_clicked() {
+void TestForm::showDouble() {
     bool ok = false;
     auto ret =
         dlgGetDouble(this, ui->leInputTitle->text(), ui->leInputLabel->text(),
@@ -269,21 +300,21 @@ void TestForm::on_btnDouble_clicked() {
         QStringLiteral(" ) ") % QString::number(ret));
 }
 
-void TestForm::on_btnExistingDirectory_clicked() {
+void TestForm::showExistingDirectory() {
     auto ret = dlgGetExistingDirectory(this, ui->leFileCaption->text(),
                                        qApp->applicationDirPath(),
                                        getFileDialogOptions());
     ui->tbFileLogger->append(QStringLiteral("[getExistingDirectory] ") % ret);
 }
 
-void TestForm::on_btnOpenFileName_clicked() {
+void TestForm::showOpenFileName() {
     auto ret = dlgGetOpenFileName(
         this, ui->leFileCaption->text(), qApp->applicationDirPath(),
         ui->leFileFilter->text(), nullptr, getFileDialogOptions());
     ui->tbFileLogger->append(QStringLiteral("[getOpenFileName] ") % ret);
 }
 
-void TestForm::on_btnOpenFileNames_clicked() {
+void TestForm::showOpenFileNames() {
     auto ret = dlgGetOpenFileNames(
         this, ui->leFileCaption->text(), qApp->applicationDirPath(),
         ui->leFileFilter->text(), nullptr, getFileDialogOptions());
@@ -291,14 +322,14 @@ void TestForm::on_btnOpenFileNames_clicked() {
                              ret.join(';'));
 }
 
-void TestForm::on_btnSaveFileName_clicked() {
+void TestForm::showSaveFileName() {
     auto ret = dlgGetSaveFileName(
         this, ui->leFileCaption->text(), qApp->applicationDirPath(),
         ui->leFileFilter->text(), nullptr, getFileDialogOptions());
     ui->tbFileLogger->append(QStringLiteral("[getSaveFileName] ") % ret);
 }
 
-void TestForm::on_btnGetColor_clicked() {
+void TestForm::showGetColor() {
     auto ret = dlgGetColor(ui->leColorCaption->text(), this);
     if (ret.isValid()) {
         ui->wColor->setStyleSheet(QStringLiteral("background-color:") +
@@ -308,7 +339,7 @@ void TestForm::on_btnGetColor_clicked() {
     }
 }
 
-void TestForm::on_btnStatusVisible_clicked() {
+void TestForm::showStatusVisible() {
     if (ui->rbLockedFile->isChecked()) {
         Q_UNUSED(setLockedFile(true));
     } else if (ui->rbAddressVisible->isChecked()) {
@@ -322,7 +353,7 @@ void TestForm::on_btnStatusVisible_clicked() {
     }
 }
 
-void TestForm::on_btnStatusInvisible_clicked() {
+void TestForm::showStatusInvisible() {
     if (ui->rbLockedFile->isChecked()) {
         Q_UNUSED(setLockedFile(false));
     } else if (ui->rbAddressVisible->isChecked()) {

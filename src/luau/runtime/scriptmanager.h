@@ -21,23 +21,17 @@
 #include <functional>
 
 #include <QCoreApplication>
-#include <QDir>
-#include <QFileSystemWatcher>
 #include <QHash>
 
 #include "QWingRibbon/ribbonbuttongroup.h"
 
 #include "class/settings/thememanager.h"
+#include "scriptrepository.h"
 
 class ScriptManager {
     Q_DECLARE_TR_FUNCTIONS(ScriptManager)
 
 public:
-    struct MetaItemInfo {
-        QIcon icon;
-        QString displayName;
-    };
-
     struct ScriptDirMeta {
         QString rawName; // a flag
         QString name;
@@ -50,9 +44,8 @@ public:
         bool isContextMenu = false;
 
         // === these following are internals
-        bool isSys; // a flag
-        // <rawName, displayInfo>
-        QHash<QString, MetaItemInfo> usrMeta;
+        bool isSys = false; // a flag
+        QList<ScriptRepository::Entry> entries;
     };
 
 public:
@@ -131,17 +124,12 @@ private:
 
     Q_DISABLE_COPY(ScriptManager)
 
-    ScriptDirMeta ensureDirMeta(const QFileInfo &info);
-
-    QStringList getScriptFileNames(const QDir &dir) const;
-
-    QString readJsonObjString(const QJsonObject &jobj, const QString &key);
-
-    bool readJsonObjBool(const QJsonObject &jobj, const QString &key);
+    void refreshRepositories(const QString &root, bool isSys,
+                             QStringList &categories,
+                             QHash<QString, ScriptDirMeta> &metadata);
 
     static QMenu *buildUpScriptDirMenu(QWidget *parent,
-                                       const ScriptDirMeta &meta,
-                                       const QStringList &files, bool isSys);
+                                       const ScriptDirMeta &meta, bool isSys);
 
 private:
     std::function<void(const QString &)> m_backgroundRunner;

@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QDataStream>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QEventLoop>
 #include <QFile>
 #include <QKeyEvent>
@@ -319,6 +320,7 @@ static void checkPluginDefinitions(const QString &path, bool testPlugin) {
                          }
                      });
     server.onOpenDocument(uri, &document);
+    QCoreApplication::sendPostedEvents(&document, QEvent::MetaCall);
     if (!diagnostics.isEmpty()) {
         throw std::runtime_error(
             "Plugin file/resource declarations were not loaded: " +
@@ -360,6 +362,7 @@ static void checkPluginDefinitions(const QString &path, bool testPlugin) {
             "local value: number = object:getV()\nprint(result, text, "
             "value)\n"));
         server.onUpdateDocument(uri, &document);
+        QCoreApplication::sendPostedEvents(&document, QEvent::MetaCall);
         if (!diagnostics.isEmpty()) {
             throw std::runtime_error("TestPlugin declarations failed: " +
                                      diagnostics.front().message.toStdString());

@@ -21,11 +21,10 @@
 #include <QByteArrayView>
 #include <QFileInfo>
 #include <QHash>
+#include <QIODevice>
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QSslError>
-
-class QIODevice;
 
 class WingCert {
 public:
@@ -40,6 +39,19 @@ public:
         ConfigurationError error = ConfigurationError::None;
         QSslConfiguration configuration;
         QString message;
+    };
+
+public:
+    enum class SignError { None, Read, Key, Certificate, Sign };
+
+    struct SignResult {
+        SignError error = SignError::None;
+        QByteArray bytes;
+        QString message;
+
+        inline explicit operator bool() const {
+            return error == SignError::None;
+        }
     };
 
 public:
@@ -58,6 +70,8 @@ public:
     serverConfiguration(const QString &certificateFile,
                         const QString &keyFile) const;
 
+    static bool requiresCertificate(const QFileInfo &file);
+    static QByteArrayView contentWithoutSignature(QByteArrayView content);
     bool verify(const QFileInfo &file, const QByteArray &fingerprint) const;
     bool verify(QIODevice &content, const QByteArray &fingerprint,
                 const QString &signatureFile = {}) const;
@@ -67,6 +81,10 @@ public:
     static bool verifySignature(QByteArrayView content,
                                 QByteArrayView signature,
                                 const QSslCertificate &certificate);
+
+public:
+    static SignResult sign(QByteArrayView content, const QString &privateKey,
+                           const QByteArray &fingerprint);
     static QString signatureFilePath(const QFileInfo &file);
 
     QFileInfo certLocation(const QByteArray &fprint);

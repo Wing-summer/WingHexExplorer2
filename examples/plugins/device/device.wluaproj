@@ -1,0 +1,14 @@
+{
+  "id": "LuauTailWindow",
+  "name": "device",
+  "author": "WingSummer",
+  "version": "1.0.0",
+  "kind": "device",
+  "entry": "main.luau",
+  "resources": [],
+  "scripts": [],
+  "build": {
+    "packageBytecode": true
+  },
+  "SDK": 22
+}

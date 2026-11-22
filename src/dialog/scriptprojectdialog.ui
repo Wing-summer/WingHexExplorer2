@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>BundleDetails</class>
+ <widget name="content" class="QWidget">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>700</width>
+    <height>600</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Bundle details</string>
+  </property>
+  <layout name="verticalLayout" class="QVBoxLayout">
+   <item>
+    <widget name="icon" class="QLabel" />
+   </item>
+   <item>
+    <widget name="browser" class="BundleTextBrowser">
+     <property name="openLinks">
+      <bool>false</bool>
+     </property>
+     <property name="openExternalLinks">
+      <bool>false</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget name="buttons" class="QDialogButtonBox">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::Close</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>BundleTextBrowser</class>
+   <extends>QTextBrowser</extends>
+   <header>dialog/scriptprojectwidgets.h</header>
+  </customwidget>
+ </customwidgets>
+ <resources />
+ <connections />
+</ui>

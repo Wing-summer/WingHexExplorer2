@@ -15,12 +15,39 @@
   },
   "icons": {
     "doc": "Theme-aware standard icons; GUI required. / 主题感知标准图标，需要 GUI。",
-    "types": "",
+    "types": "local host = require(\"@b/winghex\")\nexport type IconIds = host.IconIds\nexport type Icon = host.Icon\nexport type Pixmap = host.Pixmap",
     "exports": {
       "Id": "IconIds",
-      "icon": "(id: number) -> any",
-      "pixmap": "(id: number) -> any",
+      "icon": "(id: number) -> Icon",
+      "pixmap": "(id: number) -> Pixmap",
       "data": "(id: number) -> string"
+    }
+  },
+  "ribbon": {
+    "doc": "Construct plugin Ribbon tabs, button groups, and buttons. / 构建插件 Ribbon 标签页、按钮组和按钮。",
+    "types": "local qt = require(\"@b/qt\")\nlocal host = require(\"@b/winghex\")\nexport type ToolButton = typeof(qt.QToolButton())\nexport type ButtonOptions = { icon: (host.Icon | number)?, tooltip: string?, shortcut: string? }\nexport type ToolBox = { name: string, tools: {ToolButton} }\nexport type RibbonToolBox = { category: string, display_name: string, toolboxes: {ToolBox} }\nexport type Categories = { File: string, Edit: string, View: string, Script: string, Plugin: string, Settings: string, About: string }",
+    "exports": {
+      "Category": "Categories",
+      "create_tool_button": "(text: string, on_clicked: (() -> ())?, options: ButtonOptions?) -> ToolButton",
+      "create_toolbox": "(name: string, ...ToolButton) -> ToolBox",
+      "create_ribbon_toolbox": "((category: string, ...ToolBox) -> RibbonToolBox) & ((category: string, display_name: string, ...ToolBox) -> RibbonToolBox)"
+    }
+  },
+  "dock": {
+    "doc": "Construct a plugin dock widget description. / 构建插件停靠窗口描述。",
+    "types": "local qt = require(\"@b/qt\")\nexport type Widget = typeof(qt.QWidget())\nexport type DockWidget = { id: string, name: string, widget: Widget, area: number? }\nexport type Areas = { None: number, Left: number, Right: number, Top: number, Bottom: number }",
+    "exports": {
+      "Area": "Areas",
+      "create_dock_widget": "((id: string, widget: Widget, area: number?) -> DockWidget) & ((id: string, name: string, widget: Widget, area: number?) -> DockWidget)"
+    }
+  },
+  "url": {
+    "doc": "Construct host document URLs. / 构建宿主文档 URL。",
+    "types": "local host = require(\"@b/winghex\")\nexport type Url = typeof(host.file_url(\"\"))",
+    "exports": {
+      "file_url": "(filename: string | ustring) -> Url",
+      "device_url": "(extension: string | ustring, filename: string | ustring) -> Url",
+      "workspace_url": "(filename: string | ustring) -> Url"
     }
   },
   "bytes": {
@@ -87,17 +114,39 @@
     }
   },
   "winghex": {
-    "builtin": true,
+    "builtin": {
+      "type_modules": ["env", "bundle"],
+      "enums": {
+        "IconIds": {
+          "header": "WingPlugin/wingplugin_global.h",
+          "type": "WingHex::StandardIcon"
+        }
+      }
+    },
     "doc": "Read-only native host module, loaded with @b/winghex. / 只读宿主模块，使用 @b/winghex 加载。",
-    "types": "local environment = require(\"@s/env_api\")\nlocal icons = require(\"@s/icons_api\")\nexport type Environment = environment.Environment\nexport type IconIds = icons.IconIds",
+    "types": "local network = require(\"@b/network\")\nexport type Environment = env.Environment\ndeclare extern type StandardIconValue extends _qtluau_QVariant with\n    type_name: (self: StandardIconValue) -> \"QIcon\"\nend\ndeclare extern type StandardPixmapValue extends _qtluau_QVariant with\n    type_name: (self: StandardPixmapValue) -> \"QPixmap\"\nend\nexport type Icon = StandardIconValue\nexport type Pixmap = StandardPixmapValue",
     "exports": {
       "env": "Environment",
       "StandardIcon": "IconIds",
-      "standard_icon": "(id: number) -> any",
-      "standard_pixmap": "(id: number) -> any",
+      "standard_icon": "(id: number) -> Icon",
+      "standard_pixmap": "(id: number) -> Pixmap",
       "standard_icon_data": "(id: number) -> string",
-      "release_socket_on_disconnect": "(socket: any) -> ()",
+      "get_color": "(title: string | ustring, parent: _qt_QWidget?) -> color",
+      "file_url": "(filename: string | ustring) -> _qt_QUrl",
+      "device_url": "(extension: string | ustring, filename: string | ustring) -> _qt_QUrl",
+      "workspace_url": "(filename: string | ustring) -> _qt_QUrl",
+      "release_socket_on_disconnect": "(socket: typeof(network.tcp_socket())) -> ()",
+      "bundle": "bundle.Module",
       "guiAvailable": "boolean"
+    }
+  },
+  "bundle": {
+    "doc": "Current bundle or project resources. / 当前 bundle 或项目资源。",
+    "types": "export type Info = { id: string, name: string, version: string?, author: string?, kind: string?, entry: string? }",
+    "exports": {
+      "info": "() -> Info?",
+      "read": "(path: string) -> buffer",
+      "list": "(path: string?) -> {string}"
     }
   }
 }
