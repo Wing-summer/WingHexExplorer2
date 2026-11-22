@@ -59,6 +59,7 @@ public:
     int appfontSize() const;
     int editorfontSize() const;
     int editorHexLineWidth() const;
+    int editorPayloadMemoryMiB() const;
     bool editorShowcol() const;
     bool editorShowtext() const;
     qsizetype copylimit() const;
@@ -117,6 +118,7 @@ public slots:
     void setAppfontSize(int newAppfontSize);
     void setEditorfontSize(int newEditorfontSize);
     void setEditorHexLineWidth(int newEditorHexLineWidth);
+    void setEditorPayloadMemoryMiB(int value);
     void setEditorShowcol(bool newEditorShowcol);
     void setEditorShowtext(bool newEditorShowtext);
     void setEditorCursorSync(bool newEditorCursorSync);
@@ -220,6 +222,7 @@ private:
     QStringList m_watchExpressions;
 
     int m_editorHexLineWidth = 16;
+    int m_editorPayloadMemoryMiB = 16; // HexStorage::DefaultMemoryMiB
     bool m_editorShowHeader = true;
     bool m_editorShowcol = true;
     bool m_editorShowtext = true;

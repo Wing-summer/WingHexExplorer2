@@ -32,7 +32,7 @@ AppendCommand::AppendCommand(QHexDocument *doc, QHexCursor *cursor,
     : HexCommand(constructText(data.length()), doc, cursor, nibbleindex,
                  parent) {
     m_offset = -1;
-    m_data = data;
+    m_data = doc->buffer()->prepare(data).data;
     m_length = data.length();
 }
 
@@ -46,13 +46,14 @@ void AppendCommand::undo() {
 
 void AppendCommand::redo() {
     auto offset = m_doc->length();
-    if (!m_doc->insertInternal(offset, m_data)) {
+    if (HexStorage::length(m_data) != m_length ||
+        !m_doc->insertFragmentInternal(offset, m_data)) {
         setObsolete(true);
         return;
     }
     m_doc->insertBookMarkAdjust(offset, m_length);
     m_doc->metadata()->insertAdjust(offset, m_length);
-    if (m_data.length() == 1 && m_nibbleindex) {
+    if (HexStorage::length(m_data) == 1 && m_nibbleindex) {
         m_cursor->setPos(offset, 0);
     } else {
         m_cursor->setPos(offset + m_length, m_nibbleindex);
@@ -64,8 +65,9 @@ int AppendCommand::id() const { return UndoID_HexAppend; }
 bool AppendCommand::mergeWith(const QUndoCommand *other) {
     auto ucmd = static_cast<const AppendCommand *>(other);
     if (ucmd) {
-        this->m_data.append(ucmd->m_data);
-        setText(constructText(this->m_data.length()));
+        this->m_data = HexStorage::concat(this->m_data, ucmd->m_data);
+        m_length = HexStorage::length(m_data);
+        setText(constructText(m_length));
         return true;
     }
     return false;

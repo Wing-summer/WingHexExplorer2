@@ -21,9 +21,21 @@
 #ifndef QHEXDOCUMENT_H
 #define QHEXDOCUMENT_H
 
-#include <QBuffer>
-#include <QFile>
+#include <atomic>
+#include <functional>
+#include <memory>
+
+#include <QByteArray>
+#include <QChar>
+#include <QFuture>
+#include <QIODevice>
+#include <QList>
 #include <QMap>
+#include <QObject>
+#include <QString>
+#include <QUndoCommand>
+#include <QUndoStack>
+#include <QtTypes>
 
 #include "buffer/qfilebuffer.h"
 #include "qhexcursor.h"
@@ -38,6 +50,21 @@ private:
 
 public:
     virtual ~QHexDocument();
+
+    QFuture<QFileBuffer::Error>
+    saveFileAsync(const QString &path = {}, bool cleanUndo = true,
+                  const std::shared_ptr<std::atomic_bool> &cancel = {});
+
+    enum class EditKind { Insert, Replace, Remove };
+    // Call on the document thread; preparation runs in the thread pool.
+    QFuture<QFileBuffer::Error>
+    editAsync(EditKind kind, qsizetype offset, qsizetype count,
+              const QByteArray &bytes, QHexCursor *cursor,
+              const std::shared_ptr<std::atomic_bool> &cancel = {});
+    QFileBuffer::Error commitEdit(EditKind kind, qsizetype offset,
+                                  qsizetype count,
+                                  const QFileBuffer::PreparedEdit &edit,
+                                  quint64 expectedRevision, QHexCursor *cursor);
 
 public:
     bool isEmpty() const;
@@ -199,6 +226,10 @@ public slots:
     bool replace(qsizetype offset, const QByteArray &data);
     bool remove(qsizetype offset, qsizetype len);
 
+    bool insertFragmentInternal(qsizetype offset,
+                                const QFileBuffer::Fragment &data);
+    bool replaceFragmentInternal(qsizetype offset,
+                                 const QFileBuffer::Fragment &data);
     bool insertInternal(qsizetype offset, uchar b);
     bool insertInternal(qsizetype offset, const QByteArray &data);
     bool replaceInternal(qsizetype offset, uchar b);
@@ -233,9 +264,14 @@ private:
     // modified by wingsummer
 
 public:
-    static QHexDocument *fromDevice(QIODevice *iodevice, bool readonly);
-    static QHexDocument *fromFile(const QString &filename, bool readonly);
-    static QHexDocument *fromInternalBuffer(bool readonly);
+    static QHexDocument *
+    fromDevice(QIODevice *iodevice, bool readonly,
+               int memoryMiB = HexStorage::DefaultMemoryMiB);
+    static QHexDocument *fromFile(const QString &filename, bool readonly,
+                                  int memoryMiB = HexStorage::DefaultMemoryMiB);
+    static QHexDocument *
+    fromInternalBuffer(bool readonly,
+                       int memoryMiB = HexStorage::DefaultMemoryMiB);
 
     QFileBuffer *buffer() const;
     void setBuffer(QFileBuffer *buffer);

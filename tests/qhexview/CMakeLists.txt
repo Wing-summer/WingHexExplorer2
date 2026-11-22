@@ -36,3 +36,14 @@ add_test(NAME qhexview_tests COMMAND qhexview_tests)
 set_tests_properties(
     qhexview_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+
+add_executable(piecebuffer_tests tst_piecebuffer.cpp)
+target_include_directories(piecebuffer_tests PRIVATE "${WING_SOURCE_ROOT}/3rdparty/QHexView")
+target_link_libraries(piecebuffer_tests PRIVATE QHexView Qt6::Test Qt6::Concurrent Qt6::Widgets)
+add_test(NAME piecebuffer_tests COMMAND piecebuffer_tests)
+set_tests_properties(piecebuffer_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_executable(piecebuffer_thread_probe piecebuffer_thread_probe.cpp)
+target_include_directories(piecebuffer_thread_probe PRIVATE "${WING_SOURCE_ROOT}/3rdparty/QHexView")
+target_link_libraries(piecebuffer_thread_probe PRIVATE QHexView Qt6::Concurrent Qt6::Widgets)
+add_test(NAME piecebuffer_thread_probe COMMAND piecebuffer_thread_probe)

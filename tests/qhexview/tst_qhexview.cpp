@@ -13,9 +13,8 @@
 #include <QTemporaryFile>
 #include <QtTest>
 
-#include "QHexEdit2/chunks.h"
-
 #include "control/delegate/binarytextitemdelegate.h"
+#include "document/buffer/qfilebuffer.h"
 #include "model/numshowmodel.h"
 #include "qhexview.h"
 
@@ -232,8 +231,10 @@ private slots:
         }
         QCOMPARE(file.write(expected), qint64(expected.size()));
         QVERIFY(file.flush());
-        Chunks chunks(&file);
-        QVERIFY(chunks.overwrite(0, 'X'));
+        file.close();
+        QFileBuffer chunks;
+        QVERIFY(chunks.open(&file, false));
+        QVERIFY(chunks.replace(0, QByteArray("X")));
         expected[0] = 'X';
         const auto needle = expected.mid(123, 16);
         std::atomic<bool> correct{true};
@@ -242,7 +243,7 @@ private slots:
             readers.emplace_back([&, thread] {
                 for (int i = 0; i < 100; ++i) {
                     const auto offset = (thread * 7919 + i * 113) % 65000;
-                    if (chunks.data(offset, 97) != expected.mid(offset, 97) ||
+                    if (chunks.read(offset, 97) != expected.mid(offset, 97) ||
                         chunks.indexOf(needle, 0) != expected.indexOf(needle) ||
                         chunks.lastIndexOf(needle, expected.size()) !=
                             expected.lastIndexOf(needle)) {

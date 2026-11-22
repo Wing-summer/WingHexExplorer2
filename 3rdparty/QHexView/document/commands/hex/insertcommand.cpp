@@ -30,13 +30,14 @@ inline QString constructText(qsizetype offset, qsizetype length) {
 }
 
 InsertCommand::InsertCommand(QHexDocument *doc, QHexCursor *cursor,
-                             qsizetype offset, const QByteArray &data,
-                             int nibbleindex, QUndoCommand *parent)
-    : HexCommand(constructText(offset, data.length()), doc, cursor, nibbleindex,
-                 parent) {
+                             qsizetype offset,
+                             const QFileBuffer::Fragment &data, int nibbleindex,
+                             QUndoCommand *parent)
+    : HexCommand(constructText(offset, HexStorage::length(data)), doc, cursor,
+                 nibbleindex, parent) {
     m_offset = offset;
     m_data = data;
-    m_length = data.length();
+    m_length = HexStorage::length(data);
 }
 
 void InsertCommand::undo() {
@@ -47,13 +48,14 @@ void InsertCommand::undo() {
 }
 
 void InsertCommand::redo() {
-    if (!m_doc->insertInternal(m_offset, m_data)) {
+    if (HexStorage::length(m_data) != m_length ||
+        !m_doc->insertFragmentInternal(m_offset, m_data)) {
         setObsolete(true);
         return;
     }
     m_doc->insertBookMarkAdjust(m_offset, m_length);
     m_doc->metadata()->insertAdjust(m_offset, m_length);
-    if (m_data.length() == 1 && m_nibbleindex) {
+    if (HexStorage::length(m_data) == 1 && m_nibbleindex) {
         m_cursor->setPos(m_offset, 0);
     } else {
         m_cursor->setPos(m_offset + m_length, m_nibbleindex);
@@ -67,7 +69,7 @@ bool InsertCommand::mergeWith(const QUndoCommand *other) {
     if (ucmd) {
         if (this->m_offset + this->m_length == ucmd->m_offset) {
             this->m_length += ucmd->m_length;
-            this->m_data.append(ucmd->m_data);
+            this->m_data = HexStorage::concat(this->m_data, ucmd->m_data);
             setText(constructText(this->m_offset, this->m_length));
             return true;
         }
@@ -77,7 +79,8 @@ bool InsertCommand::mergeWith(const QUndoCommand *other) {
             if (this->m_offset + this->m_length - 1 == ucmd->m_offset &&
                 ucmd->m_length == 1 && this->m_nibbleindex == 1 &&
                 ucmd->m_nibbleindex == 0) {
-                this->m_data.back() = ucmd->m_data.at(0);
+                this->m_data = HexStorage::splice(
+                    this->m_data, this->m_length - 1, 1, ucmd->m_data);
                 return true;
             }
         }

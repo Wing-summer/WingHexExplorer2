@@ -38,7 +38,7 @@ protected:
 
     qsizetype m_offset;
     qsizetype m_length;
-    QByteArray m_data;
+    QFileBuffer::Fragment m_data;
 
     int m_nibbleindex;
 };

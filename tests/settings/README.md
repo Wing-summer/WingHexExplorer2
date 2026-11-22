@@ -25,3 +25,7 @@ Q_GLOBAL_STATIC keeps its native dereference qualifiers rather than forcing
 const wrappers. INI round trips cover QVariantList splash history under a
 dynamic key, static keys, defaults and typed read macros. All writes use temporary
 files, leaving user settings and the registry untouched.
+
+`payload_settings_tests` 使用生产 `SettingManager` 和独立进程验证编辑载荷预算的默认值、上下限、无效配置、持久化及恢复默认。仅替换主题及日志初始化，配置写入独立临时目录。
+
+`payload_settings_tests` exercises the production `SettingManager` in separate processes for payload-budget defaults, bounds, invalid configuration, persistence and reset. Only theme/log initialization is substituted; settings use isolated temporary directories.

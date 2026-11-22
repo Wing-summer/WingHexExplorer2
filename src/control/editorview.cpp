@@ -17,11 +17,15 @@
 
 #include "editorview.h"
 
+#include <limits>
+#include <optional>
+
 #include <QFile>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QScrollBar>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include "QHexView/document/buffer/qfilebuffer.h"
 #include "Qt-Advanced-Docking-System/src/DockWidgetTab.h"
@@ -35,6 +39,40 @@
 #include "class/util/qkeysequences.h"
 #include "control/common/compositeiconengine.h"
 #include "utilities.h"
+
+namespace {
+std::optional<FindResultModel::FindInfo>
+readSearchContext(QIODevice &device, qint64 offset, qint64 width) {
+    const auto padding = width <= 10 ? 16 - width : 6;
+    const auto before = std::min(offset, (padding + 1) / 2);
+    const auto after = std::min(device.size() - offset - width, padding / 2);
+    FindResultModel::FindInfo context;
+    if (!device.seek(offset - before)) {
+        return {};
+    }
+    context.cheader = device.read(before);
+    const auto headLength = width <= 10 ? width : 5;
+    context.hbuffer = device.read(headLength);
+    if (context.cheader.size() != before ||
+        context.hbuffer.size() != headLength) {
+        return {};
+    }
+    if (width > 10) {
+        if (!device.seek(offset + width - 5)) {
+            return {};
+        }
+        context.tbuffer = device.read(5);
+        if (context.tbuffer.size() != 5) {
+            return {};
+        }
+    }
+    context.ctailer = device.read(after);
+    if (context.ctailer.size() != after) {
+        return {};
+    }
+    return context;
+}
+} // namespace
 
 constexpr auto CLONE_LIMIT = 3;
 
@@ -211,6 +249,9 @@ EditorView::~EditorView() {
     for (auto *view : std::as_const(m_others)) {
         QObject::disconnect(view, nullptr, this, nullptr);
     }
+    if (m_findCancel) {
+        m_findCancel->store(true);
+    }
     m_instances.removeOne(this);
 }
 
@@ -290,13 +331,7 @@ void EditorView::registerQMenu(QMenu *menu) {
     m_menu->addMenu(menu);
 }
 
-bool EditorView::isFindBusy() const {
-    if (m_findMutex.tryLock(10)) {
-        m_findMutex.unlock();
-        return false;
-    }
-    return true;
-}
+bool EditorView::isFindBusy() const { return m_findBusy; }
 
 void EditorView::getCheckSum(const QVector<int> &algorithmID) {
     const auto hashes = CryptographicHash::supportedHashAlgorithms();
@@ -329,69 +364,134 @@ void EditorView::getCheckSum(const QVector<int> &algorithmID) {
     }
 }
 
-EditorView::FindError EditorView::find(const FindDialog::Result &result) {
-    if (m_findMutex.tryLock(3000)) {
-        std::unique_lock<QMutex> locker(m_findMutex, std::adopt_lock_t());
-        auto d = m_hex->document();
-        QList<qsizetype> results;
-        qsizetype begin, end;
-        switch (result.dir) {
-        case SearchDirection::Foreword: {
-            begin = 0;
-            end = m_hex->currentOffset();
-        } break;
-        case SearchDirection::Backword: {
-            begin = m_hex->currentOffset();
-            end = -1;
-        } break;
-        case SearchDirection::Selection: {
-            auto cur = m_hex->cursor();
-            begin = cur->selectionStart(0).offset();
-            end = cur->selectionEnd(0).offset();
-        } break;
-        default: {
-            begin = 0;
-            end = -1;
-        } break;
-        }
-
-        QString data;
-        data = result.value;
-
-        qsizetype contextLen = 0;
-        m_findData.clear();
-
-        if (result.isStringFind) {
-            auto raw = Utilities::encodingString(data, result.encoding);
-            contextLen = raw.length();
-            m_findData.encoding = result.encoding;
-            d->findAllBytes(begin, end, raw, results);
-            m_findData.lastFindData = qMakePair(data, contextLen);
-        } else {
-            // assuming the find pattern is 'xxxxxxxx'
-            contextLen = data.length() / 2;
-            d->findAllBytesExt(begin, end, result.value, results);
-            m_findData.lastFindData = qMakePair(data, contextLen);
-        }
-
-        auto lineWidth = m_hex->renderer()->hexLineWidth();
-        for (const auto &ritem : std::as_const(results)) {
-            FindResultModel::FindResult r;
-            r.offset = ritem;
-            r.line = r.offset / lineWidth;
-            r.col = r.offset % lineWidth;
-            m_findData.results.append(r);
-            m_findData.findData.append(readContextFinding(ritem, contextLen));
-        }
-
-        if (m_findData.results.size() >= QHEXVIEW_FIND_LIMIT) {
-            return FindError::MayOutOfRange;
-        } else {
-            return FindError::Success;
-        }
-    } else {
-        return FindError::Busy;
+QFuture<EditorView::FindError>
+EditorView::findAsync(const FindDialog::Result &query) {
+    if (m_findBusy) {
+        return QtFuture::makeReadyValueFuture(FindError::Busy);
     }
+    const auto document = m_hex->document();
+    if (!document) {
+        return QtFuture::makeReadyValueFuture(FindError::ReadFailed);
+    }
+    const auto cancellation = std::make_shared<std::atomic_bool>(false);
+    const auto captured = document->buffer()->readSession(
+        std::numeric_limits<quint64>::max(), true, cancellation);
+    if (!captured.session) {
+        return QtFuture::makeReadyValueFuture(FindError::ReadFailed);
+    }
+    const auto session = captured.session;
+    QByteArray values;
+    QByteArray masks;
+    if (query.isStringFind) {
+        values = Utilities::encodingString(query.value, query.encoding);
+    } else {
+        auto pattern = query.value;
+        pattern.remove(QLatin1Char(' '));
+        if (pattern.size() % 2) {
+            return QtFuture::makeReadyValueFuture(FindError::ReadFailed);
+        }
+        for (qsizetype i = 0; i < pattern.size(); i += 2) {
+            int value = 0;
+            int mask = 0;
+            for (int nibble = 0; nibble < 2; ++nibble) {
+                const auto ch = pattern[i + nibble];
+                value <<= 4;
+                mask <<= 4;
+                if (ch == QLatin1Char('?')) {
+                    continue;
+                }
+                bool ok = false;
+                const auto number = QString(ch).toInt(&ok, 16);
+                if (!ok) {
+                    return QtFuture::makeReadyValueFuture(
+                        FindError::ReadFailed);
+                }
+                value |= number;
+                mask |= 15;
+            }
+            values.append(char(value));
+            masks.append(char(mask));
+        }
+    }
+    if (values.isEmpty()) {
+        return QtFuture::makeReadyValueFuture(FindError::ReadFailed);
+    }
+    qint64 begin = 0;
+    qint64 end = session->length();
+    switch (query.dir) {
+    case SearchDirection::Foreword:
+        end = m_hex->currentOffset();
+        break;
+    case SearchDirection::Backword:
+        begin = m_hex->currentOffset();
+        break;
+    case SearchDirection::Selection:
+        begin = m_hex->cursor()->selectionStart(0).offset();
+        end = std::min(session->length(),
+                       m_hex->cursor()->selectionEnd(0).offset() + 1);
+        break;
+    default:
+        break;
+    }
+    m_findBusy = true;
+    m_findData.clear();
+    disconnect(m_findChanged);
+    m_findCancel = cancellation;
+    m_findChanged =
+        connect(document.data(), &QHexDocument::sigOnContentsChanged, this,
+                [this, cancellation] {
+                    cancellation->store(true);
+                    m_findData.clear();
+                    Q_EMIT sigOnSearchResultsInvalidated();
+                });
+    const auto lineWidth = m_hex->renderer()->hexLineWidth();
+    const QPointer<QHexDocument> expected(document.data());
+
+    struct SearchOutput {
+        FindResultModel::FindData data;
+        FindError status = FindError::ReadFailed;
+    };
+
+    return QtConcurrent::run([session, begin, end, values, masks, query,
+                              lineWidth]() -> SearchOutput {
+               const auto found =
+                   session->findAll(begin, end, values, masks, !masks.isEmpty(),
+                                    QHEXVIEW_FIND_LIMIT);
+               if (found.error != QHexReadError::None) {
+                   return {};
+               }
+               auto opened = session->createDevice();
+               if (!opened.device) {
+                   return {};
+               }
+               FindResultModel::FindData data;
+               data.encoding = query.encoding;
+               data.lastFindData = qMakePair(query.value, values.size());
+               for (const auto offset : found.offsets) {
+                   const auto context =
+                       readSearchContext(*opened.device, offset, values.size());
+                   if (!context) {
+                       return {};
+                   }
+                   data.results.append(
+                       {offset, offset / lineWidth, offset % lineWidth});
+                   data.findData.append(*context);
+               }
+               const auto status = found.offsets.size() >= QHEXVIEW_FIND_LIMIT
+                                       ? FindError::MayOutOfRange
+                                       : FindError::Success;
+               return {std::move(data), status};
+           })
+        .then(this, [this, expected, session](SearchOutput result) {
+            m_findBusy = false;
+            if (!expected || m_hex->document().data() != expected ||
+                expected->buffer()->revision() != session->revision() ||
+                !session->sourceUnchanged()) {
+                return FindError::SourceChanged;
+            }
+            m_findData = std::move(result.data);
+            return result.status;
+        });
 }
 
 void EditorView::triggerGoto() {
@@ -412,7 +512,8 @@ ErrFile EditorView::newFile(size_t index) {
     m_checkSumInvalid = false;
     m_workSpaceName.clear();
     m_pluginData.clear();
-    auto p = QHexDocument::fromInternalBuffer(false);
+    auto p = QHexDocument::fromInternalBuffer(
+        false, SettingManager::instance().editorPayloadMemoryMiB());
     p->setDocSaved();
     connect(p, &QHexDocument::sigOnDocumentSaved, this,
             &EditorView::updateDocSavedFlag);
@@ -496,7 +597,8 @@ ErrFile EditorView::openExtFile(const QString &ext, const QString &file,
         }
     }
 
-    auto *p = QHexDocument::fromDevice(d, readonly);
+    auto *p = QHexDocument::fromDevice(
+        d, readonly, SettingManager::instance().editorPayloadMemoryMiB());
 
     if (Q_UNLIKELY(p == nullptr)) {
         d->deleteLater();
@@ -721,75 +823,39 @@ ErrFile EditorView::save(const QString &workSpaceName, const QString &path,
                 }
             }
         } else {
-            auto file = new QFile(path);
-            bool flag = !isExport;
-            if (m_docType == DocumentType::Extension) {
-                if (doc->saveTo(file, false)) {
-                    if (flag) {
-                        m_isNewFile = false;
-                        m_docType = DocumentType::File;
-
-                        auto buffer = new QFileBuffer;
-                        if (!buffer->open(file, false)) {
-                            delete file;
-                            delete buffer;
-                            return ErrFile::Permission;
-                        }
-                        doc->setBuffer(buffer);
-
-                        auto fName = QFileInfo(path).absoluteFilePath();
-                        if (workSpaceName.isEmpty()) {
-                            clearWorkSpaceStyle(this);
-                            generateIconBaseCache(
-                                Utilities::getIconFromFile(style(), fName));
-                            updateIcon();
-                        } else {
-                            applyWorkSpaceStyle(this);
-                        }
-                        setFileNameUrl(QUrl::fromLocalFile(fName));
-                        doc->setDocSaved();
+            auto file = std::make_unique<QFile>(path);
+            if (doc->saveTo(file.get(), false)) {
+                if (!isExport) {
+                    auto buffer = doc->buffer();
+                    auto previousFile =
+                        qobject_cast<QFile *>(buffer->ioDevice());
+                    if (!file->open(QIODevice::ReadWrite) ||
+                        !buffer->adoptSavedFile(file.get())) {
+                        return ErrFile::Permission;
+                    }
+                    file.release()->setParent(doc.data());
+                    if (previousFile && previousFile->parent() == doc.data()) {
+                        delete previousFile;
+                    }
+                    m_isNewFile = false;
+                    m_docType = DocumentType::File;
+                    const auto absolutePath =
+                        QFileInfo(path).absoluteFilePath();
+                    if (workSpaceName.isEmpty()) {
+                        clearWorkSpaceStyle(this);
+                        generateIconBaseCache(
+                            Utilities::getIconFromFile(style(), absolutePath));
+                        updateIcon();
                     } else {
-                        delete file;
+                        applyWorkSpaceStyle(this);
                     }
-
-                    if (!orginWorkSpace && !workSpaceName.isEmpty()) {
-                        notifyOnWorkSpace(true);
-                    }
-                    return ErrFile::Success;
+                    setFileNameUrl(QUrl::fromLocalFile(absolutePath));
+                    doc->setDocSaved();
                 }
-            } else {
-                if (doc->saveTo(file, false)) {
-                    if (flag) {
-                        auto buffer = new QFileBuffer;
-                        if (!buffer->open(file, false)) {
-                            delete file;
-                            delete buffer;
-                            return ErrFile::Permission;
-                        }
-                        doc->setBuffer(buffer);
-
-                        m_isNewFile = false;
-                        m_docType = DocumentType::File;
-                        auto fName = QFileInfo(path).absoluteFilePath();
-                        if (workSpaceName.isEmpty()) {
-                            clearWorkSpaceStyle(this);
-                            generateIconBaseCache(
-                                Utilities::getIconFromFile(style(), fName));
-                            updateIcon();
-                        } else {
-                            applyWorkSpaceStyle(this);
-                        }
-                        setFileNameUrl(QUrl::fromLocalFile(fName));
-                        doc->setDocSaved();
-                    } else {
-                        delete file;
-                    }
-
-                    if (!orginWorkSpace && !workSpaceName.isEmpty()) {
-                        notifyOnWorkSpace(true);
-                    }
-                    return ErrFile::Success;
+                if (!orginWorkSpace && !workSpaceName.isEmpty()) {
+                    notifyOnWorkSpace(true);
                 }
+                return ErrFile::Success;
             }
         }
         return ErrFile::Permission;
@@ -834,6 +900,9 @@ ErrFile EditorView::reload() {
 }
 
 ErrFile EditorView::closeFile(bool force) {
+    if (m_findCancel) {
+        m_findCancel->store(true);
+    }
     if (isCloneFile()) {
         m_hex->resetDocument();
         return ErrFile::Success;
@@ -1040,53 +1109,6 @@ EditorView::editorViewWidgets(const QStringList &ids) const {
         }
     }
     return ws;
-}
-
-FindResultModel::FindInfo EditorView::readContextFinding(qsizetype offset,
-                                                         qsizetype findSize) {
-    constexpr long displaySize = 16;
-    constexpr long findContenxtLen = 10;
-    constexpr long htSize = (displaySize - findContenxtLen) / 2;
-
-    auto doc = m_hex->document();
-    if (findSize <= findContenxtLen) {
-        long leftsize = findContenxtLen - findSize;
-        auto rs = std::div(leftsize, 2l);
-
-        auto headerlen = htSize + rs.quot + rs.rem;
-        auto taillen = htSize + rs.quot;
-
-        auto begin = qMax(offset - headerlen, 0);
-        auto end = qMin(offset + findSize + taillen, doc->length());
-        auto boff = offset - begin;
-
-        auto buffer = doc->read(begin, end - begin + 1);
-
-        FindResultModel::FindInfo info;
-        info.cheader = buffer.left(boff);
-        info.hbuffer = buffer.sliced(boff, findSize);
-        info.tbuffer = {};
-        info.ctailer = buffer.sliced(boff + findSize);
-        return info;
-    } else {
-        constexpr long findContenxtHalf = findContenxtLen / 2;
-
-        auto hbegin = qMax(offset - htSize, 0);
-        auto hlen = offset - hbegin + findContenxtHalf;
-        auto header = doc->read(hbegin, hlen);
-        auto toff = offset - hbegin;
-
-        auto tbegin = offset + findSize - findContenxtHalf;
-        auto tlen = htSize + findContenxtHalf;
-        auto tailer = doc->read(tbegin, tlen);
-
-        FindResultModel::FindInfo info;
-        info.cheader = header.left(toff);
-        info.hbuffer = header.sliced(toff);
-        info.tbuffer = tailer.left(findContenxtHalf);
-        info.ctailer = tailer.sliced(findContenxtHalf);
-        return info;
-    }
 }
 
 void EditorView::applyFunctionTables(WingEditorViewWidget *view) {

@@ -34,11 +34,10 @@ RemoveCommand::RemoveCommand(QHexDocument *doc, qsizetype offset,
                  parent) {
     m_offset = offset;
     m_length = length;
-    m_data = doc->read(m_offset, m_length);
 }
 
 void RemoveCommand::undo() {
-    m_doc->insertInternal(m_offset, m_data);
+    m_doc->insertFragmentInternal(m_offset, m_data);
     m_doc->removeBookMarkAdjustRevert(m_rmbms, m_offset, m_length);
     m_doc->metadata()->removeAdjustRevert(m_rmMetas, m_offset, m_length);
     if (m_length > 1) {
@@ -53,6 +52,13 @@ void RemoveCommand::undo() {
 }
 
 void RemoveCommand::redo() {
+    if (m_length && !m_data) {
+        m_data = m_doc->buffer()->fragment(m_offset, m_length);
+        if (!m_data) {
+            setObsolete(true);
+            return;
+        }
+    }
     m_cursor->setPos(m_offset, m_nibbleindex);
     if (!m_doc->removeInternal(m_offset, m_length)) {
         setObsolete(true);
@@ -68,7 +74,7 @@ bool RemoveCommand::mergeWith(const QUndoCommand *other) {
     auto ucmd = static_cast<const RemoveCommand *>(other);
     if (ucmd) {
         if (this->m_offset == ucmd->m_offset) {
-            this->m_data.append(ucmd->m_data);
+            this->m_data = HexStorage::concat(this->m_data, ucmd->m_data);
             auto bms = ucmd->m_rmbms;
             for (const auto &&b : bms.asKeyValueRange()) {
                 this->m_rmbms.insert(b.first + this->m_length, b.second);

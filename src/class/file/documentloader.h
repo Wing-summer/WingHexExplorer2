@@ -21,9 +21,8 @@
 #include <QSharedPointer>
 #include <QString>
 
+#include "QHexView/document/qhexdocument.h"
 #include "WingPlugin/wingplugin_global.h"
-
-class QHexDocument;
 
 struct DocumentLoadResult {
     WingHex::ErrFile error = WingHex::ErrFile::Error;

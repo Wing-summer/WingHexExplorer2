@@ -16,3 +16,13 @@ target_compile_definitions(
 )
 enable_testing()
 add_test(NAME settings_key_tests COMMAND settings_key_tests)
+
+add_executable(payload_settings_tests tst_payloadsettings.cpp
+    ../../src/class/settings/settingmanager.cpp
+    ../../src/class/settings/thememanager.h)
+target_include_directories(payload_settings_tests PRIVATE ../../src ../../3rdparty ../..)
+target_link_libraries(payload_settings_tests PRIVATE Qt6::Widgets Qt6::Test)
+target_compile_definitions(payload_settings_tests PRIVATE
+    APP_ORG="WingHexPieceTests" APP_NAME="PayloadSettings")
+add_test(NAME payload_settings_tests COMMAND payload_settings_tests)
+set_tests_properties(payload_settings_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

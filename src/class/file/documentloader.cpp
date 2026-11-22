@@ -21,6 +21,8 @@
 
 #include "QHexView/document/qhexdocument.h"
 
+#include "class/settings/settingmanager.h"
+
 DocumentLoadResult loadFileDocument(const QString &path, bool readOnly) {
     DocumentLoadResult result;
     const QFileInfo info(path);
@@ -38,10 +40,12 @@ DocumentLoadResult loadFileDocument(const QString &path, bool readOnly) {
         return result;
     }
     result.readOnly = readOnly || !info.isWritable();
-    auto document = QHexDocument::fromFile(result.path, result.readOnly);
+    const auto memoryMiB = SettingManager::instance().editorPayloadMemoryMiB();
+    auto document =
+        QHexDocument::fromFile(result.path, result.readOnly, memoryMiB);
     if (!document && !result.readOnly) {
         result.readOnly = true;
-        document = QHexDocument::fromFile(result.path, true);
+        document = QHexDocument::fromFile(result.path, true, memoryMiB);
     }
     if (!document) {
         result.error = WingHex::ErrFile::Permission;

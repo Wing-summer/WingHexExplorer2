@@ -18,16 +18,16 @@
 #ifndef QHEXREADSESSION_H
 #define QHEXREADSESSION_H
 
+#include <atomic>
 #include <memory>
-#include <vector>
 
 #include <QByteArray>
-#include <QDateTime>
 #include <QIODevice>
-#include <QLoggingCategory>
-#include <QString>
+#include <QList>
+#include <QObject>
+#include <QtTypes>
 
-Q_DECLARE_LOGGING_CATEGORY(lcQHexRead)
+#include "qhexstorage.h"
 
 enum class QHexReadError {
     None,
@@ -36,14 +36,8 @@ enum class QHexReadError {
     BudgetExceeded,
     SourceChanged,
     OpenFailed,
-    InvalidMapping
-};
-
-class QHexReadSession;
-
-struct QHexReadSessionResult {
-    std::shared_ptr<const QHexReadSession> session;
-    QHexReadError error = QHexReadError::None;
+    InvalidMapping,
+    Cancelled
 };
 
 struct QHexReadDeviceResult {
@@ -51,29 +45,65 @@ struct QHexReadDeviceResult {
     QHexReadError error = QHexReadError::None;
 };
 
-// Immutable recipe. Construct/open each device on its consuming thread.
-// No QObject or seek position is shared with the editor.
+// Immutable tree view. Each consumer constructs its own QIODevice.
 class QHexReadSession : public std::enable_shared_from_this<QHexReadSession> {
 public:
-    struct Piece {
-        qint64 offset = 0;
-        qint64 length = 0;
-        qint64 sourceOffset = 0;
-        QByteArray bytes;
-        bool edited = false;
+    Q_DISABLE_COPY_MOVE(QHexReadSession)
+
+    qint64 length() const;
+    quint64 revision() const;
+
+    struct SearchResult {
+        QList<qint64> offsets;
+        QHexReadError error = QHexReadError::None;
     };
 
-    qint64 length = 0;
-    QString fileName;
-    qint64 sourceSize = 0;
-    QDateTime modified;
-    QByteArray memory;
-    std::vector<Piece> pieces;
-
-public:
-    quint64 mappingBytes() const;
+    SearchResult findAll(qint64 begin, qint64 end, const QByteArray &values,
+                         const QByteArray &masks = {}, bool overlap = false,
+                         qsizetype limit = 1000) const;
     bool sourceUnchanged() const;
     QHexReadDeviceResult createDevice() const;
+
+private:
+    friend class QFileBuffer;
+
+    bool isCancelled() const;
+
+    QHexReadSession(HexStorage::Root root, quint64 revision,
+                    std::shared_ptr<QObject> ownerContext,
+                    std::shared_ptr<const std::atomic_bool> cancelled,
+                    std::shared_ptr<const std::atomic_bool> taskCancelled);
+
+    class ReadDevice final : public QIODevice {
+    public:
+        explicit ReadDevice(std::shared_ptr<const QHexReadSession> session);
+        virtual qint64 size() const override;
+        virtual bool isSequential() const override;
+        virtual bool seek(qint64 offset) override;
+
+    protected:
+        virtual qint64 readData(char *out, qint64 maximum) override;
+        virtual qint64 writeData(const char *, qint64) override;
+
+    private:
+        HexStorage::Error readOnOwnerThread(qint64 offset, char *out,
+                                            qint64 count);
+        HexStorage::Error readInBlocks(qint64 offset, char *out,
+                                       qint64 count) const;
+
+        const std::shared_ptr<const QHexReadSession> m_session;
+    };
+
+    const HexStorage::Root m_root;
+    const quint64 m_revision;
+    const std::shared_ptr<QObject> m_ownerContext;
+    const std::shared_ptr<const std::atomic_bool> m_cancelled;
+    const std::shared_ptr<const std::atomic_bool> m_taskCancelled;
 };
 
-#endif
+struct QHexReadSessionResult {
+    std::shared_ptr<const QHexReadSession> session;
+    QHexReadError error = QHexReadError::None;
+};
+
+#endif // QHEXREADSESSION_H

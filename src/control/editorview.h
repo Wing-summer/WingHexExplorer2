@@ -18,8 +18,46 @@
 #ifndef EDITORVIEW_H
 #define EDITORVIEW_H
 
+#include <atomic>
+#include <memory>
+#include <type_traits>
+
+#include <QAction>
+#include <QByteArray>
+#include <QByteArrayList>
+#include <QColor>
+#include <QDialog>
+#include <QEvent>
+#include <QFileDialog>
+#include <QFocusEvent>
+#include <QFuture>
+#include <QHash>
+#include <QIODevice>
+#include <QIcon>
+#include <QKeySequence>
+#include <QLineEdit>
+#include <QList>
+#include <QMap>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMetaObject>
+#include <QObject>
+#include <QPair>
+#include <QPixmap>
+#include <QPoint>
+#include <QReadLocker>
 #include <QReadWriteLock>
 #include <QStackedWidget>
+#include <QString>
+#include <QStringConverter>
+#include <QStringList>
+#include <QUndoCommand>
+#include <QUrl>
+#include <QVarLengthArray>
+#include <QVector>
+#include <QWidget>
+#include <QWriteLocker>
+#include <QtTypes>
 
 #include "QHexView/qhexview.h"
 #include "Qt-Advanced-Docking-System/src/DockWidget.h"
@@ -27,6 +65,7 @@
 #include "WingPlugin/wingeditorviewwidget.h"
 #include "WingPlugin/wingplugincalls_p.h"
 
+#include "class/file/workspacemanager.h"
 #include "class/settings/thememanager.h"
 #include "class/util/cryptographichash.h"
 #include "control/editor/editorinfo.h"
@@ -34,8 +73,6 @@
 #include "dialog/finddialog.h"
 #include "gotowidget.h"
 #include "model/findresultmodel.h"
-
-struct WorkSpaceData;
 
 using namespace WingHex;
 
@@ -57,7 +94,13 @@ class EditorView final : public ads::CDockWidget, public EditorInfo {
 public:
     using DocumentType = WingHex::DocumentType;
 
-    enum class FindError { Success, Busy, MayOutOfRange };
+    enum class FindError {
+        Success,
+        Busy,
+        MayOutOfRange,
+        SourceChanged,
+        ReadFailed
+    };
 
     enum class SaveWorkSpaceAttr {
         ForceNoWorkSpace,
@@ -238,7 +281,7 @@ public:
     void switchView(const QString &id);
     void registerQMenu(QMenu *menu);
 
-    FindError find(const FindDialog::Result &result);
+    QFuture<FindError> findAsync(const FindDialog::Result &result);
     bool isFindBusy() const;
     void getCheckSum(const QVector<int> &algorithmID);
 
@@ -285,9 +328,6 @@ private:
 
     void savePluginData();
     bool checkHasUnsavedState() const;
-
-    FindResultModel::FindInfo readContextFinding(qsizetype offset,
-                                                 qsizetype findSize);
 
     void applyFunctionTables(WingHex::WingEditorViewWidget *view);
 
@@ -591,6 +631,7 @@ signals:
     void sigOnPasteHex();
     void sigOnDelete();
     void sigOnFindFile();
+    void sigOnSearchResultsInvalidated();
     void sigOnGoToLine();
     void sigOnFill();
     void sigOnMetadata();
@@ -629,7 +670,9 @@ private:
 
     EditorView *m_cloneParent = nullptr;
 
-    mutable QMutex m_findMutex;
+    bool m_findBusy = false;
+    std::shared_ptr<std::atomic_bool> m_findCancel;
+    QMetaObject::Connection m_findChanged;
     FindResultModel::FindData m_findData;
 
     CryptoAlgorithms m_checkSumVisible;

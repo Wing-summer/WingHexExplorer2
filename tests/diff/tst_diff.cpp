@@ -656,9 +656,8 @@ private slots:
         QCOMPARE(file.write("changed"), 7);
         file.close();
         QTest::ignoreMessage(
-            QtWarningMsg,
-            QRegularExpression(
-                "Cannot open read session.*source.bin.*source file changed"));
+            QtWarningMsg, QRegularExpression(
+                              "Cannot open read session.*source file changed"));
         auto opened = captured.session->createDevice();
         QCOMPARE(opened.error, QHexReadError::SourceChanged);
         QVERIFY(!opened.device);

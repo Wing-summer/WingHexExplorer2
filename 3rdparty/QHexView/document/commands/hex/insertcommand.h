@@ -27,9 +27,8 @@
 class InsertCommand : public HexCommand {
 public:
     explicit InsertCommand(QHexDocument *doc, QHexCursor *cursor,
-                           qsizetype offset, const QByteArray &data,
+                           qsizetype offset, const QFileBuffer::Fragment &data,
                            int nibbleindex, QUndoCommand *parent = nullptr);
-
     // QUndoCommand interface
 public:
     virtual void undo() override;

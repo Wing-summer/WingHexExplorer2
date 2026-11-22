@@ -21,10 +21,13 @@
 
 #include "qhexdocument.h"
 
+#include <limits>
+
 #include <QApplication>
 #include <QBuffer>
 #include <QClipboard>
 #include <QFile>
+#include <QThread>
 
 #include "commands/baseaddrcommand.h"
 #include "commands/bookmark/bookmarkaddcommand.h"
@@ -493,6 +496,26 @@ bool QHexDocument::remove(qsizetype offset, qsizetype len) {
     return this->removeInternal(offset, len);
 }
 
+bool QHexDocument::insertFragmentInternal(qsizetype offset,
+                                          const QFileBuffer::Fragment &data) {
+    if (!m_buffer->splice(offset, 0, data)) {
+        return false;
+    }
+    Q_EMIT sigOnContentsChanged();
+    Q_EMIT sigOnDocumentChanged();
+    return true;
+}
+
+bool QHexDocument::replaceFragmentInternal(qsizetype offset,
+                                           const QFileBuffer::Fragment &data) {
+    if (!m_buffer->splice(offset, HexStorage::length(data), data)) {
+        return false;
+    }
+    Q_EMIT sigOnContentsChanged();
+    Q_EMIT sigOnDocumentChanged();
+    return true;
+}
+
 bool QHexDocument::insertInternal(qsizetype offset, uchar b) {
     return this->insertInternal(offset, QByteArray(1, char(b)));
 }
@@ -801,10 +824,15 @@ QUndoCommand *QHexDocument::MakeInsert(QUndoCommand *parent, QHexCursor *cursor,
 QUndoCommand *QHexDocument::MakeInsert(QUndoCommand *parent, QHexCursor *cursor,
                                        qsizetype offset, const QByteArray &data,
                                        int nibbleindex) {
-    if (offset > length()) {
+    if (offset < 0 || offset > length()) {
         return nullptr;
     }
-    return new InsertCommand(this, cursor, offset, data, nibbleindex, parent);
+    const auto prepared = m_buffer->prepare(data);
+    if (prepared.error != QFileBuffer::Error::None) {
+        return nullptr;
+    }
+    return new InsertCommand(this, cursor, offset, prepared.data, nibbleindex,
+                             parent);
 }
 
 QUndoCommand *QHexDocument::MakeAppend(QUndoCommand *parent, QHexCursor *cursor,
@@ -829,16 +857,21 @@ QUndoCommand *QHexDocument::MakeReplace(QUndoCommand *parent,
                                         QHexCursor *cursor, qsizetype offset,
                                         const QByteArray &data,
                                         int nibbleindex) {
-    if (offset + data.length() > length()) {
+    if (offset < 0 || offset > length() || data.length() > length() - offset) {
         return nullptr;
     }
-    return new ReplaceCommand(this, offset, data, cursor, nibbleindex, parent);
+    const auto prepared = m_buffer->prepare(data);
+    if (prepared.error != QFileBuffer::Error::None) {
+        return nullptr;
+    }
+    return new ReplaceCommand(this, offset, prepared.data, cursor, nibbleindex,
+                              parent);
 }
 
 QUndoCommand *QHexDocument::MakeRemove(QUndoCommand *parent, QHexCursor *cursor,
                                        qsizetype offset, qsizetype len,
                                        int nibbleindex) {
-    if (offset + len > length()) {
+    if (offset < 0 || len < 0 || offset > length() || len > length() - offset) {
         return nullptr;
     }
     return new RemoveCommand(this, offset, len, cursor, nibbleindex, parent);
@@ -904,52 +937,123 @@ void QHexDocument::setBuffer(QFileBuffer *buffer) {
 
 QUndoStack *QHexDocument::undoStack() const { return m_undostack; }
 
-QHexDocument *QHexDocument::fromDevice(QIODevice *iodevice, bool readonly) {
-    if (iodevice == nullptr) {
+QHexDocument *QHexDocument::fromDevice(QIODevice *iodevice, bool readonly,
+                                       int memoryMiB) {
+    auto buffer = std::make_unique<QFileBuffer>(memoryMiB);
+    if (!buffer->open(iodevice, readonly)) {
         return nullptr;
     }
+    return new QHexDocument(buffer.release());
+}
 
-    if (!iodevice->open(readonly ? QIODevice::ReadOnly
-                                 : QIODevice::ReadWrite)) {
+QHexDocument *QHexDocument::fromFile(const QString &filename, bool readonly,
+                                     int memoryMiB) {
+    if (filename.isEmpty()) {
         return nullptr;
     }
-
-    iodevice->close();
-    auto hexbuffer = new QFileBuffer;
-    if (hexbuffer->open(iodevice, readonly)) {
-        return new QHexDocument(hexbuffer);
-    } else {
-        iodevice->close();
-        delete hexbuffer;
+    auto file = std::make_unique<QFile>(filename);
+    auto document = fromDevice(file.get(), readonly, memoryMiB);
+    if (document) {
+        file.release()->setParent(document);
     }
-
-    return nullptr;
+    return document;
 }
 
-QHexDocument *QHexDocument::fromFile(const QString &filename, bool readonly) {
-    if (!filename.isEmpty()) {
-        auto f = new QFile(filename);
-        auto hexbuffer = new QFileBuffer;
-        if (f->open(readonly ? QFile::ReadOnly : QFile::ReadWrite)) {
-            f->close();
-            if (hexbuffer->open(f, readonly)) {
-                // modified by wingsummer
-                return new QHexDocument(hexbuffer);
-            }
-        } else {
-            delete hexbuffer;
-            delete f;
-        }
-    }
-    return nullptr;
-}
-
-QHexDocument *QHexDocument::fromInternalBuffer(bool readonly) {
-    auto hexbuffer = new QFileBuffer;
+QHexDocument *QHexDocument::fromInternalBuffer(bool readonly, int memoryMiB) {
+    auto hexbuffer = new QFileBuffer(memoryMiB);
     if (hexbuffer->open(readonly)) {
         return new QHexDocument(hexbuffer);
     } else {
         delete hexbuffer;
         return nullptr;
     }
+}
+
+QFileBuffer::Error
+QHexDocument::commitEdit(EditKind kind, qsizetype offset, qsizetype count,
+                         const QFileBuffer::PreparedEdit &edit,
+                         quint64 expectedRevision, QHexCursor *cursor) {
+    using Error = QFileBuffer::Error;
+    if (QThread::currentThread() != thread() || !cursor ||
+        cursor->thread() != thread()) {
+        return Error::OwnerThreadRequired;
+    }
+    if (edit.error != Error::None) {
+        return edit.error;
+    }
+    if (m_buffer->revision() != expectedRevision) {
+        return Error::Conflict;
+    }
+    if (m_readonly || m_islocked ||
+        (kind != EditKind::Replace &&
+         (m_keepsize || m_metadata->hasMetadata()))) {
+        return Error::PermissionDenied;
+    }
+    const auto size = length();
+    const auto added = HexStorage::length(edit.data);
+    if (offset < 0 || count < 0 || offset > size || count > size - offset ||
+        (kind == EditKind::Insert && count != 0) ||
+        (kind == EditKind::Replace && count != added) ||
+        (kind == EditKind::Remove && added != 0) ||
+        added > std::numeric_limits<qsizetype>::max() - (size - count)) {
+        return Error::InvalidRange;
+    }
+    if (!count && !added) {
+        return Error::None;
+    }
+    QUndoCommand *command = nullptr;
+    switch (kind) {
+    case EditKind::Insert:
+        command = new InsertCommand(this, cursor, offset, edit.data, 1);
+        break;
+    case EditKind::Replace:
+        command = new ReplaceCommand(this, offset, edit.data, cursor, 1);
+        break;
+    case EditKind::Remove:
+        command = new RemoveCommand(this, offset, count, cursor, 1);
+        break;
+    default:
+        return Error::InvalidRange;
+    }
+    m_undostack->push(command);
+    return Error::None;
+}
+
+QFuture<QFileBuffer::Error>
+QHexDocument::editAsync(EditKind kind, qsizetype offset, qsizetype count,
+                        const QByteArray &bytes, QHexCursor *cursor,
+                        const std::shared_ptr<std::atomic_bool> &cancel) {
+    if (QThread::currentThread() != thread()) {
+        return QtFuture::makeReadyValueFuture(
+            QFileBuffer::Error::OwnerThreadRequired);
+    }
+    const auto expected = m_buffer->revision();
+    const QPointer<QHexCursor> safeCursor(cursor);
+    return m_buffer->prepareAsync(bytes, cancel)
+        .then(this, [this, kind, offset, count, expected, safeCursor,
+                     cancel](const QFileBuffer::PreparedEdit &prepared) {
+            if (cancel && cancel->load()) {
+                return QFileBuffer::Error::Cancelled;
+            }
+            return commitEdit(kind, offset, count, prepared, expected,
+                              safeCursor);
+        });
+}
+
+QFuture<QFileBuffer::Error>
+QHexDocument::saveFileAsync(const QString &path, bool cleanUndo,
+                            const std::shared_ptr<std::atomic_bool> &cancel) {
+    if (QThread::currentThread() != thread()) {
+        return QtFuture::makeReadyValueFuture(
+            QFileBuffer::Error::OwnerThreadRequired);
+    }
+    return m_buffer->prepareSave(path, cancel)
+        .then(this,
+              [this, cleanUndo](const QFileBuffer::SaveCandidate &candidate) {
+                  const auto error = m_buffer->commitSave(candidate);
+                  if (error == QFileBuffer::Error::None && cleanUndo) {
+                      m_undostack->setClean();
+                  }
+                  return error;
+              });
 }

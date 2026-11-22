@@ -26,3 +26,7 @@ Hex data cells and decoded previews in the number inspector share `GlyphRenderer
 测试显式启用 `qt.text.font.db.info`，覆盖多种文字、组合符号、补充平面字符、缺失字形、不可打印字符，以及字体库变化后的缓存失效；有字形时验证真实字符仍被绘制。数值面板测试同时检查列宽/行高测量、默认与选中状态的实际表格绘制，以及模型保留原始解码内容。
 
 Tests explicitly enable `qt.text.font.db.info` and cover multiple scripts, combining marks, supplementary characters, missing glyphs, nonprintable characters, and cache invalidation after font database changes; available glyphs must remain visible. Number-inspector tests also exercise column/row sizing, actual table painting in normal and selected states, and preservation of the original decoded content in the model.
+
+`piecebuffer_tests` 覆盖随机编辑与 AVL 不变量、快照并发读取、5 GiB 稀疏文件、载荷溢写及回收、跨片段搜索、插件所属线程访问、流式短写、保存后撤销和异步提交冲突。存储及线程约定见 [Piece Tree 文件缓冲区](../../docs/piecebuffer.md)。
+
+`piecebuffer_tests` covers random edits and AVL invariants, concurrent snapshot reads, a 5 GiB sparse source, payload spilling and reclamation, cross-piece search, owner-thread devices, short writes, undo after saving and asynchronous conflicts. See [Piece Tree file buffer](../../docs/piecebuffer.md) for storage and threading contracts.

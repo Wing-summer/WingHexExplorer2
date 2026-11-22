@@ -2374,11 +2374,17 @@ void MainWindow::on_findfile() {
         info.findValue = r.value;
 
         showStatus(tr("Finding..."));
-        ExecAsync<EditorView::FindError>(
-            [this, r, editor]() -> EditorView::FindError {
-                return editor->find(r);
-            },
-            [this, editor](EditorView::FindError err) {
+        connect(editor, &EditorView::sigOnSearchResultsInvalidated,
+                m_findResultModel, &FindResultModel::refresh,
+                Qt::UniqueConnection);
+        const QPointer<EditorView> safeEditor(editor);
+        editor->findAsync(r).then(
+            this, [this, safeEditor](EditorView::FindError err) {
+                auto editor = safeEditor.data();
+                if (!editor) {
+                    this->showStatus({});
+                    return;
+                }
                 auto &theme = ThemeManager::instance();
                 switch (err) {
                 case EditorView::FindError::Success:
@@ -2392,6 +2398,18 @@ void MainWindow::on_findfile() {
                         this,
                         theme.standardPixmap(ThemeManager::StandardIcon::Find),
                         tr("A search is already running"));
+                    break;
+                case EditorView::FindError::SourceChanged:
+                    Toast::toast(
+                        this,
+                        theme.standardPixmap(ThemeManager::StandardIcon::Find),
+                        tr("The document changed. Run the search again."));
+                    break;
+                case EditorView::FindError::ReadFailed:
+                    Toast::toast(
+                        this,
+                        theme.standardPixmap(ThemeManager::StandardIcon::Find),
+                        tr("Could not read the search source."));
                     break;
                 case EditorView::FindError::MayOutOfRange:
                     Toast::toast(

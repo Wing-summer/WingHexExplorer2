@@ -29,8 +29,9 @@ class ReplaceCommand : public HexCommand {
 
 public:
     explicit ReplaceCommand(QHexDocument *doc, qsizetype offset,
-                            const QByteArray &data, QHexCursor *cursor,
-                            int nibbleindex, QUndoCommand *parent = nullptr);
+                            const QFileBuffer::Fragment &data,
+                            QHexCursor *cursor, int nibbleindex,
+                            QUndoCommand *parent = nullptr);
     // QUndoCommand interface
 public:
     virtual void undo() override;
@@ -40,7 +41,7 @@ public:
     virtual bool mergeWith(const QUndoCommand *other) override;
 
 private:
-    QByteArray m_olddata;
+    QFileBuffer::Fragment m_olddata;
 };
 
 #endif // REPLACECOMMAND_H

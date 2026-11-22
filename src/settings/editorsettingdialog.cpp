@@ -18,6 +18,8 @@
 #include "editorsettingdialog.h"
 #include "ui_editorsettingdialog.h"
 
+#include "QHexView/document/buffer/qhexstorage.h"
+
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
 #include "utilities.h"
@@ -27,6 +29,8 @@ EditorSettingDialog::EditorSettingDialog(QWidget *parent)
     ui->setupUi(this);
     ui->cbHexWidth->addItems(Utilities::hexLineWidthStrings());
 
+    ui->sbPayloadMemory->setRange(HexStorage::MinimumMemoryMiB,
+                                  HexStorage::MaximumMemoryMiB);
     reload();
     auto sm = &SettingManager::instance();
     connect(ui->cbShowaddr, &QCheckBox::toggled, sm,
@@ -41,6 +45,8 @@ EditorSettingDialog::EditorSettingDialog(QWidget *parent)
             &SettingManager::setEditorfontSize);
     connect(ui->sbDecStrLimit, &QSpinBox::valueChanged, sm,
             &SettingManager::setDecodeStrlimit);
+    connect(ui->sbPayloadMemory, &QSpinBox::valueChanged, sm,
+            &SettingManager::setEditorPayloadMemoryMiB);
     connect(ui->sbCopyLimit, &QSpinBox::valueChanged, sm,
             &SettingManager::setCopylimit);
     connect(ui->cbHexWidth, &QComboBox::currentIndexChanged, this,
@@ -64,6 +70,7 @@ void EditorSettingDialog::reload() {
     ui->sbFontSize->setValue(set.appfontSize());
     ui->sbDecStrLimit->setValue(set.decodeStrlimit());
     ui->sbCopyLimit->setValue(set.copylimit());
+    ui->sbPayloadMemory->setValue(set.editorPayloadMemoryMiB());
 }
 
 QIcon EditorSettingDialog::categoryIcon() const {

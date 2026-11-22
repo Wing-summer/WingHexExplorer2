@@ -909,7 +909,7 @@
         <translation>解码字符数量限制</translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+45"/>
         <source>Layout</source>
         <translation>布局</translation>
     </message>
@@ -934,12 +934,22 @@
         <translation>同步光标</translation>
     </message>
     <message>
-        <location line="-20"/>
+        <location line="-99"/>
+        <source>Edit data memory per document</source>
+        <translation>每个文档的编辑数据内存</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Applies to new or reopened documents; excess edit data is stored in temporary files</source>
+        <translation>应用于新建或重新打开的文档；超出预算的编辑数据存入临时文件</translation>
+    </message>
+    <message>
+        <location line="+69"/>
         <source>Show decoded text</source>
         <translation>显示/隐藏解码文本</translation>
     </message>
     <message>
-        <location filename="../../src/settings/editorsettingdialog.cpp" line="+74"/>
+        <location filename="../../src/settings/editorsettingdialog.cpp" line="+81"/>
         <source>Editor</source>
         <translation>编辑器</translation>
     </message>
@@ -947,7 +957,7 @@
 <context>
     <name>EditorView</name>
     <message>
-        <location filename="../../src/control/editorview.cpp" line="+106"/>
+        <location filename="../../src/control/editorview.cpp" line="+144"/>
         <source>Cut</source>
         <translation>剪切</translation>
     </message>
@@ -1017,7 +1027,7 @@
         <translation>校验和</translation>
     </message>
     <message>
-        <location line="+269"/>
+        <location line="+331"/>
         <source>Untitled</source>
         <translation>未命名</translation>
     </message>
@@ -1681,12 +1691,12 @@
     </message>
     <message>
         <location filename="../../src/dialog/mainwindow.ui" line="+14"/>
-        <location filename="../../src/dialog/mainwindow.cpp" line="+3293"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="+3311"/>
         <source>WingHexExplorer</source>
         <translation>羽云十六进制编辑器</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/mainwindow.cpp" line="-3650"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="-3668"/>
         <source>Position</source>
         <translation>位置</translation>
     </message>
@@ -1754,12 +1764,12 @@
         <location line="+86"/>
         <location line="+84"/>
         <location line="+1307"/>
-        <location line="+262"/>
+        <location line="+280"/>
         <source>Copy to clipboard</source>
         <translation>数据已拷贝到粘贴板</translation>
     </message>
     <message>
-        <location line="-1634"/>
+        <location line="-1652"/>
         <source>Little-endian</source>
         <translation>小端</translation>
     </message>
@@ -1794,21 +1804,21 @@
     <message>
         <location line="-388"/>
         <location line="+379"/>
-        <location line="+1188"/>
+        <location line="+1206"/>
         <location line="+8"/>
         <source>Bookmark</source>
         <translation>书签</translation>
     </message>
     <message>
-        <location line="-1878"/>
+        <location line="-1896"/>
         <location line="+433"/>
-        <location line="+3196"/>
+        <location line="+3214"/>
         <location line="+5"/>
         <source>Decoded text</source>
         <translation>解码文本</translation>
     </message>
     <message>
-        <location line="-3176"/>
+        <location line="-3194"/>
         <source>Script console</source>
         <translation>脚本控制台</translation>
     </message>
@@ -1955,12 +1965,12 @@
     </message>
     <message>
         <location line="+4"/>
-        <location line="+1121"/>
+        <location line="+1139"/>
         <source>Fill</source>
         <translation>填充</translation>
     </message>
     <message>
-        <location line="-1117"/>
+        <location line="-1135"/>
         <source>Fill with zeros</source>
         <translation>填充零</translation>
     </message>
@@ -1999,13 +2009,13 @@
         <translation>缩放</translation>
     </message>
     <message>
-        <location line="+1560"/>
+        <location line="+1578"/>
         <location line="+1567"/>
         <source>Restoring layout...</source>
         <translation>恢复 Dock 布局</translation>
     </message>
     <message>
-        <location line="-4199"/>
+        <location line="-4217"/>
         <source>Startup complete</source>
         <translation>启动完毕</translation>
     </message>
@@ -2021,12 +2031,12 @@
         <translation>导出结果</translation>
     </message>
     <message>
-        <location line="+3024"/>
+        <location line="+3042"/>
         <source>There is nothing to save</source>
         <translation>没有保存的数据</translation>
     </message>
     <message>
-        <location line="-2840"/>
+        <location line="-2858"/>
         <source>Open device</source>
         <translation>打开设备</translation>
     </message>
@@ -2072,23 +2082,23 @@
         <translation>是否保存</translation>
     </message>
     <message>
-        <location line="+2161"/>
+        <location line="+2179"/>
         <source>Read-only</source>
         <translation>只读</translation>
     </message>
     <message>
-        <location line="-3533"/>
+        <location line="-3551"/>
         <location line="+1381"/>
         <source>Editing lock</source>
         <translation>编辑锁定</translation>
     </message>
     <message>
-        <location line="+1338"/>
+        <location line="+1356"/>
         <source>Could not lock editing</source>
         <translation>锁定编辑失败</translation>
     </message>
     <message>
-        <location line="-2708"/>
+        <location line="-2726"/>
         <location line="+1374"/>
         <source>File resizing</source>
         <translation>文件大小调整</translation>
@@ -2114,12 +2124,12 @@
         <translation>后台脚本输出</translation>
     </message>
     <message>
-        <location line="+1661"/>
+        <location line="+1679"/>
         <source>Could not lock the file size</source>
         <translation>锁定文件大小失败</translation>
     </message>
     <message>
-        <location line="-1338"/>
+        <location line="-1356"/>
         <source>Window</source>
         <translation>窗体</translation>
     </message>
@@ -2144,7 +2154,7 @@
         <translation>设置基址</translation>
     </message>
     <message>
-        <location line="+856"/>
+        <location line="+874"/>
         <source>Base address</source>
         <translation>基址</translation>
     </message>
@@ -2164,7 +2174,7 @@
         <translation>非法基址输入</translation>
     </message>
     <message>
-        <location line="-865"/>
+        <location line="-883"/>
         <source>Show address column</source>
         <translation>显示地址列</translation>
     </message>
@@ -2200,20 +2210,20 @@
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1371"/>
+        <location line="+1389"/>
         <location line="+8"/>
         <source>Save layout</source>
         <translation>保存布局</translation>
     </message>
     <message>
-        <location line="-2346"/>
+        <location line="-2364"/>
         <location line="+1064"/>
-        <location line="+1380"/>
+        <location line="+1398"/>
         <source>Export logs</source>
         <translation>导出日志</translation>
     </message>
     <message>
-        <location line="-2441"/>
+        <location line="-2459"/>
         <location line="+1063"/>
         <source>Clear logs</source>
         <translation>清空日志</translation>
@@ -2305,7 +2315,7 @@
         <location line="+11"/>
         <location line="+94"/>
         <location line="+98"/>
-        <location line="+1137"/>
+        <location line="+1155"/>
         <location line="+60"/>
         <location line="+9"/>
         <location line="+410"/>
@@ -2323,27 +2333,27 @@
         <translation>错误</translation>
     </message>
     <message>
-        <location line="-2576"/>
-        <location line="+2551"/>
+        <location line="-2594"/>
+        <location line="+2569"/>
         <source>The file does not exist.</source>
         <translation>文件不存在！</translation>
     </message>
     <message>
-        <location line="-2547"/>
-        <location line="+2180"/>
+        <location line="-2565"/>
+        <location line="+2198"/>
         <location line="+11"/>
         <location line="+352"/>
         <source>You do not have permission to access this file.</source>
         <translation>因文件权限无法继续！</translation>
     </message>
     <message>
-        <location line="-2532"/>
-        <location line="+2557"/>
+        <location line="-2550"/>
+        <location line="+2575"/>
         <source>An unknown error occurred.</source>
         <translation>未知错误</translation>
     </message>
     <message>
-        <location line="-3474"/>
+        <location line="-3492"/>
         <source>Custom header</source>
         <translation>自定义表头</translation>
     </message>
@@ -2374,26 +2384,26 @@
     </message>
     <message>
         <location line="+125"/>
-        <location line="+747"/>
+        <location line="+765"/>
         <location line="+1213"/>
         <location line="+740"/>
         <source>Please select the file save location</source>
         <translation>请选择保存文件路径</translation>
     </message>
     <message>
-        <location line="-2616"/>
-        <location line="+262"/>
+        <location line="-2634"/>
+        <location line="+280"/>
         <source>Paste failed. Please check permissions or content length</source>
         <translation>粘贴失败，请注意权限或者内容长度</translation>
     </message>
     <message>
-        <location line="-233"/>
+        <location line="-251"/>
         <source>Cloning has reached its limit and cannot proceed further!</source>
         <translation>克隆已到上限，无法继续操作！</translation>
     </message>
     <message>
-        <location line="+44"/>
-        <location line="+54"/>
+        <location line="+50"/>
+        <location line="+66"/>
         <source>A search is already running</source>
         <translation>查找任务繁忙，请勿重复查找</translation>
     </message>
@@ -2403,8 +2413,8 @@
         <translation>搜索数量已到达上限，结果可能不全，建议请按区段搜索</translation>
     </message>
     <message>
-        <location line="-757"/>
-        <location line="+885"/>
+        <location line="-775"/>
+        <location line="+903"/>
         <source>Bytes per line</source>
         <translation>十六进制行宽</translation>
     </message>
@@ -2510,7 +2520,7 @@
         <translation>警告</translation>
     </message>
     <message>
-        <location line="-1394"/>
+        <location line="-1412"/>
         <source>Opening...</source>
         <translation>打开文件中...</translation>
     </message>
@@ -2556,14 +2566,14 @@
         <translation>另存为中...</translation>
     </message>
     <message>
-        <location line="+1167"/>
+        <location line="+1185"/>
         <location line="+1582"/>
         <location line="+30"/>
         <source>Could not save the file.</source>
         <translation>保存失败！</translation>
     </message>
     <message>
-        <location line="-2767"/>
+        <location line="-2785"/>
         <source>Exporting...</source>
         <translation>导出中...</translation>
     </message>
@@ -2578,12 +2588,12 @@
         <translation>导出成功！</translation>
     </message>
     <message>
-        <location line="+815"/>
+        <location line="+833"/>
         <source>Export failed</source>
         <translation>导出失败</translation>
     </message>
     <message>
-        <location line="-811"/>
+        <location line="-829"/>
         <source>Saving selection...</source>
         <translation>保存选中字节中...</translation>
     </message>
@@ -2599,24 +2609,24 @@
     </message>
     <message>
         <location line="+30"/>
-        <location line="+262"/>
+        <location line="+280"/>
         <source>Data cut to clipboard</source>
         <translation>数据已剪切到粘贴板</translation>
     </message>
     <message>
-        <location line="-258"/>
-        <location line="+262"/>
+        <location line="-276"/>
+        <location line="+280"/>
         <source>Could not cut data to the clipboard because it exceeds the size limit</source>
         <translation>由于保持大小限制，数据剪切到粘贴板失败</translation>
     </message>
     <message>
-        <location line="-244"/>
-        <location line="+262"/>
+        <location line="-262"/>
+        <location line="+280"/>
         <source>Could not copy data to the clipboard because it exceeds the size limit</source>
         <translation>由于保持大小限制，数据拷贝到复制板失败</translation>
     </message>
     <message>
-        <location line="-555"/>
+        <location line="-573"/>
         <location line="+363"/>
         <source>Finding...</source>
         <translation>查找中...</translation>
@@ -2762,12 +2772,22 @@
         <translation>删除失败</translation>
     </message>
     <message>
-        <location line="+53"/>
+        <location line="+59"/>
         <source>Search complete</source>
         <translation>查找结果完毕</translation>
     </message>
     <message>
-        <location line="+206"/>
+        <location line="+12"/>
+        <source>The document changed. Run the search again.</source>
+        <translation>文档已更改，请重新搜索。</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Could not read the search source.</source>
+        <translation>无法读取搜索源。</translation>
+    </message>
+    <message>
+        <location line="+200"/>
         <source>Enter the fill byte value:</source>
         <translation>请输入填充字节值</translation>
     </message>
@@ -2861,12 +2881,12 @@
         <translation>导出搜索结果成功</translation>
     </message>
     <message>
-        <location line="-1043"/>
+        <location line="-1061"/>
         <source>[%1|%2] The editor view widget has an unexpected creator</source>
         <translation>[%1|%2] 编辑器视图控件的创建者与预期不符</translation>
     </message>
     <message>
-        <location line="+1712"/>
+        <location line="+1730"/>
         <source>The copy limit has been reached</source>
         <translation>已达到复制大小限制</translation>
     </message>
@@ -2947,8 +2967,8 @@
         <translation>当前软件为最新版本</translation>
     </message>
     <message>
-        <location line="-2747"/>
-        <location line="+2742"/>
+        <location line="-2765"/>
+        <location line="+2760"/>
         <source>You are using an outdated version of the software. We recommend downloading the latest release from the GitHub and Gitee repositories.</source>
         <translation>你使用的软件为老版本，建议到 Github 和 Gitee 的仓库发行版下载更新。</translation>
     </message>
@@ -2973,7 +2993,7 @@
         <translation>打开文件出现错误（由于权限不足），如下为打开错误的文件：</translation>
     </message>
     <message>
-        <location line="-2426"/>
+        <location line="-2444"/>
         <source>Compare</source>
         <translation>比较</translation>
     </message>
@@ -4728,12 +4748,7 @@ Active tasks: %3</source>
 <context>
     <name>ScriptingDialog</name>
     <message>
-        <location filename="../../src/dialog/scriptingdialog.cpp" line="+2168"/>
-        <source>All files (*)</source>
-        <translation>所有文件 (*)</translation>
-    </message>
-    <message>
-        <location line="-927"/>
+        <location filename="../../src/dialog/scriptingdialog.cpp" line="+1241"/>
         <source>Script editor</source>
         <translation>脚本编辑器</translation>
     </message>
@@ -4994,7 +5009,12 @@ Active tasks: %3</source>
         <translation>打开或新建项目</translation>
     </message>
     <message>
-        <location line="+1341"/>
+        <location line="+1302"/>
+        <source>All files (*)</source>
+        <translation>所有文件 (*)</translation>
+    </message>
+    <message>
+        <location line="+39"/>
         <source>Could not save the current script.</source>
         <translation>无法保存当前脚本。</translation>
     </message>

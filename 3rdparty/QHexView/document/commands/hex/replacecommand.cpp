@@ -30,27 +30,35 @@ inline QString constructText(qsizetype offset, qsizetype length) {
 }
 
 ReplaceCommand::ReplaceCommand(QHexDocument *doc, qsizetype offset,
-                               const QByteArray &data, QHexCursor *cursor,
-                               int nibbleindex, QUndoCommand *parent)
-    : HexCommand(constructText(offset, data.length()), doc, cursor, nibbleindex,
-                 parent) {
+                               const QFileBuffer::Fragment &data,
+                               QHexCursor *cursor, int nibbleindex,
+                               QUndoCommand *parent)
+    : HexCommand(constructText(offset, HexStorage::length(data)), doc, cursor,
+                 nibbleindex, parent) {
     m_offset = offset;
     m_data = data;
-    m_length = data.length();
-    m_olddata = doc->read(m_offset, m_length);
+    m_length = HexStorage::length(data);
 }
 
 void ReplaceCommand::undo() {
-    m_doc->replaceInternal(m_offset, m_olddata);
+    m_doc->replaceFragmentInternal(m_offset, m_olddata);
     m_cursor->setPos(m_offset, m_nibbleindex);
 }
 
 void ReplaceCommand::redo() {
-    if (!m_doc->replaceInternal(m_offset, m_data)) {
+    if (m_length && !m_olddata) {
+        m_olddata = m_doc->buffer()->fragment(m_offset, m_length);
+        if (!m_olddata) {
+            setObsolete(true);
+            return;
+        }
+    }
+    if (HexStorage::length(m_data) != m_length ||
+        !m_doc->replaceFragmentInternal(m_offset, m_data)) {
         setObsolete(true);
         return;
     }
-    if (m_data.length() == 1 && m_nibbleindex) {
+    if (HexStorage::length(m_data) == 1 && m_nibbleindex) {
         m_cursor->setPos(m_offset, 0);
     } else {
         m_cursor->setPos(m_offset + m_length, !m_nibbleindex);
@@ -64,17 +72,30 @@ bool ReplaceCommand::mergeWith(const QUndoCommand *other) {
     if (ucmd) {
         if (ucmd->m_nibbleindex == 0 &&
             this->m_offset + this->m_length - 1 == ucmd->m_offset) {
-            auto &last = this->m_data.back();
-            auto front = ucmd->m_data.front();
+            char last = 0;
+            char front = 0;
+            if (HexStorage::read(this->m_data, this->m_length - 1, &last, 1) !=
+                    HexStorage::Error::None ||
+                HexStorage::read(ucmd->m_data, 0, &front, 1) !=
+                    HexStorage::Error::None) {
+                return false;
+            }
+            const auto byte = char((last & 0xF0) | (front & 0x0F));
+            const auto prepared = m_doc->buffer()->prepare(QByteArray(1, byte));
+            if (prepared.error != QFileBuffer::Error::None) {
+                return false;
+            }
+            this->m_data = HexStorage::splice(this->m_data, this->m_length - 1,
+                                              1, prepared.data);
 
-            last &= 0xF0;
-            front &= 0xF;
-            last |= front;
-
-            if (ucmd->m_data.size() > 1) {
-                this->m_data.append(ucmd->m_data.sliced(1));
-                this->m_olddata.append(ucmd->m_olddata.sliced(1));
-                this->m_length = this->m_data.size();
+            if (HexStorage::length(ucmd->m_data) > 1) {
+                this->m_data = HexStorage::concat(
+                    this->m_data,
+                    HexStorage::slice(ucmd->m_data, 1, ucmd->m_length - 1));
+                this->m_olddata = HexStorage::concat(
+                    this->m_olddata,
+                    HexStorage::slice(ucmd->m_olddata, 1, ucmd->m_length - 1));
+                this->m_length = HexStorage::length(this->m_data);
                 setText(constructText(this->m_offset, this->m_length));
             }
             return true;
@@ -82,11 +103,15 @@ bool ReplaceCommand::mergeWith(const QUndoCommand *other) {
 
         if (this->m_offset == ucmd->m_offset) {
             if (this->m_length <= ucmd->m_length) {
-                this->m_olddata = ucmd->m_olddata;
+                this->m_olddata = HexStorage::concat(
+                    this->m_olddata,
+                    HexStorage::slice(ucmd->m_olddata, this->m_length,
+                                      ucmd->m_length - this->m_length));
                 this->m_data = ucmd->m_data;
                 this->m_length = ucmd->m_length;
             } else {
-                this->m_data.replace(0, ucmd->m_length, ucmd->m_data);
+                this->m_data = HexStorage::splice(this->m_data, 0,
+                                                  ucmd->m_length, ucmd->m_data);
             }
             setText(constructText(this->m_offset, this->m_length));
             return true;
@@ -94,8 +119,9 @@ bool ReplaceCommand::mergeWith(const QUndoCommand *other) {
 
         if (this->m_offset + this->m_length == ucmd->m_offset) {
             this->m_length += ucmd->m_length;
-            this->m_data.append(ucmd->m_data);
-            this->m_olddata.append(ucmd->m_olddata);
+            this->m_data = HexStorage::concat(this->m_data, ucmd->m_data);
+            this->m_olddata =
+                HexStorage::concat(this->m_olddata, ucmd->m_olddata);
             this->m_nibbleindex = ucmd->m_nibbleindex;
             setText(constructText(this->m_offset, this->m_length));
             return true;
@@ -104,16 +130,19 @@ bool ReplaceCommand::mergeWith(const QUndoCommand *other) {
         if (this->m_offset <= ucmd->m_offset &&
             this->m_offset + m_length >= ucmd->m_offset + ucmd->m_length) {
             auto dis = ucmd->m_offset - this->m_offset;
-            this->m_data.replace(dis, ucmd->m_length, ucmd->m_data);
+            this->m_data = HexStorage::splice(this->m_data, dis, ucmd->m_length,
+                                              ucmd->m_data);
             setText(constructText(this->m_offset, this->m_length));
             return true;
         }
         if (this->m_offset >= ucmd->m_offset &&
             this->m_offset + m_length <= ucmd->m_offset + ucmd->m_length) {
+            this->m_olddata = HexStorage::splice(
+                ucmd->m_olddata, this->m_offset - ucmd->m_offset,
+                this->m_length, this->m_olddata);
             this->m_offset = ucmd->m_offset;
             this->m_data = ucmd->m_data;
             this->m_length = ucmd->m_length;
-            this->m_olddata = ucmd->m_olddata;
             this->m_nibbleindex = ucmd->m_nibbleindex;
             setText(constructText(this->m_offset, this->m_length));
             return true;

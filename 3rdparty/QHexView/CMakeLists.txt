@@ -64,8 +64,8 @@ add_library(
     document/qhexregionobject.h
     document/qhexundostack.h
     document/qhexundostack.cpp
-    QHexEdit2/chunks.cpp
-    QHexEdit2/chunks.h
+    document/buffer/qhexstorage.cpp
+    document/buffer/qhexstorage.h
     qhexview.h
     qhexview.cpp)
 

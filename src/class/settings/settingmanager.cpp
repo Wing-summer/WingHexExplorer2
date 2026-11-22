@@ -22,6 +22,8 @@
 #include <QFileInfo>
 #include <QMetaEnum>
 
+#include "QHexView/document/buffer/qhexstorage.h"
+
 #include "class/application/logger.h"
 #include "settings/settings.h"
 #include "thememanager.h"
@@ -47,6 +49,8 @@ Q_GLOBAL_STATIC_WITH_ARGS(QString, PLUGIN_ENABLE_ROOT,
 Q_GLOBAL_STATIC_WITH_ARGS(QString, PLUGIN_ENABLEDPLUGINS_EXT, ("plugin.ext"))
 Q_GLOBAL_STATIC_WITH_ARGS(QString, PLUGIN_ENABLEDPLUGINS_DEV, ("plugin.dev"))
 
+Q_GLOBAL_STATIC_WITH_ARGS(QString, EDITOR_PAYLOAD_MEMORY,
+                          ("editor.payloadMemoryMiB"))
 Q_GLOBAL_STATIC_WITH_ARGS(QString, EDITOR_HEXLINE, ("editor.hexline"))
 Q_GLOBAL_STATIC_WITH_ARGS(QString, EDITOR_FONTSIZE, ("editor.fontsize"))
 Q_GLOBAL_STATIC_WITH_ARGS(QString, EDITOR_SHOW_ADDR, ("editor.showaddr"))
@@ -171,6 +175,12 @@ void SettingManager::load() {
     READ_CONFIG_INT_POSITIVE(m_editorfontSize, EDITOR_FONTSIZE,
                              defaultFontSize);
     m_editorfontSize = qBound(5, m_editorfontSize, 25);
+
+    READ_CONFIG_SAFE(m_editorPayloadMemoryMiB, EDITOR_PAYLOAD_MEMORY,
+                     HexStorage::DefaultMemoryMiB, toLongLong);
+    m_editorPayloadMemoryMiB =
+        qBound(qint64(HexStorage::MinimumMemoryMiB), m_editorPayloadMemoryMiB,
+               qint64(HexStorage::MaximumMemoryMiB));
 
     READ_CONFIG_INT_POSITIVE(m_editorHexLineWidth, EDITOR_HEXLINE, 16);
 
@@ -716,6 +726,7 @@ void SettingManager::__reset(Settings cat) {
     if (cat.testFlag(Setting::Editor)) {
         WRITE_CONFIG(EDITOR_FONTSIZE, m_defaultFont.pointSize());
         WRITE_CONFIG(EDITOR_HEXLINE, 16);
+        WRITE_CONFIG(EDITOR_PAYLOAD_MEMORY, HexStorage::DefaultMemoryMiB);
         WRITE_CONFIG(EDITOR_SHOW_ADDR, true);
         WRITE_CONFIG(EDITOR_SHOW_COL, true);
         WRITE_CONFIG(EDITOR_SHOW_TEXT, true);
@@ -941,5 +952,19 @@ void SettingManager::setDiffSyncCursor(bool value) {
         WRITE_CONFIG(DIFF_SYNC_CURSOR, value);
         m_diffSyncCursor = value;
         Q_EMIT sigOnDiffSettingsChanged();
+    }
+}
+
+int SettingManager::editorPayloadMemoryMiB() const {
+    return m_editorPayloadMemoryMiB;
+}
+
+void SettingManager::setEditorPayloadMemoryMiB(int value) {
+    value = qBound(HexStorage::MinimumMemoryMiB, value,
+                   HexStorage::MaximumMemoryMiB);
+    if (m_editorPayloadMemoryMiB != value) {
+        HANDLE_CONFIG;
+        WRITE_CONFIG(EDITOR_PAYLOAD_MEMORY, value);
+        m_editorPayloadMemoryMiB = value;
     }
 }
