@@ -18,18 +18,23 @@
 #include "mainwindow.h"
 
 #include <algorithm>
+#include <cstring>
 #include <initializer_list>
+#include <type_traits>
+#include <utility>
 
 #include <QAction>
 #include <QActionGroup>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QLocale>
 #include <QPainter>
 #include <QPicture>
 #include <QPointer>
@@ -39,7 +44,9 @@
 #include <QScrollBar>
 #include <QStatusBar>
 #include <QStringDecoder>
+#include <QStyle>
 #include <QTimer>
+#include <QtEndian>
 
 #include "Qt-Advanced-Docking-System/src/DockAreaWidget.h"
 #include "Qt-Advanced-Docking-System/src/DockFocusController.h"
@@ -75,9 +82,11 @@
 #include "dialog/common/wingmessagebox.h"
 #include "dialog/layoutdeldialog.h"
 #include "dialog/mutisavedialog.h"
+#include "dialog/saveresultdialog.h"
 #include "encodingdialog.h"
 #include "fileinfodialog.h"
 #include "finddialog.h"
+#include "luau/lsp/luaulanguageserver.h"
 #include "luau/luauvariableregistry.h"
 #include "luau/runtime/scriptmachine.h"
 #include "luau/runtime/scriptmanager.h"
@@ -89,6 +98,7 @@
 #include "settings/othersettingsdialog.h"
 #include "settings/pluginsettingdialog.h"
 #include "settings/scriptsettingdialog.h"
+#include "updateavailabledialog.h"
 
 constexpr auto EMPTY_FUNC = [] {};
 
@@ -112,6 +122,42 @@ void configureTableColumns(QTableViewExt *view,
             16;
         view->setColumnWidthPolicy(column++, policy);
     }
+}
+
+template <typename Unsigned>
+Unsigned updateIntegerPreview(NumShowModel &model, const QByteArray &bytes,
+                              bool littleEndian, bool hexadecimal,
+                              NumShowModel::NumTableIndex unsignedIndex,
+                              NumShowModel::NumTableIndex signedIndex) {
+    QString unsignedText;
+    QString signedText;
+    Unsigned number = 0;
+    if (bytes.size() >= qsizetype(sizeof(number))) {
+        number = littleEndian ? qFromLittleEndian<Unsigned>(bytes.constData())
+                              : qFromBigEndian<Unsigned>(bytes.constData());
+        std::make_signed_t<Unsigned> signedNumber;
+        std::memcpy(&signedNumber, &number, sizeof(number));
+        unsignedText = hexadecimal ? QStringLiteral("0x%1").arg(
+                                         QString::number(number, 16).toUpper())
+                                   : QString::number(number);
+        signedText = QString::number(signedNumber);
+    }
+    model.setNumData(unsignedIndex, unsignedText);
+    model.setNumData(signedIndex, signedText);
+    return number;
+}
+
+template <typename Float, typename Unsigned>
+void updateFloatPreview(NumShowModel &model, qsizetype size, Unsigned bits,
+                        NumShowModel::NumTableIndex index) {
+    static_assert(sizeof(Float) == sizeof(bits));
+    QString text;
+    if (size >= qsizetype(sizeof(bits))) {
+        Float number;
+        std::memcpy(&number, &bits, sizeof(number));
+        text = qIsNaN(number) ? QStringLiteral("NAN") : QString::number(number);
+    }
+    model.setNumData(index, text);
 }
 } // namespace
 
@@ -344,6 +390,9 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
         auto &sm = ScriptMachine::instance();
         auto smr = ScriptEnvironment::initializeMachine();
         if (smr) {
+            connect(&LuauLanguageServer::instance(),
+                    &LuauLanguageServer::sigOnPluginDefinitionLoadFailed, this,
+                    &MainWindow::showPluginDefinitionWarning);
             smr = ScriptEnvironment::finishRegistration();
         }
         if (smr) {
@@ -531,27 +580,8 @@ void MainWindow::buildUpRibbonBar() {
     connect(m_ribbon, &Ribbon::sigOnDragDropFiles, this,
             &MainWindow::openFiles);
 
-    // check update if set
     if (set.checkUpdate()) {
-        ExecAsync<int>(
-            []() -> int {
-                bool ok = false;
-                auto newest = WingUpdater::checkUpdate(&ok);
-                if (ok) {
-                    return newest ? 1 : 0;
-                } else {
-                    return -1;
-                }
-            },
-            [this](int status) {
-                if (status == 0) {
-                    WingMessageBox::warning(
-                        this, qAppName(),
-                        tr("You are using an outdated version of the software. "
-                           "We recommend downloading the latest release from "
-                           "the GitHub and Gitee repositories."));
-                }
-            });
+        checkForUpdates(false);
     }
 }
 
@@ -690,15 +720,17 @@ void MainWindow::buildUpDockSystem(QWidget *container) {
     }
 }
 
-void MainWindow::finishBuildDockSystem() {
-    // add empty action to ext
-    auto menu = m_toolBtneditors[MainWindow::ToolButtonIndex::OPEN_EXT]->menu();
-    if (menu->isEmpty()) {
-        auto a = newAction(tr("No extensions"), EMPTY_FUNC);
-        a->setEnabled(false);
-        menu->addAction(a);
-    }
+void MainWindow::updateDeviceMenu() {
+    auto *menu = m_toolBtneditors[ToolButtonIndex::OPEN_EXT]->menu();
+    const auto actions = menu->actions();
+    const bool hasDevice = std::any_of(
+        actions.cbegin(), actions.cend(), [this](const auto *action) {
+            return action != m_noDeviceAction && action->isVisible();
+        });
+    m_noDeviceAction->setVisible(!hasDevice);
+}
 
+void MainWindow::finishBuildDockSystem() {
     // set the first tab visible
     const auto areas = m_dock->openedDockAreas();
     for (const auto &item : areas) {
@@ -755,9 +787,6 @@ MainWindow::buildUpFindResultDock(ads::CDockManager *dock,
     m_findresult = new QTableViewExt(this);
 
     Utilities::applyTableViewProperty(m_findresult);
-    m_findresult->setContextMenuPolicy(
-        Qt::ContextMenuPolicy::CustomContextMenu);
-
     static auto se = [this]() {
         if (m_findResultModel->isValid()) {
             m_find->setWindowTitle(
@@ -769,7 +798,7 @@ MainWindow::buildUpFindResultDock(ads::CDockManager *dock,
         }
     };
 
-    auto menu = new QMenu(tr("Encoding"), this);
+    auto menu = new QMenu(tr("Encoding"), m_findresult);
     menu->setIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Encoding));
     auto aGroup = new QActionGroup(menu);
@@ -798,7 +827,6 @@ MainWindow::buildUpFindResultDock(ads::CDockManager *dock,
             se();
         });
 
-    m_menuFind = new QMenu(m_findresult);
     auto em = new QAction(tr("Decoded text"), this);
     em->setCheckable(true);
     auto fsds = SettingManager::instance().findStrDecShow();
@@ -808,11 +836,10 @@ MainWindow::buildUpFindResultDock(ads::CDockManager *dock,
         SettingManager::instance().setFindStrDecShow(b);
     });
 
-    m_menuFind->addAction(em);
-    m_menuFind->addSeparator();
-    m_menuFind->addMenu(menu);
+    m_findresult->addAction(em);
+    m_findresult->addAction(menu->menuAction());
     menu->setEnabled(false);
-    m_menuFind->addAction(
+    m_findresult->setContextCopyAction(
         newAction(ThemeManager::StandardIcon::Copy, tr("Copy"), [this]() {
             auto idx = m_findresult->currentIndex();
             if (idx.isValid()) {
@@ -825,17 +852,12 @@ MainWindow::buildUpFindResultDock(ads::CDockManager *dock,
                              tr("Copy to clipboard"));
             }
         }));
-    m_menuFind->addAction(newAction(ThemeManager::StandardIcon::Export,
-                                    tr("Export search results"),
-                                    &MainWindow::on_exportfindresult));
-    m_menuFind->addAction(newAction(ThemeManager::StandardIcon::Delete,
-                                    tr("Clear search history"),
-                                    &MainWindow::on_clearfindresult));
-
-    connect(m_findresult, &QTableViewExt::customContextMenuRequested, this,
-            [this](const QPoint &pos) {
-                m_menuFind->popup(m_findresult->viewport()->mapToGlobal(pos));
-            });
+    m_findresult->addAction(newAction(ThemeManager::StandardIcon::Export,
+                                      tr("Export search results"),
+                                      &MainWindow::on_exportfindresult));
+    m_findresult->addAction(newAction(ThemeManager::StandardIcon::Delete,
+                                      tr("Clear search history"),
+                                      &MainWindow::on_clearfindresult));
 
     m_findresult->setItemDelegate(new RichTextItemDelegate(m_findresult));
 
@@ -910,7 +932,7 @@ MainWindow::buildUpNumberShowDock(ads::CDockManager *dock,
                          ThemeManager::StandardIcon::Copy),
                      tr("Copy to clipboard"));
     });
-    m_numshowtable->addAction(a);
+    m_numshowtable->setContextCopyAction(a);
 
     connect(m_numshowtable->selectionModel(),
             &QItemSelectionModel::currentRowChanged, a,
@@ -960,9 +982,6 @@ MainWindow::buildUpNumberShowDock(ads::CDockManager *dock,
     });
     m_numshowtable->addAction(aUnsignedHex);
 
-    m_numshowtable->setContextMenuPolicy(
-        Qt::ContextMenuPolicy::ActionsContextMenu);
-
     auto dw = buildDockWidget(dock, QStringLiteral("Number"), tr("Number"),
                               m_numshowtable);
     m_numshowtable->installEventFilter(this);
@@ -981,12 +1000,13 @@ MainWindow::buildUpHashResultDock(ads::CDockManager *dock,
     m_hash->setModel(m_hashModel);
     configureTableColumns(m_hash, {{1, 24}});
 
-    m_hash->setContextMenuPolicy(Qt::ContextMenuPolicy::ActionsContextMenu);
-
     auto a = newAction(
         ThemeManager::instance().standardIcon(ThemeManager::StandardIcon::Copy),
         tr("Copy"), [this] {
             auto r = m_hash->currentIndex();
+            if (!r.isValid()) {
+                return;
+            }
             qApp->clipboard()->setText(m_hashModel->checkSumData(
                 CryptographicHash::Algorithm(r.row())));
             Toast::toast(this,
@@ -994,7 +1014,7 @@ MainWindow::buildUpHashResultDock(ads::CDockManager *dock,
                              ThemeManager::StandardIcon::Copy),
                          tr("Copy to clipboard"));
         });
-    m_hash->addAction(a);
+    m_hash->setContextCopyAction(a);
     a = newAction(ThemeManager::StandardIcon::Delete, tr("Clear"), [this]() {
         auto cur = currentEditor();
         if (cur) {
@@ -1092,8 +1112,6 @@ MainWindow::buildUpHexBookMarkDock(ads::CDockManager *dock,
         tr("Clear bookmarks"), m_bookMark);
     connect(a, &QAction::triggered, this, &MainWindow::on_bookmarkcls);
     m_bookMark->addAction(a);
-
-    m_bookMark->setContextMenuPolicy(Qt::ContextMenuPolicy::ActionsContextMenu);
 
     connect(m_bookMark->selectionModel(),
             &QItemSelectionModel::selectionChanged, m_aDelBookMark,
@@ -1203,7 +1221,6 @@ MainWindow::buildUpHexMetaDataDock(ads::CDockManager *dock,
         tr("Clear annotations"), m_metadata);
     connect(a, &QAction::triggered, this, &MainWindow::on_metadatacls);
     m_metadata->addAction(a);
-    m_metadata->setContextMenuPolicy(Qt::ContextMenuPolicy::ActionsContextMenu);
 
     connect(m_metadata->selectionModel(),
             &QItemSelectionModel::selectionChanged, m_aDelMetaData,
@@ -1350,6 +1367,9 @@ RibbonTabContent *MainWindow::buildFilePage(RibbonTabContent *tab) {
         m_toolBtneditors[ToolButtonIndex::OPEN_EXT] = addPannelAction(
             pannel, ThemeManager::StandardIcon::OpenOther, tr("Open device"),
             EMPTY_FUNC, {}, menu, tr("Open a device using a device extension"));
+        m_noDeviceAction = menu->addAction(tr("No extensions"));
+        m_noDeviceAction->setEnabled(false);
+        connect(menu, &QMenu::aboutToShow, this, &MainWindow::updateDeviceMenu);
 
         addPannelAction(pannel, ThemeManager::StandardIcon::Recent,
                         tr("Recent files"), EMPTY_FUNC, {}, m_recentMenu);
@@ -1365,6 +1385,10 @@ RibbonTabContent *MainWindow::buildFilePage(RibbonTabContent *tab) {
         auto a = addPannelAction(pannel, ThemeManager::StandardIcon::Save,
                                  tr("Save"), &MainWindow::on_save,
                                  QKeySequence::Save);
+        m_editStateWidgets << a;
+
+        a = addPannelAction(pannel, ThemeManager::StandardIcon::SaveAll,
+                            tr("Save all"), &MainWindow::on_saveall);
         m_editStateWidgets << a;
 
         a = addPannelAction(pannel, ThemeManager::StandardIcon::SaveAs,
@@ -1440,9 +1464,8 @@ RibbonTabContent *MainWindow::buildEditPage(RibbonTabContent *tab) {
             &MainWindow::on_gotoline,
             shortcuts.keySequence(QKeySequences::Key::GOTO));
 
-        m_editStateWidgets << addPannelAction(
-            pannel, ThemeManager::StandardIcon::Compare, tr("Compare"),
-            &MainWindow::on_compare);
+        addPannelAction(pannel, ThemeManager::StandardIcon::Compare,
+                        tr("Compare"), &MainWindow::on_compare);
 
         m_editStateWidgets << addPannelAction(
             pannel, ThemeManager::StandardIcon::Checksum, tr("Checksum"),
@@ -1720,15 +1743,51 @@ RibbonTabContent *MainWindow::buildScriptPage(RibbonTabContent *tab) {
     }
 
     {
-        auto pannel = tab->addGroup(tr("Scripts"));
-        pannel->setVisible(false);
-        connect(pannel, &RibbonButtonGroup::sigOnEmptyStatusChanged, this,
-                [pannel](bool isEmpty) { pannel->setVisible(!isEmpty); });
-        m_scriptContexts =
-            ScriptManager::buildUpScriptRunnerContext(pannel, this);
+        m_scriptRunnerGroup = tab->addGroup(tr("Scripts"));
+        m_scriptRunnerGroup->setVisible(false);
+        connect(m_scriptRunnerGroup,
+                &RibbonButtonGroup::sigOnEmptyStatusChanged, this,
+                [this](bool isEmpty) {
+                    m_scriptRunnerGroup->setVisible(!isEmpty);
+                });
+        refreshScriptRunnerMenus();
     }
 
     return tab;
+}
+
+void MainWindow::refreshScriptRunnerMenus() {
+    if (!m_scriptRunnerGroup) {
+        return;
+    }
+    const auto buttons = m_scriptRunnerGroup->findChildren<QToolButton *>(
+        QString(), Qt::FindDirectChildrenOnly);
+    for (auto *button : buttons) {
+        m_scriptRunnerGroup->removeButton(button);
+        if (auto *menu = button->menu()) {
+            menu->deleteLater();
+        }
+        button->hide();
+        button->setParent(nullptr);
+        button->deleteLater();
+    }
+    const auto oldMenus = std::exchange(m_scriptContexts, {});
+    m_scriptContexts =
+        ScriptManager::buildUpScriptRunnerContext(m_scriptRunnerGroup, this);
+    for (auto *editor : EditorView::instances()) {
+        if (!editor->isDocumentOpen()) {
+            continue;
+        }
+        for (auto *menu : oldMenus) {
+            editor->unregisterQMenu(menu);
+        }
+        for (auto *menu : std::as_const(m_scriptContexts)) {
+            editor->registerQMenu(menu);
+        }
+    }
+    for (auto *menu : oldMenus) {
+        menu->deleteLater();
+    }
 }
 
 RibbonTabContent *MainWindow::buildPluginPage(RibbonTabContent *tab) {
@@ -1885,7 +1944,10 @@ void MainWindow::ensureSettingsDialog() {
     m_setdialog->addPage(new GeneralSettingDialog(m_setdialog));
     m_setdialog->addPage(new EditorSettingDialog(m_setdialog));
     m_setdialog->addPage(new PluginSettingDialog(m_setdialog));
-    m_setdialog->addPage(new ScriptSettingDialog(m_setdialog));
+    auto *scriptSettings = new ScriptSettingDialog(m_setdialog);
+    connect(scriptSettings, &ScriptSettingDialog::sigOnUserRepositoryChanged,
+            this, &MainWindow::refreshScriptRunnerMenus);
+    m_setdialog->addPage(scriptSettings);
     m_setdialog->addPage(new DiffSettingDialog(m_setdialog));
     for (auto *page : std::as_const(m_settingPages)) {
         m_setdialog->addPage(page);
@@ -1967,8 +2029,13 @@ void MainWindow::registerPluginEditorWidgets(
 void MainWindow::installEditorViewWidget(
     EditorView *editor,
     const QSharedPointer<WingEditorViewWidget::Creator> &creator) {
+    const QPointer<EditorView> owner(editor);
     auto *view = creator->create(editor);
     if (!view) {
+        return;
+    }
+    if (!owner || !owner->isDocumentOpen()) {
+        view->deleteLater();
         return;
     }
     if (view->creator() != creator) {
@@ -2023,78 +2090,57 @@ EditorView *MainWindow::newfileGUI() {
     auto editor = new EditorView(this);
     auto index = m_newIndex++;
     editor->newFile(index);
-    registerEditorView(editor);
-    m_dock->addDockWidget(ads::CenterDockWidgetArea, editor, editorViewArea());
-    editor->setFocus();
-    return editor;
+    return installOpenedEditor(editor);
 }
 
 void MainWindow::on_newfile() { newfileGUI(); }
 
 void MainWindow::on_openfile() {
-    showStatus(tr("Opening..."));
-    QScopeGuard g([this]() { showStatus({}); });
-
-    auto filename = WingFileDialog::getOpenFileName(this, tr("Select file"),
-                                                    m_lastusedpath);
-    if (!filename.isEmpty()) {
-        m_lastusedpath = Utilities::getAbsoluteDirPath(filename);
-        EditorView *editor = nullptr;
-        auto res = openFile(filename, &editor);
-        if (res != ErrFile::Success) {
-            if (res == ErrFile::NotExist) {
-                WingMessageBox::critical(this, tr("Error"),
-                                         tr("The file does not exist."));
-            } else if (res == ErrFile::Permission) {
-                WingMessageBox::critical(
-                    this, tr("Error"),
-                    tr("You do not have permission to access this file."));
-            } else if (res == ErrFile::AlreadyOpened) {
-                if (editor && editor != m_curEditor) {
-                    editor->raise();
-                    editor->setFocus();
-                }
-                addRecentFile(nullptr, filename);
-            } else {
-                auto e = QMetaEnum::fromType<ErrFile>();
-                WingMessageBox::critical(
-                    this, tr("Error"),
-                    tr("An unknown error occurred.") + QStringLiteral(" - ") +
-                        QString::fromLatin1(e.valueToKey(int(res))));
-            }
-        } else {
-            addRecentFile(editor, filename);
-        }
-    }
+    const auto files = WingFileDialog::getOpenFileNames(this, tr("Open files"),
+                                                        m_lastusedpath);
+    openSelectedDocuments(files);
 }
 
 void MainWindow::on_openworkspace() {
-    showStatus(tr("Open in workspace..."));
-    QScopeGuard g([this]() { showStatus({}); });
+    const auto files = WingFileDialog::getOpenFileNames(
+        this, tr("Open workspaces"), m_lastusedpath,
+        tr("Workspace files (*.wingpro)"));
+    openSelectedDocuments(files, true);
+}
 
-    auto filename =
-        WingFileDialog::getOpenFileName(this, tr("Select file"), m_lastusedpath,
-                                        tr("Workspace files (*.wingpro)"));
-    if (filename.isEmpty()) {
+void MainWindow::openSelectedDocuments(const QStringList &files,
+                                       bool forceWorkspace) {
+    if (files.isEmpty()) {
         return;
     }
 
-    m_lastusedpath = Utilities::getAbsoluteDirPath(filename);
-    EditorView *editor = nullptr;
-    auto res = openWorkSpace(filename, &editor);
+    showStatus(tr("Opening..."));
+    const QScopeGuard clearStatus([this] { showStatus({}); });
+    for (const auto &filename : files) {
+        const bool workspace =
+            forceWorkspace ||
+            filename.endsWith(QStringLiteral(PROEXT), Qt::CaseInsensitive);
+        openSelectedDocument(filename, workspace);
+    }
+}
 
-    if (res == ErrFile::AlreadyOpened) {
-        if (editor) {
+EditorView *MainWindow::openSelectedDocument(const QString &filename,
+                                             bool workspace) {
+    EditorView *editor = nullptr;
+    const auto result = workspace ? openWorkSpace(filename, &editor)
+                                  : openFile(filename, &editor);
+    if (result == ErrFile::AlreadyOpened) {
+        if (editor && editor != currentEditor()) {
             editor->raise();
+            editor->setFocus();
         }
-        addRecentFile(nullptr, filename, true);
+        addRecentFile(nullptr, filename, workspace);
+    } else if (reportErrFileError(result, {}, {}, {})) {
+        addRecentFile(editor, filename, workspace);
+    } else {
+        return nullptr;
     }
-    if (reportErrFileError(res, {}, {}, {})) {
-        if (res != ErrFile::AlreadyOpened) {
-            addRecentFile(editor, filename, true);
-        }
-    }
-    showStatus({});
+    return editor;
 }
 
 void MainWindow::on_reload() {
@@ -2122,11 +2168,32 @@ void MainWindow::on_save() {
         return;
     }
 
-    __save(editor);
+    reportSaveResult(saveDocument(editor));
+}
+
+void MainWindow::on_saveall() {
+    QList<QPointer<EditorView>> documents;
+    for (auto *editor : EditorView::instances()) {
+        if (editor->isDocumentOpen() && !editor->isCloneFile() &&
+            !editor->isSaved()) {
+            documents.append(editor);
+        }
+    }
+    SaveResultDialog::Batch batch;
+    for (const auto &editor : std::as_const(documents)) {
+        if (editor && editor->isDocumentOpen() && !editor->isSaved()) {
+            const auto path = editor->infoPath();
+            const auto name = editor->isWorkSpace() ? QFileInfo(path).fileName()
+                                                    : editor->infoFileName();
+            batch.add({editor->icon(), name, path, editor->infoTooltip(),
+                       saveDocument(editor)});
+        }
+    }
+    SaveResultDialog::report(batch, this);
 }
 
 void MainWindow::on_convpro() {
-    auto editor = currentEditor();
+    const QPointer<EditorView> editor(currentEditor());
     if (editor == nullptr) {
         return;
     }
@@ -2149,8 +2216,7 @@ void MainWindow::on_convpro() {
         return;
     }
 
-    QString workspace;
-    auto ret = saveEditor(editor, {}, false, true, &workspace);
+    const auto ret = saveEditor(editor, {}, false, true);
     if (ret == ErrFile::WorkSpaceUnSaved) {
         WingMessageBox::critical(this, tr("Error"),
                                  tr("Failed to convert to workspace"));
@@ -2159,9 +2225,10 @@ void MainWindow::on_convpro() {
                                theme.standardPixmap(
                                    ThemeManager::StandardIcon::ConvertProject),
                                tr("Conversion to workspace successful"),
-                               tr("Failed to convert to workspace"))) {
+                               tr("Failed to convert to workspace")) &&
+            editor && editor->isDocumentOpen()) {
             // add to history
-            addRecentFile(editor, workspace, true);
+            addRecentFile(editor, editor->workSpaceName(), true);
         }
     }
 }
@@ -2175,14 +2242,14 @@ void MainWindow::on_saveas() {
         return;
     }
 
-    __saveas(editor);
+    reportSaveResult(saveDocument(editor, true));
 }
 
 void MainWindow::on_exportfile() {
     showStatus(tr("Exporting..."));
     QScopeGuard g([this]() { showStatus({}); });
 
-    auto editor = currentEditor();
+    const QPointer<EditorView> editor(currentEditor());
     if (editor == nullptr) {
         return;
     }
@@ -2196,11 +2263,9 @@ void MainWindow::on_exportfile() {
 
     auto filename = WingFileDialog::getSaveFileName(
         this, tr("Please select the export file path"), lastpath);
-    if (filename.isEmpty()) {
+    if (filename.isEmpty() || !editor || !editor->isDocumentOpen()) {
         return;
     }
-    m_lastusedpath = Utilities::getAbsoluteDirPath(filename);
-
     bool isWorkspace = editor->isWorkSpace();
     auto res = saveEditor(editor, filename, true, isWorkspace);
     reportErrFileError(res,
@@ -2238,7 +2303,6 @@ void MainWindow::on_savesel() {
     if (filename.isEmpty()) {
         return;
     }
-    m_lastusedpath = Utilities::getAbsoluteDirPath(filename);
     QFile qfile(filename);
     if (qfile.open(QFile::WriteOnly)) {
         auto buffer = hexeditor->selectedBytes().join();
@@ -2963,8 +3027,11 @@ void MainWindow::on_toggleover() {
     if (hexeditor == nullptr) {
         return;
     }
-    if (!hexeditor->setKeepSize(!hexeditor->isKeepSize())) {
-        Toast::toast(this, m_pixCannotOver, tr("Could not lock the file size"));
+    const bool keepSize = !hexeditor->isKeepSize();
+    if (!hexeditor->setKeepSize(keepSize)) {
+        Toast::toast(this, keepSize ? m_pixCannotOver : m_pixCanOver,
+                     keepSize ? tr("Could not lock the file size")
+                              : tr("Could not unlock the file size"));
     }
 }
 
@@ -3004,8 +3071,6 @@ void MainWindow::on_exportfindresult() {
     if (filename.isEmpty()) {
         return;
     }
-    m_lastusedpath = Utilities::getAbsoluteDirPath(filename);
-
     QFile f(filename);
     if (f.open(QFile::WriteOnly)) {
         QJsonObject fobj;
@@ -3051,10 +3116,6 @@ void MainWindow::on_locChanged() {
     m_lblloc->setText(QStringLiteral("(%1,%2)")
                           .arg(hexeditor->currentRow())
                           .arg(hexeditor->currentColumn()));
-    auto sellen = hexeditor->currentSelectionLength();
-    m_lblsellen->setText(QStringLiteral("%1 - 0x%2")
-                             .arg(sellen)
-                             .arg(QString::number(sellen, 16).toUpper()));
     updateNumberTable(false);
     auto cursor = hexeditor->cursor();
     PluginSystem::instance().dispatchCursorPositionChangedEvent(
@@ -3062,6 +3123,7 @@ void MainWindow::on_locChanged() {
 }
 
 void MainWindow::on_selectionChanged() {
+    updateSelectionLength();
     auto pair = updateStringDec();
     PluginSystem::instance().dispatchSelectionChangedEvent(pair.first,
                                                            pair.second);
@@ -3199,7 +3261,6 @@ void MainWindow::on_exportlog() {
     auto fileName = WingFileDialog::getSaveFileName(
         this, tr("Export logs"), m_lastusedpath, tr("Logs (*.log)"));
     if (!fileName.isEmpty()) {
-        m_lastusedpath = Utilities::getAbsoluteDirPath(fileName);
         auto &theme = ThemeManager::instance();
         QFile lfile(fileName);
         if (lfile.open(QFile::WriteOnly | QFile::NewOnly | QFile::Text)) {
@@ -3237,10 +3298,35 @@ void MainWindow::on_compare() {
         m_diffDialog = new DiffDialog(this);
         connect(m_diffDialog.data(), &DiffDialog::sigOnSettingsRequested, this,
                 &MainWindow::on_settingCompare);
+        connect(m_diffDialog.data(), &DiffDialog::sigOnOpenFileRequested, this,
+                &MainWindow::openComparisonSource);
+        connect(m_diffDialog.data(), &DiffDialog::sigOnCloseFileRequested, this,
+                &MainWindow::closeEditorWithPrompt);
+    }
+    if (const auto editor = currentEditor()) {
+        m_diffDialog->selectEditor(editor);
     }
     m_diffDialog->show();
     m_diffDialog->raise();
     m_diffDialog->activateWindow();
+}
+
+void MainWindow::openComparisonSource(DiffDialog::Side side) {
+    const QPointer<DiffDialog> dialog(m_diffDialog);
+    if (!dialog) {
+        return;
+    }
+    const auto path = WingFileDialog::getOpenFileName(dialog, tr("Open file"),
+                                                      m_lastusedpath);
+    if (path.isEmpty()) {
+        return;
+    }
+    showStatus(tr("Opening..."));
+    const QScopeGuard clearStatus([this] { showStatus({}); });
+    auto editor = openSelectedDocument(path, false);
+    if (dialog && editor) {
+        dialog->selectEditor(editor, side);
+    }
 }
 
 void MainWindow::on_settingCompare() {
@@ -3285,85 +3371,81 @@ void MainWindow::on_wiki() {
         QUrl(QStringLiteral("https://www.cnblogs.com/wingsummer/p/18286419")));
 }
 
-void MainWindow::on_update() {
-    showStatus(tr("Checking for updates..."));
-    ExecAsync<int>(
-        []() -> int {
-            bool ok = false;
-            auto newest = WingUpdater::checkUpdate(&ok);
-            if (ok) {
-                return newest ? 1 : 0;
-            } else {
-                return -1;
+void MainWindow::on_update() { checkForUpdates(true); }
+
+void MainWindow::checkForUpdates(bool manual) {
+    const auto pending = m_updateCheckMode != UpdateCheckMode::Idle;
+    if (manual && m_updateCheckMode != UpdateCheckMode::Manual) {
+        m_updateCheckMode = UpdateCheckMode::Manual;
+        showStatus(tr("Checking for updates..."));
+    }
+    if (pending) {
+        return;
+    }
+    if (!manual) {
+        m_updateCheckMode = UpdateCheckMode::Automatic;
+    }
+
+    const bool preferGitee = QLocale::system().territory() == QLocale::China;
+    ExecAsync<WingUpdater::CheckResult>(
+        [preferGitee] { return WingUpdater::checkForUpdate(preferGitee); },
+        [this](const auto &result) {
+            const auto mode =
+                std::exchange(m_updateCheckMode, UpdateCheckMode::Idle);
+            const auto manual = mode == UpdateCheckMode::Manual;
+            if (manual) {
+                showStatus({});
             }
-        },
-        [this](int status) {
-            if (status < 0) {
-                WingMessageBox::critical(
-                    this, qAppName(),
-                    tr("Unable to establish a connection with the remote "
-                       "server for update checks. Please check your network "
-                       "connection."));
-            } else if (status == 0) {
-                WingMessageBox::warning(
-                    this, qAppName(),
-                    tr("You are using an outdated version of the software. We "
-                       "recommend downloading the latest release from the "
-                       "GitHub and Gitee repositories."));
-            } else {
-                WingMessageBox::information(
-                    this, qAppName(), tr("You are using the latest version."));
+
+            if (!result.succeeded()) {
+                if (manual) {
+                    WingMessageBox::critical(
+                        this, qAppName(),
+                        tr("Unable to check for updates.\n\nDetails: %1")
+                            .arg(result.errorMessage));
+                }
+                return;
             }
-            this->showStatus({});
+
+            if (!result.release.updateAvailable) {
+                if (manual) {
+                    WingMessageBox::information(
+                        this, qAppName(),
+                        tr("You are using the latest version."));
+                }
+                return;
+            }
+
+            UpdateAvailableDialog dialog(result.release, this);
+            dialog.exec();
         });
 }
 
 bool MainWindow::try2CloseHexViews(const QList<EditorView *> views) {
-    if (!views.isEmpty()) {
-        for (const auto &editor : views) {
-            bool saved = editor->isSaved();
-            if (saved) {
-                closeEditor(editor, true);
-            }
-        }
-
-        QVector<EditorInfo *> infos;
-        infos.reserve(views.size());
-        for (const auto &view : views) {
-            if (!view->isClosed()) {
-                infos.append(view);
-            }
-        }
-        if (!infos.isEmpty()) {
-            MutiSaveDialog sd(infos, this, this);
-            auto ret = MutiSaveDialog::StatusCode(sd.exec());
-            switch (ret) {
-            case MutiSaveDialog::SAVE_DISCARD: {
-                for (const auto &editor : views) {
-                    closeEditor(editor, true);
-                }
-            } break;
-            case MutiSaveDialog::SAVE_SAVE: {
-                for (const auto &editor : views) {
-                    if (__save(editor)) {
-                        closeEditor(editor, true);
-                    }
-                }
-
-                if (!views.isEmpty()) {
-                    WingMessageBox::critical(this, qAppName(),
-                                             tr("Could not save the file."));
-                    return false;
-                }
-            } break;
-            case MutiSaveDialog::SAVE_CANCEL:
-                return false;
-            case MutiSaveDialog::SAVE_NOOP:
-                break;
-            }
+    QList<QPointer<EditorView>> documents;
+    for (auto *view : views) {
+        if (view && view->isDocumentOpen()) {
+            documents.append(view);
         }
     }
-    return true;
+    QList<MutiSaveDialog::Entry> pending;
+    for (const auto &view : std::as_const(documents)) {
+        if (!view || !view->isDocumentOpen()) {
+            continue;
+        }
+        if (view->isCloneFile() || view->isSaved()) {
+            closeEditor(view, true);
+        } else {
+            pending.append(MutiSaveDialog::entryFor(
+                view.data(), view->icon(), this, &MainWindow::saveAndClose,
+                &MainWindow::discardAndClose));
+        }
+    }
+    if (pending.isEmpty()) {
+        return true;
+    }
+    MutiSaveDialog dialog(std::move(pending), this);
+    return dialog.exec() == QDialog::Accepted;
 }
 
 bool MainWindow::try2CloseScriptViews(const QList<ScriptEditor *> views) {
@@ -3395,7 +3477,8 @@ ads::CDockWidget *MainWindow::buildDockWidget(ads::CDockManager *dock,
 EditorView *MainWindow::findEditorView(const QUrl &filename) {
     const auto &views = EditorView::instances();
     for (const auto &p : views) {
-        if (!p->isClosed() && p->fileNameUrl() == filename) {
+        if (p->isDocumentOpen() && !p->isClosed() &&
+            p->fileNameUrl() == filename) {
             return p;
         }
     }
@@ -3412,11 +3495,16 @@ bool MainWindow::newOpenFileSafeCheck() {
     return true;
 }
 
-void MainWindow::registerEditorView(EditorView *editor, const QString &ws) {
-    for (auto p = m_editorViewWidgets.constKeyValueBegin();
-         p != m_editorViewWidgets.constKeyValueEnd(); p++) {
-        for (const auto &w : p->second) {
-            installEditorViewWidget(editor, w);
+EditorView *MainWindow::installOpenedEditor(EditorView *editor) {
+    Q_ASSERT(editor && editor->isDocumentOpen());
+    const QPointer<EditorView> view(editor);
+    const auto pluginWidgets = m_editorViewWidgets;
+    for (const auto &widgets : pluginWidgets) {
+        for (const auto &creator : widgets) {
+            installEditorViewWidget(editor, creator);
+            if (!view || !view->isDocumentOpen()) {
+                return nullptr;
+            }
         }
     }
 
@@ -3433,65 +3521,8 @@ void MainWindow::registerEditorView(EditorView *editor, const QString &ws) {
     editor->setFontSize(set.editorfontSize());
     editor->setHexLineWidth(set.editorHexLineWidth());
 
-    connect(editor, &EditorView::closeRequested, this, [this] {
-        auto editor = qobject_cast<EditorView *>(sender());
-        Q_ASSERT(editor);
-
-        // the plugin view should explain itself why preventing closing
-        if (!editor->processWingEditorViewClosing()) {
-            return;
-        }
-
-        if (editor->hasCloneChildren()) {
-            auto ret = WingMessageBox::question(
-                this, tr("Warning"),
-                tr("This edit page has been cloned for editing. Closing it "
-                   "will also close the associated pages. Are you sure to "
-                   "proceed?"));
-            if (ret == QMessageBox::No) {
-                return;
-            }
-        }
-
-        auto ret = closeEditor(editor, false);
-        if (ret == ErrFile::UnSaved || ret == ErrFile::WorkSpaceUnSaved) {
-            auto ret = this->saveRequest();
-            if (ret == QMessageBox::Cancel) {
-                return;
-            } else if (ret == QMessageBox::Yes) {
-                auto ret = saveEditor(editor, {});
-                if (ret == WingHex::Success) {
-                    closeEditor(editor, true);
-                } else {
-                    if (ret == WingHex::WorkSpaceUnSaved) {
-                        auto btn = WingMessageBox::critical(
-                            this, tr("Error"),
-                            tr("Could not save because of an unknown error. "
-                               "Exit anyway?"),
-                            QMessageBox::Yes | QMessageBox::No);
-                        if (btn == QMessageBox::Yes) {
-                            closeEditor(editor, true);
-                        }
-                    } else {
-                        auto btn = WingMessageBox::critical(
-                            this, tr("Error"),
-                            tr("You do not have permission to save this file. "
-                               "Exit anyway?"),
-                            QMessageBox::Yes | QMessageBox::No);
-                        if (btn == QMessageBox::Yes) {
-                            closeEditor(editor, true);
-                        }
-                    }
-                }
-            } else {
-                closeEditor(editor, true);
-            }
-        }
-
-        if (EditorView::isAllClosed()) {
-            updateEditModeEnabled();
-        }
-    });
+    connect(editor, &EditorView::closeRequested, this,
+            &MainWindow::closeRequestedEditor);
 
     auto ev = m_toolBtneditors[ToolButtonIndex::EDITOR_VIEWS];
     auto menu = ev->menu();
@@ -3500,11 +3531,77 @@ void MainWindow::registerEditorView(EditorView *editor, const QString &ws) {
     menu->addAction(ta);
     ev->setEnabled(true);
 
+    const auto url = view->fileNameUrl();
     PluginSystem::instance().dispatchFileOpenedEvent(
-        getEditorViewFileType(editor), editor->fileNameUrl());
+        getEditorViewFileType(view), url);
+    if (!view || !view->isDocumentOpen()) {
+        return nullptr;
+    }
+    m_dock->addDockWidget(ads::CenterDockWidgetArea, view, editorViewArea());
+    if (!view || !view->isDocumentOpen()) {
+        return nullptr;
+    }
+    view->setFocus();
+    return view && view->isDocumentOpen() ? view.data() : nullptr;
+}
+
+void MainWindow::closeRequestedEditor() {
+    closeEditorWithPrompt(qobject_cast<EditorView *>(sender()));
+}
+
+void MainWindow::closeEditorWithPrompt(EditorView *view) {
+    const QPointer<EditorView> editor(view);
+    if (!editor || !editor->isDocumentOpen()) {
+        return;
+    }
+    if (!editor->processWingEditorViewClosing() || !editor ||
+        !editor->isDocumentOpen()) {
+        return;
+    }
+    if (editor->hasCloneChildren() &&
+        WingMessageBox::question(
+            this, tr("Warning"),
+            tr("This edit page has been cloned for editing. Closing it "
+               "will also close the associated pages. Are you sure to "
+               "proceed?")) == QMessageBox::No) {
+        return;
+    }
+    if (!editor || !editor->isDocumentOpen()) {
+        return;
+    }
+    const auto result = closeEditor(editor, false);
+    if (result == ErrFile::UnSaved || result == ErrFile::WorkSpaceUnSaved) {
+        const auto answer = saveRequest();
+        if (!editor || !editor->isDocumentOpen() ||
+            answer == QMessageBox::Cancel) {
+            return;
+        }
+        if (answer == QMessageBox::Yes) {
+            const auto saved = saveDocument(editor);
+            if (saved.status == EditorSaveResult::Status::Cancelled) {
+                return;
+            }
+            if (!saved && editor && editor->isDocumentOpen() &&
+                WingMessageBox::critical(
+                    this, tr("Error"),
+                    tr("%1 Close anyway?").arg(saved.reason.toHtmlEscaped()),
+                    QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+                return;
+            }
+        }
+        if (editor && editor->isDocumentOpen()) {
+            closeEditor(editor, true);
+        }
+    }
+    if (EditorView::isAllClosed()) {
+        updateEditModeEnabled();
+    }
 }
 
 void MainWindow::registerClonedEditorView(EditorView *editor) {
+    for (auto *menu : std::as_const(m_scriptContexts)) {
+        editor->registerQMenu(menu);
+    }
     for (const auto &m : std::as_const(m_hexContextMenu)) {
         editor->registerQMenu(m);
     }
@@ -3526,6 +3623,7 @@ void MainWindow::swapEditor(EditorView *old, EditorView *cur) {
     if (old == cur) {
         return;
     }
+    m_numberView.clear();
 
     if (!m_curConnections.isEmpty()) {
         for (const auto &c : std::as_const(m_curConnections)) {
@@ -3752,6 +3850,12 @@ void MainWindow::swapEditor(EditorView *old, EditorView *cur) {
         a->setEnabled(cur->isWingEditorViewEnabled(id));
     }
 
+    m_curConnections << connect(
+        hexeditor, &QHexView::sigOnDocumentContentsChanged, this, [this] {
+            m_numberView.clear();
+            updateNumberTable(false);
+        });
+
     auto doc = hexeditor->document().get();
     m_aShowMetabg->setChecked(doc->metabgVisible());
     m_aShowMetafg->setChecked(doc->metafgVisible());
@@ -3797,7 +3901,7 @@ void MainWindow::swapEditor(EditorView *old, EditorView *cur) {
 
     m_curEditor = cur;
     hexeditor->getStatus();
-    updateNumberTable(true);
+    updateSelectionLength();
     updateStringDec();
 
     if (old) {
@@ -3871,10 +3975,10 @@ void MainWindow::openFiles(const QStringList &files) {
     QStringList errof;
     for (const auto &file : files) {
         bool isWs;
-        if (AppManager::instance()->openFile(file, true, true, &isWs)) {
+        const auto result =
+            AppManager::instance()->openFile(file, true, true, &isWs);
+        if (result != ErrFile::Success && result != ErrFile::AlreadyOpened) {
             errof.append(file);
-        } else {
-            m_lastusedpath = Utilities::getAbsoluteDirPath(file);
         }
     }
 
@@ -3894,6 +3998,7 @@ void MainWindow::openFiles(const QStringList &files) {
 ErrFile MainWindow::openFile(const QString &file, EditorView **editor) {
     auto e = findEditorView(QUrl::fromLocalFile(file));
     if (e) {
+        m_lastusedpath = Utilities::getAbsoluteDirPath(file);
         if (editor) {
             *editor = e;
         }
@@ -3915,18 +4020,22 @@ ErrFile MainWindow::openFile(const QString &file, EditorView **editor) {
         return res;
     }
 
-    auto ed = ev.release();
-    registerEditorView(ed);
-    if (editor) {
-        *editor = ed;
+    auto *view = installOpenedEditor(ev.release());
+    if (!view) {
+        return ErrFile::Error;
     }
-    m_dock->addDockWidget(ads::CenterDockWidgetArea, ed, editorViewArea());
-    ed->setFocus();
+    m_lastusedpath = finfo.absolutePath();
+    if (editor) {
+        *editor = view;
+    }
     return ErrFile::Success;
 }
 
 ErrFile MainWindow::openExtFile(const QString &ext, const QString &file,
                                 EditorView **editor) {
+    if (PluginSystem::instance().isDevelopmentDeviceStopping(ext)) {
+        return ErrFile::DevNotFound;
+    }
     auto e = findEditorView(WingHex::deviceUrl(ext, file));
     if (e) {
         if (editor) {
@@ -3942,14 +4051,13 @@ ErrFile MainWindow::openExtFile(const QString &ext, const QString &file,
         return res;
     }
 
-    auto ed = ev.release();
-    registerEditorView(ed);
-    if (editor) {
-        *editor = ed;
+    auto *view = installOpenedEditor(ev.release());
+    if (!view) {
+        return ErrFile::Error;
     }
-
-    m_dock->addDockWidget(ads::CenterDockWidgetArea, ed, editorViewArea());
-    ed->setFocus();
+    if (editor) {
+        *editor = view;
+    }
     return ErrFile::Success;
 }
 
@@ -3967,8 +4075,11 @@ ErrFile MainWindow::openWorkSpace(const QString &file, EditorView **editor) {
     }
 
     auto p = findEditorView(fName);
-    if (p && editor) {
-        *editor = p;
+    if (p) {
+        m_lastusedpath = Utilities::getAbsoluteDirPath(file);
+        if (editor) {
+            *editor = p;
+        }
         return ErrFile::AlreadyOpened;
     }
 
@@ -3988,13 +4099,10 @@ ErrFile MainWindow::openWorkSpace(const QString &file, EditorView **editor) {
         return res;
     }
 
-    auto ed = ev.release();
-    registerEditorView(ed, file);
-    if (editor) {
-        *editor = ed;
+    const QPointer<EditorView> view(installOpenedEditor(ev.release()));
+    if (!view) {
+        return ErrFile::Error;
     }
-    m_dock->addDockWidget(ads::CenterDockWidgetArea, ed, editorViewArea());
-    ed->setFocus();
 
     if (res == ErrFile::WorkSpaceUnSaved) {
         WingMessageBox::warning(
@@ -4002,16 +4110,26 @@ ErrFile MainWindow::openWorkSpace(const QString &file, EditorView **editor) {
             tr("File fingerprint match failed. Please verify whether the file "
                "you opened has been modified externally."));
     }
+    if (!view || !view->isDocumentOpen()) {
+        return ErrFile::Error;
+    }
+    m_lastusedpath = finfo.absolutePath();
+    if (editor) {
+        *editor = view;
+    }
     return ErrFile::Success;
 }
 
 ErrFile MainWindow::saveEditor(EditorView *editor, const QString &filename,
-                               bool isExport, bool forceWorkspace,
-                               QString *ws) {
-    if (editor == nullptr) {
+                               bool isExport, bool forceWorkspace) {
+    if (!editor || !editor->isDocumentOpen()) {
         return ErrFile::Error;
     }
 
+    const QPointer<EditorView> view(
+        editor->isCloneFile() ? editor->cloneParent() : editor);
+    Q_ASSERT(view);
+    editor = view;
     auto isNewFile = editor->isNewFile();
     if (isNewFile && filename.isEmpty()) {
         return ErrFile::IsNewFile;
@@ -4022,8 +4140,7 @@ ErrFile MainWindow::saveEditor(EditorView *editor, const QString &filename,
     if (filename.isEmpty()) {
         if (url.isLocalFile()) {
             if (!EditorView::isNewFileUrl(url)) {
-                auto oldName = url.toLocalFile();
-                newName = oldName;
+                newName = url.toLocalFile();
             }
         } else {
             static QRegularExpression regex(QStringLiteral("[/*?:<>|\"\\\\]"));
@@ -4038,36 +4155,51 @@ ErrFile MainWindow::saveEditor(EditorView *editor, const QString &filename,
     }
 
     QString workspace = editor->workSpaceName();
-    if (forceWorkspace || (workspace.isEmpty() && editor->change2WorkSpace())) {
+    const bool chooseWorkspace =
+        forceWorkspace || (workspace.isEmpty() && editor->change2WorkSpace());
+    if (!view || !view->isDocumentOpen()) {
+        return ErrFile::Error;
+    }
+    if (chooseWorkspace) {
         QString curFile = newName + PROEXT;
-        auto wsfile = getWorkSpaceFileName(curFile);
+        auto wsfile = WingFileDialog::getSaveFileName(
+            this, tr("Save workspace"), curFile,
+            tr("WingHex workspaces (*.wingpro)"));
         if (wsfile.isEmpty()) {
-            return ErrFile::WorkSpaceUnSaved;
+            return ErrFile::UnSaved;
+        }
+        if (!view || !view->isDocumentOpen()) {
+            return ErrFile::Error;
         }
         workspace = wsfile;
     }
 
-    if (ws) {
-        *ws = workspace;
-    }
-
+    const auto fileType = getEditorViewFileType(editor);
     auto ret = editor->save(workspace, filename, isExport,
                             forceWorkspace
                                 ? EditorView::SaveWorkSpaceAttr::ForceWorkSpace
                                 : EditorView::SaveWorkSpaceAttr::AutoWorkSpace);
     if (ret == ErrFile::Success) {
         PluginSystem::instance().dispatchFileSavedEvent(
-            getEditorViewFileType(editor), QUrl::fromLocalFile(newName), url,
-            isExport);
+            view && view->isDocumentOpen() ? getEditorViewFileType(view)
+                                           : fileType,
+            QUrl::fromLocalFile(newName), url, isExport);
     }
     return ret;
 }
 
 ErrFile MainWindow::closeEditor(EditorView *editor, bool force) {
-    if (editor == nullptr) {
+    if (!editor || !editor->isDocumentOpen() ||
+        m_closingEditors.contains(editor)) {
         return ErrFile::Error;
     }
 
+    m_closingEditors.insert(editor);
+    const auto closing =
+        qScopeGuard([this, editor] { m_closingEditors.remove(editor); });
+    const QPointer<EditorView> view(editor);
+    const auto fileName = editor->fileNameUrl();
+    const auto fileType = getEditorViewFileType(editor);
     updateRecentFile(editor);
     auto r = editor->closeFile(force);
     if (!force && r != ErrFile::Success) {
@@ -4080,17 +4212,22 @@ ErrFile MainWindow::closeEditor(EditorView *editor, bool force) {
         m_editorLock.unlock();
     }
 
-    auto fileName = editor->fileNameUrl();
     auto &plgsys = PluginSystem::instance();
-    plgsys.cleanUpEditorViewHandle(editor);
-    editor->closeDockWidget();
+    if (view && view->isDocumentOpen()) {
+        plgsys.cleanUpEditorViewHandle(view);
+    }
+    if (view && view->isDocumentOpen()) {
+        view->closeDockWidget();
+    }
 
     const auto &views = EditorView::instances();
     m_toolBtneditors[ToolButtonIndex::EDITOR_VIEWS]->setEnabled(views.size() !=
                                                                 0);
-    adjustEditorFocus(editor);
+    if (view) {
+        adjustEditorFocus(view);
+    }
 
-    plgsys.dispatchFileClosedEvent(getEditorViewFileType(editor), fileName);
+    plgsys.dispatchFileClosedEvent(fileType, fileName);
     return ErrFile::Success;
 }
 
@@ -4193,12 +4330,6 @@ void MainWindow::adjustEditorFocus(EditorView *closedEditor) {
             }
         }
     }
-}
-
-QString MainWindow::getWorkSpaceFileName(const QString &curFile) {
-    return WingFileDialog::getSaveFileName(
-        this, tr("Save workspace"), curFile,
-        tr("WingHex workspaces (*.wingpro)"));
 }
 
 void MainWindow::saveTableContent(QAbstractItemModel *model) {
@@ -4304,143 +4435,46 @@ void MainWindow::updateNumberTable(bool force) {
         return;
     }
 
-    // lazy loading
-    static QHexView *lastView = nullptr;
-    static qsizetype lastOff = -1;
-    auto off = hexeditor->currentOffset();
-    if (!force && lastView == hexeditor && lastOff == off) {
+    const auto offset = hexeditor->currentOffset();
+    if (!force && m_numberView == hexeditor && m_numberOffset == offset) {
         return;
-    } else {
-        lastView = hexeditor;
-        lastOff = off;
     }
+    m_numberView = hexeditor;
+    m_numberOffset = offset;
 
-    auto d = hexeditor->document();
+    const auto bytes = hexeditor->document()->read(offset, 32);
+    using Index = NumShowModel::NumTableIndex;
+    auto &model = *m_numsitem;
+    updateIntegerPreview<quint8>(model, bytes, m_islittle, m_unsignedHex,
+                                 Index::Byte, Index::Char);
+    updateIntegerPreview<quint16>(model, bytes, m_islittle, m_unsignedHex,
+                                  Index::Ushort, Index::Short);
+    const auto bits32 = updateIntegerPreview<quint32>(
+        model, bytes, m_islittle, m_unsignedHex, Index::Uint32, Index::Int32);
+    const auto bits64 = updateIntegerPreview<quint64>(
+        model, bytes, m_islittle, m_unsignedHex, Index::Uint64, Index::Int64);
+    updateFloatPreview<float>(model, bytes.size(), bits32, Index::Float32);
+    updateFloatPreview<double>(model, bytes.size(), bits64, Index::Double64);
 
-    constexpr auto maxlen = 32;
+    QStringDecoder utf16(m_islittle ? QStringDecoder::Utf16LE
+                                    : QStringDecoder::Utf16BE);
+    QStringDecoder utf32(m_islittle ? QStringDecoder::Utf32LE
+                                    : QStringDecoder::Utf32BE);
+    model.setNumData(Index::ASCII_STR, QString::fromLatin1(bytes));
+    model.setNumData(Index::UTF8_STR, QString::fromUtf8(bytes));
+    model.setNumData(Index::UTF16_STR, utf16.decode(bytes));
+    model.setNumData(Index::UTF32_STR, utf32.decode(bytes));
+}
 
-    auto tmp = d->read(off, maxlen);
-    quint64 n = *reinterpret_cast<const quint64 *>(tmp.constData());
-
-    auto len = size_t(tmp.length());
-
-    if (len >= sizeof(quint64)) {
-        auto s = processEndian(n);
-        m_numsitem->setNumData(
-            NumShowModel::NumTableIndex::Uint64,
-            m_unsignedHex
-                ? QStringLiteral("0x%1").arg(QString::number(s, 16).toUpper())
-                : QString::number(s));
-        auto s1 = processEndian(qsizetype(n));
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Int64,
-                               QString::number(s1));
-        double s2 = *(double *)(&n);
-        auto s3 = processEndian(s2);
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Double64,
-                               qIsNaN(s3) ? QStringLiteral("NAN")
-                                          : QString::number(s3));
-    } else {
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Uint64, QString());
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Int64, QString());
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Double64,
-                               QString());
+void MainWindow::updateSelectionLength() {
+    auto *hexEditor = currentHexView();
+    if (!hexEditor) {
+        return;
     }
-
-    if (len >= sizeof(quint32)) {
-        auto s = processEndian(quint32(n));
-        m_numsitem->setNumData(
-            NumShowModel::NumTableIndex::Uint32,
-            m_unsignedHex
-                ? QStringLiteral("0x%1").arg(QString::number(s, 16).toUpper())
-                : QString::number(s));
-        auto s1 = processEndian(qint32(n));
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Int32,
-                               QString::number(s1));
-        float s2 = *(float *)(&n);
-        auto s3 = processEndian(s2);
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Float32,
-                               qIsNaN(s3) ? QStringLiteral("NAN")
-                                          : QString::number(s3));
-    } else {
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Uint32, QString());
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Int32, QString());
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Float32, QString());
-    }
-
-    if (len >= sizeof(quint16)) {
-        auto s = processEndian(quint16(n));
-        m_numsitem->setNumData(
-            NumShowModel::NumTableIndex::Ushort,
-            m_unsignedHex
-                ? QStringLiteral("0x%1").arg(QString::number(s, 16).toUpper())
-                : QString::number(s));
-        auto s1 = processEndian(qint16(n));
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Short,
-                               QString::number(s1));
-    } else {
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Ushort, QString());
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Short, QString());
-    }
-    if (len >= sizeof(uchar)) {
-        auto s1 = tmp.at(0);
-        auto s = uchar(s1);
-        m_numsitem->setNumData(
-            NumShowModel::NumTableIndex::Byte,
-            m_unsignedHex
-                ? QStringLiteral("0x%1").arg(QString::number(s, 16).toUpper())
-                : QString::number(s));
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Char,
-                               QString::number(s1));
-    } else {
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Byte, QString());
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::Char, QString());
-    }
-
-    // str
-    if (len > 0) {
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::ASCII_STR,
-                               QString::fromLatin1(tmp));
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::UTF8_STR,
-                               QString::fromUtf8(tmp));
-        if (m_islittle) {
-            { // utf16
-                QStringDecoder dec(QStringDecoder::Encoding::Utf16LE);
-                QString data = dec.decode(tmp);
-                m_numsitem->setNumData(NumShowModel::NumTableIndex::UTF16_STR,
-                                       data);
-            }
-
-            { // utf32
-                QStringDecoder dec(QStringDecoder::Encoding::Utf32LE);
-                QString data = dec.decode(tmp);
-                m_numsitem->setNumData(NumShowModel::NumTableIndex::UTF32_STR,
-                                       data);
-            }
-        } else {
-            { // utf16
-                QStringDecoder dec(QStringDecoder::Encoding::Utf16BE);
-                QString data = dec.decode(tmp);
-                m_numsitem->setNumData(NumShowModel::NumTableIndex::UTF16_STR,
-                                       data);
-            }
-
-            { // utf32
-                QStringDecoder dec(QStringDecoder::Encoding::Utf32BE);
-                QString data = dec.decode(tmp);
-                m_numsitem->setNumData(NumShowModel::NumTableIndex::UTF32_STR,
-                                       data);
-            }
-        }
-    } else {
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::ASCII_STR,
-                               QString());
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::UTF8_STR,
-                               QString());
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::UTF16_STR,
-                               QString());
-        m_numsitem->setNumData(NumShowModel::NumTableIndex::UTF32_STR,
-                               QString());
-    }
+    const auto length = hexEditor->currentSelectionLength();
+    m_lblsellen->setText(QStringLiteral("%1 - 0x%2")
+                             .arg(length)
+                             .arg(QString::number(length, 16).toUpper()));
 }
 
 QPair<QByteArrayList, bool> MainWindow::updateStringDec() {
@@ -4833,6 +4867,28 @@ void MainWindow::showEvent(QShowEvent *event) {
         PluginSystem::instance().dispatchAppReadyEvent();
         firstInit = false;
     }
+    if (!isMinimized()) {
+        Q_EMIT sigOnWindowShown();
+    }
+}
+
+void MainWindow::showPluginDefinitionWarning() {
+    if (QCoreApplication::closingDown()) {
+        return;
+    }
+    if (!isVisible() || isMinimized()) {
+        connect(this, &MainWindow::sigOnWindowShown, this,
+                &MainWindow::showPluginDefinitionWarning,
+                Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection |
+                                   Qt::SingleShotConnection));
+        return;
+    }
+
+    Toast::toast(
+        this,
+        ThemeManager::instance().standardPixmap(WingHex::StandardIcon::Luau),
+        tr("Luau plugin definition loading failed. See the Qt log "
+           "for details."));
 }
 
 void MainWindow::mousePressEvent(QMouseEvent *event) {
@@ -4922,77 +4978,90 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     return FramelessMainWindow::eventFilter(watched, event);
 }
 
-bool MainWindow::__save(EditorView *editor) {
-    auto isNewFile = editor->isNewFile();
-    if (isNewFile) {
-        return __saveas(editor);
+EditorSaveResult MainWindow::saveDocument(EditorView *editor, bool saveAs) {
+    using Status = EditorSaveResult::Status;
+    Q_ASSERT(editor && editor->isDocumentOpen());
+    const QPointer<EditorView> view(
+        editor->isCloneFile() ? editor->cloneParent() : editor);
+    const bool isNewFile = view->isNewFile();
+    saveAs = saveAs || isNewFile;
+    QString filename;
+    if (saveAs) {
+        const auto lastPath = isNewFile || view->isExtensionFile()
+                                  ? m_lastusedpath
+                                  : view->fileNameUrl().toLocalFile();
+        filename = WingFileDialog::getSaveFileName(
+            this, tr("Please select the file save location"), lastPath);
+        if (filename.isEmpty()) {
+            return {Status::Cancelled, tr("No file path was selected.")};
+        }
+        if (!view || !view->isDocumentOpen()) {
+            return {Status::Failed, tr("The document was closed.")};
+        }
     }
 
-    auto changedTo = editor->change2WorkSpace();
-    QString ws;
-    auto res = saveEditor(editor, {}, false, false, &ws);
-    if (reportErrFileError(res,
-                           ThemeManager::instance().standardPixmap(
-                               ThemeManager::StandardIcon::Save),
-                           tr("File saved."), tr("Could not save the file."))) {
-        if (changedTo) {
-            addRecentFile(editor, ws, true);
+    const bool wasWorkspace = view->isWorkSpace();
+    const auto result =
+        saveEditor(view, filename, false, saveAs && wasWorkspace);
+    switch (result) {
+    case ErrFile::UnSaved:
+        return {Status::Cancelled, tr("No workspace path was selected.")};
+    case ErrFile::Success:
+        if (view && view->isDocumentOpen()) {
+            const auto workspace = view->workSpaceName();
+            if (!workspace.isEmpty() && (saveAs || !wasWorkspace)) {
+                addRecentFile(view, workspace, true);
+            } else if (saveAs) {
+                addRecentFile(view, filename, false);
+            }
         }
-        return true;
+        return {};
+    case ErrFile::Error:
+        if (!view || !view->isDocumentOpen()) {
+            return {Status::Failed, tr("The document was closed.")};
+        }
+        return {Status::Failed, tr("Could not save the file.")};
+    case ErrFile::WorkSpaceUnSaved:
+        return {Status::Failed, tr("Could not save the workspace.")};
+    case ErrFile::NotExist:
+        return {Status::Failed, tr("The file does not exist.")};
+    case ErrFile::DevNotFound:
+        return {Status::Failed, tr("No devices found.")};
+    case ErrFile::InvalidFormat:
+        return {Status::Failed, tr("Unsupported file format")};
+    case ErrFile::Permission:
+        return {Status::Failed, tr("Could not write the file.")};
+    default:
+        return {Status::Failed, tr("Could not save the file.")};
     }
-    return false;
 }
 
-bool MainWindow::__saveas(EditorView *editor) {
-    QString lastpath;
-    if (editor->isNewFile() || editor->isExtensionFile()) {
-        lastpath = m_lastusedpath;
-    } else {
-        lastpath = editor->fileNameUrl().toLocalFile();
+void MainWindow::reportSaveResult(const EditorSaveResult &result) {
+    if (result) {
+        Toast::toast(this,
+                     ThemeManager::instance().standardPixmap(
+                         ThemeManager::StandardIcon::Save),
+                     tr("File saved."));
+    } else if (result.status == EditorSaveResult::Status::Failed) {
+        WingMessageBox::critical(this, qAppName(),
+                                 result.reason.toHtmlEscaped());
     }
-
-    auto filename = WingFileDialog::getSaveFileName(
-        this, tr("Please select the file save location"), lastpath);
-    if (filename.isEmpty()) {
-        return false;
-    }
-
-    m_lastusedpath = Utilities::getAbsoluteDirPath(filename);
-    bool isWorkspace = editor->isWorkSpace();
-    QString ws;
-    auto res = saveEditor(editor, filename, false, isWorkspace, &ws);
-    if (reportErrFileError(res,
-                           ThemeManager::instance().standardPixmap(
-                               ThemeManager::StandardIcon::SaveAs),
-                           tr("File saved."), tr("Could not save the file."))) {
-        if (ws.isEmpty()) {
-            addRecentFile(editor, filename, false);
-        } else {
-            addRecentFile(editor, ws, true);
-        }
-        return true;
-    }
-    return false;
 }
 
-bool MainWindow::save(EditorInfo *info) {
-    auto view = dynamic_cast<EditorView *>(info);
-    if (view == nullptr) {
-        return false;
+EditorSaveResult MainWindow::saveAndClose(EditorView *view) {
+    const QPointer<EditorView> editor(view);
+    if (!editor->isDocumentOpen()) {
+        return {};
     }
+    const auto result = saveDocument(view);
+    if (result && editor && editor->isDocumentOpen()) {
+        closeEditor(editor, true);
+    }
+    return result;
+}
 
-    auto ret = __save(view);
-    if (ret) {
+void MainWindow::discardAndClose(EditorView *view) {
+    if (view->isDocumentOpen()) {
         closeEditor(view, true);
     }
-    return ret;
-}
-
-void MainWindow::discard(EditorInfo *info) {
-    auto view = dynamic_cast<EditorView *>(info);
-    if (view == nullptr) {
-        return;
-    }
-
-    closeEditor(view, true);
 }

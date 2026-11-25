@@ -18,9 +18,14 @@
 #ifndef MUTISAVEDIALOG_H
 #define MUTISAVEDIALOG_H
 
-#include <QVector>
+#include <functional>
 
-#include "control/editor/editorinfo.h"
+#include <QIcon>
+#include <QList>
+#include <QPointer>
+#include <QString>
+
+#include "control/editor/editorsaveresult.h"
 #include "framelessdialogbase.h"
 
 namespace Ui {
@@ -31,17 +36,42 @@ class MutiSaveDialog : public QWidget {
     Q_OBJECT
 
 public:
-    enum StatusCode {
-        SAVE_CANCEL = QDialog::Rejected,
-        SAVE_SAVE = QDialog::Accepted,
-        SAVE_DISCARD,
-        SAVE_NOOP
+    struct Details {
+        QString name;
+        QString tooltip;
     };
 
-public:
-    explicit MutiSaveDialog(const QVector<EditorInfo *> &editors,
-                            EditorsCtl *edctl, QWidget *parent = nullptr);
-    ~MutiSaveDialog();
+    struct Entry {
+        QIcon icon;
+        std::function<Details()> details;
+        std::function<EditorSaveResult()> save;
+        std::function<void()> discard;
+    };
+
+    template <typename Editor, typename Owner>
+    static inline Entry entryFor(Editor *editor, const QIcon &icon,
+                                 Owner *owner,
+                                 EditorSaveResult (Owner::*save)(Editor *),
+                                 void (Owner::*discard)(Editor *)) {
+        const QPointer<Editor> view(editor);
+        return {
+            icon,
+            [view] {
+                return view ? Details{view->infoFileName(), view->infoTooltip()}
+                            : Details{};
+            },
+            [view, owner, save] {
+                return view ? (owner->*save)(view.data()) : EditorSaveResult{};
+            },
+            [view, owner, discard] {
+                if (view) {
+                    (owner->*discard)(view.data());
+                }
+            }};
+    }
+
+    explicit MutiSaveDialog(QList<Entry> entries, QWidget *parent = nullptr);
+    virtual ~MutiSaveDialog() override;
 
 public slots:
     int exec();
@@ -50,11 +80,17 @@ private slots:
     void onClickFileButton(const QModelIndex &index);
 
 private:
+    bool saveRow(int row);
+    void removeRow(int row);
+    void saveAll();
+    void discardAll();
+    void discardRow(int row);
+
+private:
     Ui::MutiSaveDialog *ui;
     FramelessDialogBase *m_dialog;
 
-    QVector<EditorInfo *> m_editors;
-    EditorsCtl *m_esctl = nullptr;
+    QList<Entry> m_entries;
 };
 
 #endif // MUTISAVEDIALOG_H

@@ -24,6 +24,7 @@
 #include <QListWidgetItem>
 #include <QLocale>
 #include <QMimeDatabase>
+#include <QScrollBar>
 #include <QTextCursor>
 
 #include "class/settings/thememanager.h"
@@ -32,11 +33,11 @@
 #include "utilities.h"
 
 namespace {
-QString detailParagraph(const QString &label, const QString &value) {
+QString detailField(const QString &label, const QString &value) {
     if (value.isEmpty()) {
         return {};
     }
-    return QStringLiteral("<p><b>%1</b><br>%2</p>")
+    return QStringLiteral("<tr><td valign='top'><b>%1</b></td><td>%2</td></tr>")
         .arg(label.toHtmlEscaped(), value.toHtmlEscaped());
 }
 } // namespace
@@ -97,8 +98,8 @@ QVector<int> HistoryDelDialog::getResult() const {
 int HistoryDelDialog::exec() { return m_dialog->exec(); }
 
 void HistoryDelDialog::showHistoryDetails(int currentRow) {
-    ui->tbInfo->clear();
     if (currentRow < 0 || currentRow >= m_history.size()) {
+        ui->tbInfo->clear();
         return;
     }
     const auto &entry = m_history.at(currentRow);
@@ -107,56 +108,57 @@ void HistoryDelDialog::showHistoryDetails(int currentRow) {
         const auto path = entry.url.toLocalFile();
         const QFileInfo file(path);
         const bool scriptProject = ScriptFiles::isProject(path);
-        details +=
-            detailParagraph(tr("File path"), QDir::toNativeSeparators(path));
+        details += detailField(tr("File path"), QDir::toNativeSeparators(path));
         if (file.isFile()) {
             const QLocale locale;
             if (scriptProject) {
-                details += detailParagraph(tr("Type"), tr("Script project"));
+                details += detailField(tr("Type"), tr("Script project"));
             } else if (entry.isWorkSpace) {
-                details += detailParagraph(tr("Type"), tr("Workspace"));
+                details += detailField(tr("Type"), tr("Workspace"));
             } else if (ScriptFiles::isEditableSource(path)) {
-                details += detailParagraph(tr("Type"), tr("Script"));
+                details += detailField(tr("Type"), tr("Script"));
             } else {
-                details += detailParagraph(
+                details += detailField(
                     tr("Type"),
                     QMimeDatabase()
                         .mimeTypeForFile(file, QMimeDatabase::MatchExtension)
                         .comment());
             }
-            details += detailParagraph(tr("File size"),
-                                       locale.formattedDataSize(file.size()));
-            details += detailParagraph(
+            details += detailField(tr("File size"),
+                                   locale.formattedDataSize(file.size()));
+            details += detailField(
                 tr("Last modified"),
                 locale.toString(file.lastModified(), QLocale::ShortFormat));
             if (scriptProject) {
                 const auto project = ScriptBuild::openProject(path);
                 if (project) {
                     const auto &data = project.project;
-                    details += detailParagraph(
+                    details += detailField(
                         tr("Project name"),
                         data.metadata.value(QStringLiteral("name")).toString());
-                    details += detailParagraph(tr("Entry script"), data.entry);
-                    details += detailParagraph(
+                    details += detailField(tr("Entry script"), data.entry);
+                    details += detailField(
                         tr("Version"),
                         data.metadata.value(QStringLiteral("version"))
                             .toString());
                 }
             }
         } else {
-            details += detailParagraph(tr("Status"), tr("File is missing"));
+            details += detailField(tr("Status"), tr("File is missing"));
         }
     } else {
-        details += detailParagraph(tr("Type"), tr("Device"));
+        details += detailField(tr("Type"), tr("Device"));
         details +=
-            detailParagraph(tr("Device address"), entry.url.toDisplayString());
+            detailField(tr("Device address"), entry.url.toDisplayString());
     }
     if (entry.cursorRow >= 0 && entry.cursorCol >= 0) {
-        details += detailParagraph(tr("Saved cursor position"),
-                                   tr("Line %1, column %2")
-                                       .arg(entry.cursorRow + 1)
-                                       .arg(entry.cursorCol + 1));
+        details += detailField(tr("Saved cursor position"),
+                               tr("Line %1, column %2")
+                                   .arg(entry.cursorRow + 1)
+                                   .arg(entry.cursorCol + 1));
     }
-    ui->tbInfo->setHtml(details);
+    ui->tbInfo->setHtml(
+        QStringLiteral("<table cellspacing='5'>%1</table>").arg(details));
     ui->tbInfo->moveCursor(QTextCursor::Start);
+    ui->tbInfo->verticalScrollBar()->setValue(0);
 }

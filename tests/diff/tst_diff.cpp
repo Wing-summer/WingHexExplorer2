@@ -3,7 +3,9 @@
 #include <random>
 
 #include <QBuffer>
+#include <QCompleter>
 #include <QFile>
+#include <QLineEdit>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -14,6 +16,7 @@
 #include "class/diff/binarydiff.h"
 #include "class/diff/diffsource.h"
 #include "control/diffrenderer.h"
+#include "control/documentchoice.h"
 #include "model/diffresultmodel.h"
 
 using namespace WingDiff;
@@ -52,6 +55,31 @@ private:
     }
 
 private slots:
+
+    void documentChoiceMatchesTextAndKeepsSourceRows() {
+        DocumentChoice choice;
+        choice.addItem(QIcon::fromTheme(QStringLiteral("document-open")),
+                       QStringLiteral("same.bin"));
+        choice.addItem(QStringLiteral("different.bin"));
+        choice.addItem(QStringLiteral("same.bin"));
+        choice.setCurrentIndex(-1);
+        QVERIFY(choice.isEditable());
+        QCOMPARE(choice.insertPolicy(), QComboBox::NoInsert);
+        auto completion = choice.completer();
+        completion->setCompletionPrefix(QStringLiteral("AME.B"));
+        QCOMPARE(completion->completionCount(), 2);
+        completion->activated(completion->completionModel()->index(1, 0));
+        QCOMPARE(choice.currentIndex(), 2);
+        QCOMPARE(choice.currentText(), QStringLiteral("same.bin"));
+        completion->setCompletionPrefix(QStringLiteral("FFER"));
+        QCOMPARE(completion->completionCount(), 1);
+        completion->activated(completion->completionModel()->index(0, 0));
+        QCOMPARE(choice.currentIndex(), 1);
+        choice.setEditText(QStringLiteral("missing"));
+        choice.lineEdit()->editingFinished();
+        QCOMPARE(choice.currentText(), QStringLiteral("different.bin"));
+        QCOMPARE(choice.count(), 3);
+    }
 
     void edits() {
         compare({}, {});

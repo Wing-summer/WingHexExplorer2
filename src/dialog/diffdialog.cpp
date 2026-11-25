@@ -44,6 +44,7 @@
 
 #include "class/application/applicationmode.h"
 #include "class/file/documentloader.h"
+#include "class/file/recenthistory.h"
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
 #include "control/diffrenderer.h"
@@ -120,8 +121,6 @@ DiffDialog::DiffDialog(QWidget *parent) : FramelessMainWindow(parent) {
             &SettingManager::sigOnDiffSettingsChanged, this,
             &DiffDialog::reloadSettings);
     refreshCandidates();
-    m_finalStatus = usable() ? tr("Ready to compare")
-                             : tr("Choose two different open documents");
     m_recompareTimer.setSingleShot(true);
     m_recompareTimer.setInterval(RecompareDelayMs);
     connect(&m_recompareTimer, &QTimer::timeout, this,
@@ -140,21 +139,23 @@ void DiffDialog::comparisonFinished() {
     m_running = false;
     m_durationMs = m_elapsed.isValid() ? m_elapsed.elapsed() : 0;
     const auto outcome = m_worker.result();
-    if (!m_invalid || m_phase == Phase::Cancelling) {
+    if (!m_invalid) {
         switch (outcome.status) {
         case WingDiff::Status::Complete:
             m_phase = Phase::Complete;
-            m_finalStatus = tr("Complete");
             break;
         case WingDiff::Status::Cancelled:
             m_phase = Phase::Cancelled;
-            m_finalStatus = tr("Cancelled — partial results");
             break;
         case WingDiff::Status::Failed:
             m_phase = Phase::Failed;
-            m_finalStatus = errorText(outcome.error);
+            m_failureMessage = errorText(outcome.error);
             break;
         }
+    } else if (m_phase == Phase::Cancelling) {
+        // A late outcome belongs to the invalidated sources. Cancellation
+        // must not turn it into a successful comparison of the new sources.
+        m_phase = Phase::Cancelled;
     }
     if (m_results) {
         m_model->refresh();
@@ -330,38 +331,34 @@ void DiffDialog::buildViews() {
                                                       : tr("Left document"));
         m_choices[side] = choice;
         row->addWidget(choice, 1);
-        if (!ApplicationMode::hasMainWindow()) {
-            auto open = new QToolButton(panel);
-            open->setObjectName(side == Side::Right
-                                    ? QStringLiteral("diff.right.open")
-                                    : QStringLiteral("diff.left.open"));
-            open->setText(tr("Open"));
-            open->setAccessibleName(tr("Open a file for this side"));
-            open->setToolTip(open->accessibleName());
-            open->setIcon(
-                ThemeManager::instance().standardIcon(Icon::OpenFile));
-            connect(open, &QToolButton::clicked, this,
-                    [this, side] { openSource(side); });
-            auto close = new QToolButton(panel);
-            close->setObjectName(side == Side::Right
-                                     ? QStringLiteral("diff.right.close")
-                                     : QStringLiteral("diff.left.close"));
-            close->setText(tr("Close"));
-            close->setAccessibleName(tr("Close the document on this side"));
-            close->setToolTip(close->accessibleName());
-            close->setIcon(
-                ThemeManager::instance().standardIcon(Icon::CloseFile));
-            connect(close, &QToolButton::clicked, this,
-                    [this, side] { closeSource(side); });
-            m_closeButtons[side] = close;
-            for (auto button : {open, close}) {
-                button->setAutoRaise(true);
-                button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-                const auto extent = qMax(choice->sizeHint().height(),
-                                         button->sizeHint().height());
-                button->setFixedSize(extent, extent);
-                row->addWidget(button);
-            }
+        auto open = new QToolButton(panel);
+        open->setObjectName(side == Side::Right
+                                ? QStringLiteral("diff.right.open")
+                                : QStringLiteral("diff.left.open"));
+        open->setText(tr("Open"));
+        open->setAccessibleName(tr("Open a file for this side"));
+        open->setToolTip(open->accessibleName());
+        open->setIcon(ThemeManager::instance().standardIcon(Icon::OpenFile));
+        connect(open, &QToolButton::clicked, this,
+                [this, side] { openSource(side); });
+        auto close = new QToolButton(panel);
+        close->setObjectName(side == Side::Right
+                                 ? QStringLiteral("diff.right.close")
+                                 : QStringLiteral("diff.left.close"));
+        close->setText(tr("Close"));
+        close->setAccessibleName(tr("Close the document on this side"));
+        close->setToolTip(close->accessibleName());
+        close->setIcon(ThemeManager::instance().standardIcon(Icon::CloseFile));
+        connect(close, &QToolButton::clicked, this,
+                [this, side] { closeSource(side); });
+        m_closeButtons[side] = close;
+        for (auto button : {open, close}) {
+            button->setAutoRaise(true);
+            button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+            const auto extent =
+                qMax(choice->sizeHint().height(), button->sizeHint().height());
+            button->setFixedSize(extent, extent);
+            row->addWidget(button);
         }
         panelLayout->addLayout(row);
         m_views[side] = new QHexView(panel);
@@ -494,6 +491,10 @@ DiffDialog::~DiffDialog() {
 }
 
 void DiffDialog::openSource(Side side) {
+    if (ApplicationMode::hasMainWindow()) {
+        Q_EMIT sigOnOpenFileRequested(side);
+        return;
+    }
     const auto path = QFileDialog::getOpenFileName(this, tr("Open file"));
     if (!path.isEmpty()) {
         openFile(path, side);
@@ -501,6 +502,12 @@ void DiffDialog::openSource(Side side) {
 }
 
 void DiffDialog::closeSource(Side side) {
+    if (ApplicationMode::hasMainWindow()) {
+        if (m_editors[side]) {
+            Q_EMIT sigOnCloseFileRequested(m_editors[side]);
+        }
+        return;
+    }
     const auto document = m_boundDocuments[side];
     if (!document) {
         return;
@@ -545,12 +552,29 @@ bool DiffDialog::openFile(const QString &path, Side side) {
     return true;
 }
 
+bool DiffDialog::selectEditor(EditorView *editor, Side side) {
+    Q_ASSERT(side == Side::Left || side == Side::Right);
+    if (!editor || !EditorView::instances().contains(editor) ||
+        !editor->isDocumentOpen()) {
+        return false;
+    }
+    const auto document = editor->hexEditor()->document();
+    refreshCandidates();
+    for (int index = 0; index < m_candidates.size(); ++index) {
+        if (m_candidates[index].document == document) {
+            m_choices[side]->setCurrentIndex(index);
+            return true;
+        }
+    }
+    return false;
+}
+
 void DiffDialog::refreshCandidates() {
     QVector<DocumentEntry> candidates;
     QSet<QHexDocument *> seen;
     const auto &editors = EditorView::instances();
     for (auto editor : editors) {
-        if (!editor ||
+        if (!editor || !editor->isDocumentOpen() ||
             editor->documentType() == EditorView::DocumentType::InValid ||
             !editor->hexEditor() || !editor->hexEditor()->document()) {
             continue;
@@ -585,7 +609,15 @@ void DiffDialog::refreshCandidates() {
         QSignalBlocker blocker(m_choices[side]);
         m_choices[side]->clear();
         for (const auto &editor : std::as_const(m_candidates)) {
-            m_choices[side]->addItem(editor.name);
+            RecentFileManager::RecentInfo info;
+            info.url = editor.editor ? editor.editor->fileNameUrl()
+                                     : QUrl::fromLocalFile(editor.path);
+            info.isWorkSpace = editor.editor && editor.editor->isWorkSpace();
+            const auto icon =
+                editor.editor && editor.editor->isNewFile()
+                    ? ThemeManager::instance().standardIcon(Icon::New)
+                    : RecentHistory::getDisplayIcon(info, false);
+            m_choices[side]->addItem(icon, editor.name);
             m_choices[side]->setItemData(m_choices[side]->count() - 1,
                                          editor.path, Qt::ToolTipRole);
         }
@@ -601,7 +633,7 @@ void DiffDialog::refreshCandidates() {
     updateControls();
 }
 
-void DiffDialog::bindSource(Side side) {
+void DiffDialog::bindSource(Side side, Invalidation reason) {
     const auto index = m_choices[side]->currentIndex();
     const auto entry = index >= 0 && index < m_candidates.size()
                            ? m_candidates[index]
@@ -611,7 +643,7 @@ void DiffDialog::bindSource(Side side) {
         updateControls();
         return;
     }
-    invalidate(tr("Sources changed — compare again"));
+    invalidate(reason);
     for (const auto &connection : std::as_const(m_sourceConnections[side])) {
         disconnect(connection);
     }
@@ -630,7 +662,7 @@ void DiffDialog::bindSource(Side side) {
         if (editor) {
             m_sourceConnections[side].append(
                 connect(editor.data(), &QObject::destroyed, this, [this, side] {
-                    invalidate(tr("Source closed — choose another document"));
+                    invalidate(Invalidation::SourceClosed);
                     for (const auto &connection :
                          std::as_const(m_sourceConnections[side])) {
                         disconnect(connection);
@@ -653,7 +685,7 @@ void DiffDialog::bindSource(Side side) {
 }
 
 void DiffDialog::sourceContentChanged() {
-    requestComparison(tr("Source content changed"));
+    requestComparison(Invalidation::ContentsChanged);
 }
 
 void DiffDialog::sourceSaved(bool saved) {
@@ -662,7 +694,7 @@ void DiffDialog::sourceSaved(bool saved) {
     }
     // Saved bytes are unchanged; only refresh independent read handles.
     if (m_running || !recaptureSources()) {
-        requestComparison(tr("Source file changed"));
+        requestComparison(Invalidation::FileChanged);
     }
 }
 
@@ -687,7 +719,7 @@ bool DiffDialog::usable() const {
            m_views[Side::Left]->document() != m_views[Side::Right]->document();
 }
 
-void DiffDialog::invalidate(const QString &reason) {
+void DiffDialog::invalidate(Invalidation reason) {
     m_recompareTimer.stop();
     m_recomparePending = false;
     m_phase = m_hasCompared ? Phase::Stale : Phase::Idle;
@@ -704,7 +736,8 @@ void DiffDialog::invalidate(const QString &reason) {
     applyTheme();
     m_sources[Side::Left] = {};
     m_sources[Side::Right] = {};
-    m_finalStatus = reason;
+    m_invalidation = reason;
+    m_failureMessage.clear();
     for (auto view : m_views) {
         if (view) {
             view->viewport()->update();
@@ -717,7 +750,7 @@ void DiffDialog::start() {
     if (m_running || !usable()) {
         return;
     }
-    invalidate({});
+    invalidate(Invalidation::None);
     m_hasCompared = true;
     const auto &manager = SettingManager::instance();
     m_options.fileLimit = manager.diffFileLimit();
@@ -729,9 +762,10 @@ void DiffDialog::start() {
         if (quint64(m_views[side]->document()->length()) >
             m_options.fileLimit) {
             m_phase = Phase::Failed;
-            m_finalStatus = tr("%1 exceeds the configured file size limit")
-                                .arg(side == Side::Right ? tr("Right document")
-                                                         : tr("Left document"));
+            m_failureMessage =
+                tr("%1 exceeds the configured file size limit")
+                    .arg(side == Side::Right ? tr("Right document")
+                                             : tr("Left document"));
             tick();
             return;
         }
@@ -740,7 +774,7 @@ void DiffDialog::start() {
         m_sources[side] = std::move(captured.source);
         if (!m_sources[side].valid()) {
             m_phase = Phase::Failed;
-            m_finalStatus = readErrorText(captured.error);
+            m_failureMessage = readErrorText(captured.error);
             tick();
             return;
         }
@@ -792,7 +826,6 @@ void DiffDialog::cancel() {
     if (m_searchCancel) {
         *m_searchCancel = true;
     }
-    m_finalStatus = tr("Cancelling...");
     updateControls();
 }
 
@@ -821,7 +854,7 @@ void DiffDialog::updateControls() {
     }
 }
 
-void DiffDialog::requestComparison(const QString &reason) {
+void DiffDialog::requestComparison(Invalidation reason) {
     invalidate(reason);
     queueComparison();
     updateControls();
@@ -829,7 +862,14 @@ void DiffDialog::requestComparison(const QString &reason) {
 
 void DiffDialog::queueComparison() {
     if (m_autoCompareButton->isChecked() && usable()) {
+        if (!m_invalid && m_results &&
+            (m_phase == Phase::Complete || m_phase == Phase::Comparing)) {
+            return;
+        }
         m_recomparePending = true;
+        if (m_phase != Phase::Waiting) {
+            m_waitingPhase = m_phase;
+        }
         m_phase = Phase::Waiting;
         m_recompareTimer.start();
     }
@@ -851,62 +891,105 @@ void DiffDialog::setAutoCompare(bool enabled) {
         m_recomparePending = false;
         m_recompareTimer.stop();
         if (m_phase == Phase::Waiting) {
-            m_phase = m_hasCompared ? Phase::Stale : Phase::Idle;
+            m_phase = m_waitingPhase;
         }
     }
     updateControls();
 }
 
-void DiffDialog::updateComparisonState() {
-    QString text;
+QString DiffDialog::comparisonStatus() const {
+    const bool left = bool(m_boundDocuments[Side::Left]);
+    const bool right = bool(m_boundDocuments[Side::Right]);
+    const bool closed = m_invalidation == Invalidation::SourceClosed;
+    if (!left && !right) {
+        return closed ? tr("Sources closed — choose left and right documents")
+                      : tr("Choose left and right documents");
+    }
+    if (!left) {
+        return closed ? tr("Left source closed — choose a document")
+                      : tr("Choose a document for the left side");
+    }
+    if (!right) {
+        return closed ? tr("Right source closed — choose a document")
+                      : tr("Choose a document for the right side");
+    }
     if (!usable()) {
-        text = tr("Choose two different documents");
+        return tr("The same document is selected on both sides — choose a "
+                  "different document");
+    }
+    if (m_running && m_invalid && m_phase != Phase::Cancelling) {
+        return tr("Stopping the previous comparison...");
+    }
+    switch (m_phase) {
+    case Phase::Idle:
+        return tr("Ready to compare");
+    case Phase::Waiting:
+        return tr("Waiting to compare...");
+    case Phase::Comparing:
+        return m_results && m_results->summarizing ? tr("Summarizing...")
+                                                   : tr("Comparing...");
+    case Phase::Cancelling:
+        return tr("Cancelling...");
+    case Phase::Complete:
+        if (!m_results) {
+            return tr("Ready to compare");
+        }
+        if (!m_results->publishedDifferences()) {
+            return tr("Complete — files are identical");
+        }
+        return m_results->coarseCount()
+                   ? tr("Complete — includes coarse intervals")
+                   : tr("Complete — differences found");
+    case Phase::Cancelled:
+        return m_results && m_results->processed.load()
+                   ? tr("Cancelled — partial results")
+                   : tr("Cancelled — no results");
+    case Phase::Stale:
+        switch (m_invalidation) {
+        case Invalidation::ContentsChanged:
+            return tr("Source content changed — compare again");
+        case Invalidation::FileChanged:
+            return tr("Source file changed — reload or compare again");
+        case Invalidation::SourceReloaded:
+            return tr("Source reloaded — compare again");
+        default:
+            return tr("Ready to compare");
+        }
+    case Phase::Failed:
+        return tr("Comparison failed: %1").arg(m_failureMessage);
+    }
+    Q_UNREACHABLE();
+}
+
+void DiffDialog::updateComparisonState() {
+    auto text = comparisonStatus();
+    if (m_results) {
+        text = tr("%1 · %2 intervals (%3 coarse) · %4 s%5")
+                   .arg(text)
+                   .arg(m_results->publishedDifferences())
+                   .arg(m_results->coarseCount())
+                   .arg((m_running ? m_elapsed.elapsed() : m_durationMs) / 1000)
+                   .arg(m_results->summarizing
+                            ? (m_results->searchLimited
+                                   ? tr(" · search budget reached")
+                                   : tr(" · detail or memory limit reached"))
+                            : QString());
+        if (m_phase == Phase::Cancelled) {
+            const auto covered = m_results->coveredOffsets();
+            text += tr(" · covered L 0x%1 / R 0x%2")
+                        .arg(covered.first, 0, 16)
+                        .arg(covered.second, 0, 16);
+        } else if (m_phase == Phase::Failed && m_results->processed.load()) {
+            text += tr(" · partial results");
+        }
     } else {
-        switch (m_phase) {
-        case Phase::Idle:
-            text = tr("Not compared");
-            break;
-        case Phase::Waiting:
-            text = tr("Source changed · waiting to compare");
-            break;
-        case Phase::Comparing:
-            text = tr("Comparing...");
-            break;
-        case Phase::Cancelling:
-            text = tr("Cancelling...");
-            break;
-        case Phase::Complete:
-            text = !m_results || !m_results->publishedDifferences()
-                       ? tr("Files are identical")
-                       : (m_results->coarseCount()
-                              ? tr("Comparison complete · includes coarse "
-                                   "intervals")
-                              : tr("Comparison complete · differences found"));
-            break;
-        case Phase::Cancelled:
-            text = tr("Cancelled · partial results");
-            break;
-        case Phase::Stale:
-            text = tr("Results out of date · compare again");
-            break;
-        case Phase::Failed:
-            text = tr("Comparison failed");
-            break;
-        }
+        m_status->setToolTip({});
+        m_progress->setToolTip({});
+        m_progress->setAccessibleDescription({});
+        m_progress->setValue(0);
+        m_countLabel->setText(tr("Differences"));
     }
-    QString role = QStringLiteral("idle");
-    if (usable()) {
-        if (m_phase == Phase::Comparing || m_phase == Phase::Cancelling) {
-            role = QStringLiteral("running");
-        } else if (m_phase == Phase::Waiting || m_phase == Phase::Stale ||
-                   m_phase == Phase::Failed || m_phase == Phase::Cancelled) {
-            role = QStringLiteral("attention");
-        } else if (m_phase == Phase::Complete) {
-            role = m_results && !m_results->publishedDifferences()
-                       ? QStringLiteral("equal")
-                       : QStringLiteral("complete");
-        }
-    }
+    m_status->setText(text);
 }
 
 void DiffDialog::tick() {
@@ -914,7 +997,7 @@ void DiffDialog::tick() {
         if (m_editors[side] && m_editors[side]->hexEditor()->document() !=
                                    m_views[side]->document()) {
             auto document = m_editors[side]->hexEditor()->document();
-            invalidate(tr("Source reloaded — compare again"));
+            invalidate(Invalidation::SourceReloaded);
             m_views[side]->setDocument(document, m_views[side]->cursor());
             // Rebind change notifications after reload, which may replace the
             // document.
@@ -924,10 +1007,10 @@ void DiffDialog::tick() {
                 }
             }
             m_boundDocuments[side].reset();
-            bindSource(side);
+            bindSource(side, Invalidation::SourceReloaded);
         }
         if (m_results && !m_sources[side].sourceUnchanged()) {
-            invalidate(tr("Source file changed · reload or compare again"));
+            invalidate(Invalidation::FileChanged);
             break;
         }
     }
@@ -951,35 +1034,7 @@ void DiffDialog::tick() {
         m_progress->setValue(
             total ? int(m_results->processed.load() * ProgressScale / total)
                   : ProgressScale);
-        const auto stage =
-            m_running && m_phase == Phase::Comparing
-                ? (m_results->summarizing ? tr("Summarizing") : tr("Comparing"))
-                : m_finalStatus;
-        m_status->setText(
-            tr("%1 · %2 intervals (%3 coarse) · %4 s%5")
-                .arg(stage)
-                .arg(count)
-                .arg(m_results->coarseCount())
-                .arg((m_running ? m_elapsed.elapsed() : m_durationMs) / 1000)
-                .arg(m_results->summarizing
-                         ? (m_results->searchLimited
-                                ? tr(" · search budget reached")
-                                : tr(" · detail or memory limit reached"))
-                         : QString()));
         m_lastCount = count;
-    } else {
-        m_status->setText(m_finalStatus);
-        m_status->setToolTip({});
-        m_progress->setToolTip({});
-        m_progress->setAccessibleDescription({});
-        m_progress->setValue(0);
-        m_countLabel->setText(tr("Differences"));
-    }
-    if (m_phase == Phase::Cancelled && m_results) {
-        const auto covered = m_results->coveredOffsets();
-        m_status->setText(m_status->text() + tr(" · covered L 0x%1 / R 0x%2")
-                                                 .arg(covered.first, 0, 16)
-                                                 .arg(covered.second, 0, 16));
     }
     if (m_running) {
         for (auto view : m_views) {

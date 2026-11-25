@@ -2,6 +2,8 @@
 
 ## 范围 / Scope
 
+- 项目目录索引、功能边界、代码入口和测试套件见 [`docs/agent-guide.md`](docs/agent-guide.md)。
+  See [`docs/agent-guide.md`](docs/agent-guide.md) for the directory index, feature boundaries, code entry points, and test suites.
 - 项目规范在同一文件内提供中英双语，仅根目录 `README.md`、`README_en.md` 分开。贡献及提交要求见 `CONTRIBUTING.md`。
   Keep project guidelines bilingual in one file; only the root `README.md` and `README_en.md` use separate versions. Follow `CONTRIBUTING.md` for contributions and commits.
 - 聚焦请求的改动，保留无关的暂存、未暂存和未跟踪工作。除明确的全仓风格基线任务外，不得重置或批量格式化；风格任务只处理项目自有 C++ 及非 submodule 集成 3rdparty。

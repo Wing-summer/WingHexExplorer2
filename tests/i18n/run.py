@@ -63,16 +63,14 @@ def main():
                     with zipfile.ZipFile(target, "w") as archive:
                         archive.writestr(f"winghex_{pack}.qm",
                                          b"invalid qm" if damage == "qm" else packages[pack].read_bytes())
-                        archive.writestr("about.md", "Localized about")
                         if damage != "missing-document":
-                            archive.writestr("devs.md", "Localized developers")
+                            archive.writestr("about.md", "Localized about")
             if stale:
                 target = directory / "lang/en_US/winghex_tr.pak"
                 target.parent.mkdir(parents=True)
                 with zipfile.ZipFile(target, "w") as archive:
                     archive.writestr("winghex_en_US.qm", packages["zh_CN"].read_bytes())
                     archive.writestr("about.md", "Stale about")
-                    archive.writestr("devs.md", "Stale developers")
             environment = os.environ | {"WING_TEST_LANGUAGE": configured, "LC_ALL": system,
                                         "LANG": system, "QT_QPA_PLATFORM": "offscreen",
                                         "WING_TEST_PLUGIN_RESOURCE": str(plugin_resource)}
@@ -82,7 +80,7 @@ def main():
             assert actual["locale"] == expected, (name, actual, result.stderr)
             assert actual["pluginLoaded"], (name, actual)
             assert actual["pluginText"] == f"Plugin translation ({expected})", (name, actual)
-            assert actual["englishAvailable"] and actual["about"] and actual["developers"], (name, actual)
+            assert actual["englishAvailable"] and actual["about"], (name, actual)
             assert actual["translated"] == (expected != "en_US"), (name, actual)
             assert actual["missing"] == "A missing translation", (name, actual)
             if expected == "en_US":

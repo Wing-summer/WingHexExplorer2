@@ -185,6 +185,8 @@ set(DIALOG_SRC
     src/dialog/colorpickerdialog.cpp
     src/dialog/colorpickerdialog.h
     src/dialog/colorpickerdialog.ui
+    src/dialog/common/languageselectdialog.cpp
+    src/dialog/common/languageselectdialog.h
     src/dialog/common/wingfiledialog.cpp
     src/dialog/common/wingfiledialog.h
     src/dialog/common/winginputdialog.cpp
@@ -223,6 +225,12 @@ set(DIALOG_SRC
     src/dialog/mutisavedialog.cpp
     src/dialog/mutisavedialog.h
     src/dialog/mutisavedialog.ui
+    src/dialog/saveresultdialog.cpp
+    src/dialog/saveresultdialog.h
+    src/dialog/saveresultdialog.ui
+    src/dialog/updateavailabledialog.cpp
+    src/dialog/updateavailabledialog.h
+    src/dialog/updateavailabledialog.ui
     src/dialog/scriptprojectwidgets.cpp
     src/dialog/scriptprojectwidgets.h
     src/dialog/scriptprojectwidgets.ui
@@ -271,7 +279,7 @@ set(CONTROL_SRC
     src/control/editor/codeeditcontrolwidget.h
     src/control/editor/codeinfotip.cpp
     src/control/editor/codeinfotip.h
-    src/control/editor/editorinfo.h
+    src/control/editor/editorsaveresult.h
     src/control/editor/editorlspevent.cpp
     src/control/editor/editorlspevent.h
     src/control/editor/editorviewcontext.cpp
@@ -566,6 +574,9 @@ set(SETTING_SRC
     src/settings/scriptsettingdialog.cpp
     src/settings/scriptsettingdialog.h
     src/settings/scriptsettingdialog.ui
+    src/settings/scriptrepositorypropertiesdialog.cpp
+    src/settings/scriptrepositorypropertiesdialog.h
+    src/settings/scriptrepositorypropertiesdialog.ui
     src/settings/settings.h)
 
 # localization support
@@ -606,8 +617,7 @@ foreach(TS_FILE IN LISTS TS_FILES)
     set(QM_DIR "${CMAKE_CURRENT_BINARY_DIR}/.tmp/${TS_DIR}")
     set(QM_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/${TS_DIR}")
     set(LANG_NEED_COPY_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/${TS_DIR}")
-    set(LANG_NEED_COPY "${LANG_NEED_COPY_PREFIX}/about.md"
-                       "${LANG_NEED_COPY_PREFIX}/devs.md")
+    set(LANG_NEED_COPY "${LANG_NEED_COPY_PREFIX}/about.md")
 
     add_custom_target(
         copy_lang_files_${LANG_NAME}
@@ -616,7 +626,7 @@ foreach(TS_FILE IN LISTS TS_FILES)
 
     set(LANG_PAK "${QM_DIR}/${LANG_PAK_NAME}")
 
-    set(LANG_COMPRESS_CONTENT "about.md" "devs.md" "winghex_${LANG_NAME}.qm")
+    set(LANG_COMPRESS_CONTENT "about.md" "winghex_${LANG_NAME}.qm")
 
     add_custom_target(
         pak_lang_files_${LANG_NAME}

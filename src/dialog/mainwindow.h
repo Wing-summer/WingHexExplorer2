@@ -24,8 +24,11 @@
 #include <QMainWindow>
 #include <QObject>
 #include <QPixmap>
+#include <QPointer>
 #include <QReadWriteLock>
+#include <QSet>
 #include <QShortcut>
+#include <QStringList>
 #include <QTableView>
 #include <QTextBrowser>
 #include <QToolButton>
@@ -44,6 +47,7 @@
 #include "class/settings/thememanager.h"
 #include "control/console/consolehighlighanim.h"
 #include "control/console/scriptingconsole.h"
+#include "control/editor/editorsaveresult.h"
 #include "control/editorview.h"
 #include "control/idbtreeview.h"
 #include "control/qtableviewext.h"
@@ -63,7 +67,7 @@ class BackgroundScriptOutput;
 class PluginSystem;
 class ScriptEnvironment;
 
-class MainWindow : public FramelessMainWindow, public EditorsCtl {
+class MainWindow : public FramelessMainWindow {
     Q_OBJECT
 
     friend class PluginSystem;
@@ -98,6 +102,9 @@ private:
     void buildUpRibbonBar();
     void buildUpDockSystem(QWidget *container);
     void finishBuildDockSystem();
+    void updateDeviceMenu();
+    void refreshScriptRunnerMenus();
+    void checkForUpdates(bool manual);
 
     ads::CDockAreaWidget *buildUpLogDock(ads::CDockManager *dock,
                                          ads::DockWidgetArea area,
@@ -159,6 +166,11 @@ private:
 
 private:
     EditorView *newfileGUI();
+    EditorView *openSelectedDocument(const QString &filename, bool workspace);
+    void openComparisonSource(DiffDialog::Side side);
+    void closeEditorWithPrompt(EditorView *editor);
+    void openSelectedDocuments(const QStringList &files,
+                               bool forceWorkspace = false);
 
 private slots:
     void on_newfile();
@@ -167,6 +179,7 @@ private slots:
     void on_reload();
 
     void on_save();
+    void on_saveall();
     void on_convpro();
     void on_saveas();
     void on_exportfile();
@@ -248,16 +261,13 @@ public:
     ErrFile openWorkSpace(const QString &file, EditorView **editor);
 
     ErrFile saveEditor(EditorView *editor, const QString &filename,
-                       bool isExport = false, bool forceWorkspace = false,
-                       QString *ws = nullptr);
+                       bool isExport = false, bool forceWorkspace = false);
     ErrFile closeEditor(EditorView *editor, bool force);
 
     void openScriptDocument(const QString &path, SplashDialog *splash);
 
     EditorView *currentEditor();
     void adjustEditorFocus(EditorView *closedEditor);
-
-    QString getWorkSpaceFileName(const QString &curFile);
 
     void saveTableContent(QAbstractItemModel *model);
 
@@ -269,6 +279,7 @@ public:
 
 private:
     void updateNumberTable(bool force);
+    void updateSelectionLength();
     QPair<QByteArrayList, bool> updateStringDec();
     void updateUI();
 
@@ -287,7 +298,7 @@ private:
     EditorView *findEditorView(const QUrl &filename);
 
     bool newOpenFileSafeCheck();
-    void registerEditorView(EditorView *editor, const QString &ws = {});
+    EditorView *installOpenedEditor(EditorView *editor);
     void registerClonedEditorView(EditorView *editor);
 
     void swapEditor(EditorView *old, EditorView *cur);
@@ -319,6 +330,7 @@ protected:
 
 private:
     void resumeCloseAfterBackgroundStop();
+    void showPluginDefinitionWarning();
 
     template <typename Func>
     inline QToolButton *
@@ -444,11 +456,6 @@ private:
                          slot, shortcut);
     }
 
-    template <typename T>
-    inline T processEndian(T source) {
-        return Utilities::processEndian(source, m_islittle);
-    }
-
     /* =============== some templates for async execution ===============*/
     template <typename ReturnType, typename ExecFunc, typename FinishFunc>
     inline void ExecAsync(ExecFunc &&execFunc, FinishFunc &&finishFunc) {
@@ -498,11 +505,13 @@ private:
 
 signals:
     void sigOnClosed();
+    void sigOnWindowShown();
 
 private:
     QVector<QToolButton *> m_toolBtneditors;
     QList<QWidget *> m_editStateWidgets;
     QReadWriteLock m_editorLock;
+    QSet<EditorView *> m_closingEditors;
     EditorView *m_curEditor = nullptr;
     QList<QMetaObject::Connection> m_curConnections;
 
@@ -555,7 +564,8 @@ private:
 
     QTableViewExt *m_numshowtable = nullptr;
     NumShowModel *m_numsitem = nullptr;
-    QMenu *m_menuFind = nullptr;
+    QPointer<QHexView> m_numberView;
+    qsizetype m_numberOffset = -1;
     ads::CDockWidget *m_find = nullptr;
     ads::CDockWidget *m_hashtable = nullptr;
 
@@ -584,6 +594,9 @@ private:
     QByteArray m_defaultLayout;
     QString m_lastusedpath;
 
+    enum class UpdateCheckMode { Idle, Automatic, Manual };
+    UpdateCheckMode m_updateCheckMode = UpdateCheckMode::Idle;
+
     bool m_initializing = true;
     SettingDialog *m_setdialog = nullptr;
     SettingDialog *m_scriptsetdlg = nullptr;
@@ -592,6 +605,8 @@ private:
 
     RibbonButtonGroup *m_pluginSettingsGroup = nullptr;
     QList<QMenu *> m_scriptContexts;
+    RibbonButtonGroup *m_scriptRunnerGroup = nullptr;
+    QAction *m_noDeviceAction = nullptr;
 
     // for plugin system use
     QHash<QString, RibbonTabContent *> m_ribbonMaps;
@@ -612,13 +627,13 @@ private:
     ads::CDockAreaWidget *m_topViewArea = nullptr;
     ads::CDockAreaWidget *m_bottomViewArea = nullptr;
 
-    // EditorsCtl interface
-public:
-    bool __save(EditorView *editor);
-    bool __saveas(EditorView *editor);
+    void closeRequestedEditor();
+    EditorSaveResult saveDocument(EditorView *editor, bool saveAs = false);
 
-    virtual bool save(EditorInfo *info) override;
-    virtual void discard(EditorInfo *info) override;
+    void reportSaveResult(const EditorSaveResult &result);
+
+    EditorSaveResult saveAndClose(EditorView *editor);
+    void discardAndClose(EditorView *editor);
 };
 
 #endif // MAINWINDOW_H

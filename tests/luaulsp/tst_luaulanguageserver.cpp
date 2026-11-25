@@ -15,12 +15,14 @@
 ** =============================================================================
 */
 
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
@@ -214,6 +216,81 @@ static void testLanguageFeatures() {
             "closing the document did not clear diagnostics");
 }
 
+static void testQueuedDocumentReopen() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "temporary directory unavailable");
+    const auto uri = QUrl::fromLocalFile(directory.filePath("reopen.luau"));
+    LuauLanguageServer server;
+    server.initialize({});
+    QList<quint64> revisions;
+    QObject::connect(&server, &LuauLanguageServer::sigOnDocumentAnalyzed,
+                     &server,
+                     [&revisions, &uri](const auto &document, quint64 revision,
+                                        const auto &) {
+                         if (document == uri) {
+                             revisions.append(revision);
+                         }
+                     });
+    server.postDocumentAnalysis(uri, QStringLiteral("local removed = 1"), 1);
+    QCoreApplication::sendPostedEvents(&server, QEvent::MetaCall);
+    server.postDocumentAnalysis(uri, QStringLiteral("local cancelled = 1"), 2);
+    server.postCloseDocument(uri);
+    server.postDocumentAnalysis(uri, QStringLiteral("local obsolete = 1"), 3);
+    const auto current =
+        QStringLiteral("local currentValue = { field = 1 }\ncurrentValue.");
+    server.postDocumentAnalysis(uri, current, 4);
+    QEventLoop loop;
+    QTimer::singleShot(160, &loop, &QEventLoop::quit);
+    loop.exec();
+
+    require(revisions == QList<quint64>{4},
+            "close and reopen published an obsolete or duplicate revision");
+    const auto items = server.completion(
+        {uri, positionOf(current, "currentValue.", 13), std::nullopt}, nullptr);
+    require(
+        hasCompletion(items, "field"),
+        "a queued update for the closed document replaced the reopened text");
+}
+
+static void testUnicodeCoordinates() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "temporary directory unavailable");
+    const auto uri = QUrl::fromLocalFile(directory.filePath("unicode.luau"));
+    LuauLanguageServer server;
+    server.initialize({});
+    const auto source = QStringLiteral(
+        "local marker = 'é😀'; local object = { value = 7 }\r\n"
+        "--- 文档 😀\r\n"
+        "local function sample(value: number): number return value end\r\n"
+        "local other = 'é😀'; local result = sample(object.value)\r\n");
+    QTextDocument document(source);
+    const auto plain = document.toPlainText();
+    server.onOpenDocument(uri, &document);
+    const auto call = positionOf(plain, "sample(object.value)", 2);
+    const auto hover = server.hover({uri, call}, nullptr);
+    require(hover && hover->contents.value.contains(QStringLiteral("文档 😀")),
+            "hover after Unicode lost the associated comment");
+    const auto signature = server.signatureHelp(
+        {uri, positionOf(plain, "sample(object.value)", 7)}, nullptr);
+    require(signature && !signature->signatures.empty(),
+            "signature lookup used a byte column as a UTF-16 column");
+    const auto target = server.gotoDefinition(
+        {uri, positionOf(plain, "object.value", 2)}, nullptr);
+    require(!target.empty() &&
+                target.front().range.start == positionOf(plain, "object = ", 0),
+            "navigation returned the wrong UTF-16 column");
+    const auto edited =
+        plain + QStringLiteral("local prefix = 'é😀'; object.va");
+    document.setPlainText(edited);
+    server.onUpdateDocument(uri, &document);
+    const auto items = server.completion(
+        {uri, positionOf(edited, "prefix = 'é😀'; object.va", 25),
+         std::nullopt},
+        nullptr);
+    require(hasCompletion(items, "value"),
+            "member completion after Unicode did not find the member");
+}
+
 static void testTypeFunctionsAndNonstrictInference() {
     LuauLanguageServer server;
     server.initialize({});
@@ -405,6 +482,72 @@ static void writeRepositoryFixture(const QString &path,
             "cannot create repository fixture");
     require(file.write(bytes) == bytes.size(),
             "cannot write repository fixture");
+}
+
+static void testPluginDefinitionFailures() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "temporary directory unavailable");
+    QFile invalid(directory.filePath("invalid.d.luau"));
+    require(invalid.open(QIODevice::WriteOnly), "cannot write definitions");
+    invalid.write("declare InvalidPlugin: MissingPluginType\n");
+    invalid.close();
+    const auto missing = directory.filePath("missing.d.luau");
+
+    LuauLanguageServer server;
+    int failures = 0;
+    QHash<QUrl, QVector<lsp::Diagnostic>> diagnostics;
+    QObject::connect(&server,
+                     &LuauLanguageServer::sigOnPluginDefinitionLoadFailed,
+                     &server, [&] { ++failures; });
+    QObject::connect(&server, &LuauLanguageServer::sigOnPublishDiagnostic,
+                     &server,
+                     [&](const lsp::DocumentUri &uri,
+                         const QVector<lsp::Diagnostic> &items) {
+                         diagnostics.insert(uri, items);
+                     });
+
+    LuauLanguageServer::InitializationOptions options;
+    const auto missingAtStartup = directory.filePath("startup-missing.d.luau");
+    options.pluginDefinitionFiles = {invalid.fileName(), missingAtStartup};
+    server.initialize(options);
+    const auto invalidDiagnostics =
+        diagnostics.value(QUrl::fromLocalFile(invalid.fileName()));
+    require(
+        failures == 1 && invalidDiagnostics.size() == 1 &&
+            diagnostics.value(QUrl::fromLocalFile(missingAtStartup)).size() ==
+                1 &&
+            invalidDiagnostics.front().message.contains(
+                QStringLiteral("MissingPluginType")),
+        "startup definition failures did not produce one notification");
+
+    server.setDevelopmentDefinitions({missing}, {});
+    const auto missingUri = QUrl::fromLocalFile(missing);
+    require(failures == 2 && diagnostics.value(missingUri).size() == 1,
+            "unreadable development plugin definition was not reported");
+    server.setDevelopmentDefinitions({}, {});
+    require(failures == 2 && diagnostics.value(missingUri).isEmpty(),
+            "removing development definitions left stale diagnostics");
+
+    using Symbol = WingScriptBind::ScriptSymbol;
+    const WingScriptBind::ScriptSymbolCatalog development = {
+        {"development-root", {}, "Development", Symbol::Kind::Module, {}}};
+    int refreshes = 0;
+    QObject::connect(&server, &LuauLanguageServer::sigOnSymbolCatalogChanged,
+                     &server, [&refreshes] { ++refreshes; });
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        server.setDevelopmentDefinitions({}, development);
+        const auto roots = server.builtinSymbols();
+        const auto entries =
+            std::count_if(roots.cbegin(), roots.cend(), [](const auto &root) {
+                return root.id == QLatin1String("development-root");
+            });
+        require(entries == 1, "development root is missing or duplicated");
+        server.setDevelopmentDefinitions({}, {});
+        require(server.builtinSymbols().size() + 1 == roots.size(),
+                "development root survived unloading");
+    }
+    require(refreshes == 6,
+            "symbol browsers were not notified of catalogue changes");
 }
 
 static void testRepositoryConfigurations() {
@@ -804,6 +947,8 @@ static void testGeneratedBindings() {
     }
     options.symbolCatalogFile =
         definitions.filePath(model.value("symbol_catalog").toString());
+    options.pluginDefinitionFiles.append(
+        QStringLiteral(":/resources/TestPlugin/script/testplugin.d.luau"));
     LuauLanguageServer server;
     QElapsedTimer timer;
     timer.start();
@@ -888,6 +1033,20 @@ static void testGeneratedBindings() {
         "local literal: \"_qt_QWidget\" = \"_qt_QWidget\"\nprint(literal)\n"
         "local widget = "
         "qt.load_ui_widget_file(\"fixture.ui\")\nprint(widget)\n"
+        "local value: number = TestPlugin.TestObj(uint64(7)):getV()\n"
+        "local sum: number = TestPlugin.testAdd(2, int64(3))\n"
+        "local echoed: string = TestPlugin.definition_echo('probe')\n"
+        "local image = qt.QImage(8, 8, qt.QImage.Format.Format_ARGB32)\n"
+        "local result, missing, rendered = qt.QPainter.use(image, "
+        "function(painter, red: number): (number, nil, boolean)\n"
+        "    painter:set_render_hint(qt.QPainter.RenderHint.Antialiasing)\n"
+        "    painter:fill_rect(0, 0, 8, 8, color(red, 0, 0))\n"
+        "    return red, nil, painter:is_active()\n"
+        "end, 255)\n"
+        "local channel: number = result\n"
+        "local empty: nil = missing\n"
+        "local active: boolean = rendered\n"
+        "print(value, sum, echoed, channel, empty, active)\n"
         "local wide = int64(\"9223372036854775806\") + int64(1)\n"
         "local bits = uint64(\"0xffffffffffffffff\"):band(uint64(255))\n"
         "local precise: string = wide:to_string()\nprint(bits, precise)\n"
@@ -1373,6 +1532,8 @@ int main(int argc, char **argv) {
         if (scenario.isEmpty() || scenario == QLatin1String("features")) {
             testLanguageFeatures();
             testColonCompletion();
+            testQueuedDocumentReopen();
+            testUnicodeCoordinates();
         }
         if (scenario.isEmpty() || scenario == QLatin1String("types")) {
             testTypeDisplayIdentity();
@@ -1380,6 +1541,7 @@ int main(int argc, char **argv) {
         }
         if (scenario.isEmpty() || scenario == QLatin1String("overloads")) {
             testDefinitionsAndOverloads();
+            testPluginDefinitionFailures();
         }
         if (scenario.isEmpty() || scenario == QLatin1String("modules")) {
             testRepositoryConfigurations();

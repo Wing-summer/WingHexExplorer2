@@ -19,6 +19,7 @@
 #define DOCUMENTCHOICE_H
 
 #include <QComboBox>
+#include <QModelIndex>
 
 class DocumentChoice final : public QComboBox {
     Q_OBJECT
@@ -28,6 +29,10 @@ public:
 
 public:
     virtual void showPopup() override;
+
+private:
+    void activateCompletion(const QModelIndex &index);
+    void restoreSelection();
 
 signals:
     void sigOnAboutToShowPopup();

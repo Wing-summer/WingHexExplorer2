@@ -300,13 +300,8 @@ void LuauLanguageServer::configureTypeDisplay(
     };
 }
 
-void LuauLanguageServer::initializeSymbolCatalog(
-    const WingScriptBind::ScriptSymbolCatalog &plugins) {
-    m_symbolPages.clear();
-    m_builtinRoots.reset();
+void LuauLanguageServer::initializeSymbolCatalog() {
     m_catalogRoots.clear();
-    m_pluginRoots.clear();
-    m_pluginPages.clear();
     m_typeDisplayNames.clear();
     if (!m_symbolCatalogFile.isEmpty()) {
         const auto catalog = readSymbolPage(m_symbolCatalogFile);
@@ -328,6 +323,13 @@ void LuauLanguageServer::initializeSymbolCatalog(
             m_catalogRoots.append(std::move(symbol));
         }
     }
+}
+
+void LuauLanguageServer::updatePluginSymbols(
+    const WingScriptBind::ScriptSymbolCatalog &plugins) {
+    m_builtinRoots.reset();
+    m_pluginRoots.clear();
+    m_pluginPages.clear();
     QSet<QString> parents;
     for (const auto &entry : plugins) {
         parents.insert(entry.parent);
@@ -454,9 +456,6 @@ QList<LuauLanguageServer::Symbol>
 LuauLanguageServer::symbolChildren(const Symbol &symbol) {
     if (QThread::currentThread() != thread()) {
         return invokeOnServer([&] { return symbolChildren(symbol); });
-    }
-    if (m_symbolPages.contains(symbol.id)) {
-        return m_symbolPages.value(symbol.id);
     }
     QList<Symbol> result;
     if (!symbol.membersFile.isEmpty()) {
@@ -595,6 +594,5 @@ LuauLanguageServer::symbolChildren(const Symbol &symbol) {
             }
         }
     }
-    m_symbolPages.insert(symbol.id, result);
     return result;
 }

@@ -109,6 +109,9 @@ private:
     struct PluginFile {
         QVector<QSharedPointer<PluginFileContext>> contexts;
         int currentFID = -1;
+
+        QVector<QSharedPointer<PluginFileContext>>::const_iterator
+        findHandle(int handle) const;
     };
 
     struct ViewBind {
@@ -149,7 +152,10 @@ public:
     ScriptPluginResult
     startDevelopmentPlugin(std::shared_ptr<ScriptPluginPackage> package,
                            LuauDebugger *debugger);
-    ScriptPluginResult stopDevelopmentPlugin();
+    ScriptPluginResult
+    stopDevelopmentPlugin(bool discardDeviceDocuments = false);
+    bool hasDevelopmentDeviceDocuments() const;
+    bool isDevelopmentDeviceStopping(const QString &id) const;
     bool hasDevelopmentPlugin() const;
     bool developmentPluginHandledServiceCall() const;
     IWingPluginBase *developmentPlugin() const;
@@ -209,22 +215,18 @@ public:
     static QString getPUID(IWingPluginBase *p);
 
 private:
-    EditorView *closeHandle(IWingPlugin *plg, int handle);
+    QSharedPointer<PluginFileContext> takeHandle(IWingPlugin *plg, int handle);
+    bool releaseHandle(IWingPlugin *plg, int handle);
 
-    void bindPluginView(IWingPlugin *plg, EditorView *view);
     void releasePluginView(IWingPlugin *plg, EditorView *view);
     QList<IWingPlugin *> boundPluginsForView(EditorView *view) const;
-
-    bool checkPluginCanOpenedFile(IWingPlugin *plg);
-
-    int checkIDPluginAlreadyOpened(IWingPlugin *plg, EditorView *view);
 
     EditorView *getCurrentPluginView(IWingPlugin *plg);
 
     EditorView *handle2EditorView(IWingPlugin *plg, int handle);
 
-    int assginHandleForOpenPluginView(IWingPlugin *plg, EditorView *view,
-                                      bool select = true);
+    int acquireDocumentHandle(IWingPlugin *plg, EditorView *view,
+                              bool select = true);
 
 private:
     PluginInfo parsePluginMetadata(const QJsonObject &meta);
@@ -256,6 +258,9 @@ private:
     QSharedPointer<PluginFileContext> pluginContextById(IWingPlugin *plg,
                                                         int fid) const;
 
+    QSharedPointer<PluginFileContext>
+    currentPluginContext(IWingPlugin *plg) const;
+
     QUndoCommand *currentUndoCmd(EditorView *view);
 
 private:
@@ -266,7 +271,7 @@ private:
 
     void pollDevelopmentPlugin();
     void notifyAppReady(IWingPlugin *plugin);
-    void removePluginEvents(IWingPluginBase *plugin);
+    void removePluginEvents(IWingPlugin *plugin);
     void deactivatePluginDependents(IWingPluginBase *plugin);
 
 private:
@@ -678,7 +683,7 @@ private:
     QList<BlockInfo> m_blkplgs;
     QList<BlockInfo> m_blkdevs;
 
-    QMap<IWingPlugin::RegisteredEvent, QList<IWingPlugin *>> m_evplgs;
+    QMap<IWingPlugin::RegisteredEvent, QList<QPointer<IWingPlugin>>> m_evplgs;
 
     QHash<IWingPlugin *, PluginFile> m_plgviewMap;
     QHash<EditorView *, ViewBind> m_viewBindings;

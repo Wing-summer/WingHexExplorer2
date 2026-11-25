@@ -8,10 +8,13 @@
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileDialog>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QProgressBar>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSpinBox>
@@ -23,12 +26,14 @@
 #include <QToolButton>
 #include <QtConcurrent>
 
+#include "class/file/recentfilemanager.h"
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
 #include "control/editorview.h"
 #include "control/qtableviewext.h"
 #include "control/searchbar.h"
 #include "dialog/diffdialog.h"
+#include "dialog/mainwindow.h"
 #include "dialog/settingdialog.h"
 #include "model/diffresultmodel.h"
 #include "settings/diffsettingdialog.h"
@@ -53,6 +58,255 @@ static bool waitFor(const std::function<bool()> &predicate) {
             return 1;                                                          \
         }                                                                      \
     } while (false)
+
+static void chooseProbeFile(QWidget *owner, const QString &path) {
+    for (const auto &dialog : owner->findChildren<QFileDialog *>()) {
+        if (dialog->isVisible()) {
+            dialog->selectFile(path);
+            QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+            return;
+        }
+    }
+}
+
+static void answerProbeMessage(QWidget *owner,
+                               QMessageBox::StandardButton answer) {
+    for (const auto &box : owner->findChildren<QMessageBox *>()) {
+        if (box->isVisible() && box->button(answer)) {
+            box->button(answer)->click();
+            return;
+        }
+    }
+}
+
+static int verifyFullModeFileControls() {
+    auto &settings = SettingManager::instance();
+    settings.setEnablePlugin(false);
+    settings.setScriptEnabled(false);
+    settings.setCheckUpdate(false);
+    settings.setUseNativeFileDialog(false);
+    QTemporaryDir directory;
+    const auto leftPath = directory.filePath(QStringLiteral("left.bin"));
+    const auto rightPath = directory.filePath(QStringLiteral("right.bin"));
+    for (const auto &path : {leftPath, rightPath}) {
+        QFile file(path);
+        CHECK(file.open(QIODevice::WriteOnly));
+        CHECK(file.write("0123456789") == 10);
+    }
+    MainWindow window(nullptr);
+    window.show();
+    QTimer::singleShot(0, &window, [&window, leftPath] {
+        chooseProbeFile(&window, leftPath);
+    });
+    CHECK(QMetaObject::invokeMethod(&window, "on_openfile",
+                                    Qt::DirectConnection));
+    CHECK(EditorView::instances().size() == 1);
+    QPointer<EditorView> left = EditorView::instances().first();
+    window.activateWindow();
+    left->raise();
+    left->setFocus();
+    QApplication::processEvents();
+    CHECK(
+        QMetaObject::invokeMethod(&window, "on_compare", Qt::DirectConnection));
+    auto dialog = window.findChild<DiffDialog *>();
+    CHECK(dialog);
+    auto first =
+        dialog->findChild<QComboBox *>(QStringLiteral("diff.left.source"));
+    auto second =
+        dialog->findChild<QComboBox *>(QStringLiteral("diff.right.source"));
+    CHECK(first && second && first->isEditable() && second->isEditable());
+    CHECK(first->currentIndex() >= 0 && second->currentIndex() == -1);
+    CHECK(first->currentText() == left->infoFileName());
+    for (const auto &name : {"diff.left.open", "diff.right.open",
+                             "diff.left.close", "diff.right.close"}) {
+        auto button =
+            dialog->findChild<QToolButton *>(QString::fromLatin1(name));
+        CHECK(button && button->isVisible());
+    }
+    auto openRight =
+        dialog->findChild<QToolButton *>(QStringLiteral("diff.right.open"));
+    auto closeRight =
+        dialog->findChild<QToolButton *>(QStringLiteral("diff.right.close"));
+    QTimer::singleShot(0, &window, [&window, rightPath] {
+        chooseProbeFile(&window, rightPath);
+    });
+    openRight->click();
+    CHECK(EditorView::instances().size() == 2 && second->currentIndex() >= 0);
+    QPointer<EditorView> right;
+    for (const auto &editor : EditorView::instances()) {
+        if (editor->fileNameUrl() == QUrl::fromLocalFile(rightPath)) {
+            right = editor;
+        }
+    }
+    CHECK(right && right->documentType() == EditorView::DocumentType::File);
+    auto view =
+        dialog->findChild<QHexView *>(QStringLiteral("diff.right.view"));
+    CHECK(view->document() == right->hexEditor()->document());
+    for (int row = 0; row < second->count(); ++row) {
+        CHECK(!second->itemIcon(row).isNull());
+    }
+    bool inHistory = false;
+    auto history = window.findChild<RecentFileManager *>();
+    CHECK(history);
+    for (const auto &entry : history->saveRecent()) {
+        inHistory |= entry.url == QUrl::fromLocalFile(rightPath);
+    }
+    CHECK(inHistory);
+    // Reopening an existing file reuses its editor and selects that document.
+    QTimer::singleShot(0, &window, [&window, rightPath] {
+        chooseProbeFile(&window, rightPath);
+    });
+    openRight->click();
+    CHECK(EditorView::instances().size() == 2);
+    CHECK(view->document() == right->hexEditor()->document());
+    CHECK(right->hexEditor()->document()->Replace(right->hexEditor()->cursor(),
+                                                  0, QByteArray("X")));
+    CHECK(!right->isSaved());
+    QTimer::singleShot(0, &window, [&window] {
+        answerProbeMessage(&window, QMessageBox::Cancel);
+    });
+    closeRight->click();
+    CHECK(right && right->isDocumentOpen() && second->currentIndex() >= 0);
+    QTimer::singleShot(0, &window, [&window] {
+        answerProbeMessage(&window, QMessageBox::No);
+    });
+    closeRight->click();
+    CHECK(waitFor([&] { return !right || !right->isDocumentOpen(); }));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    CHECK(waitFor([&] { return second->currentIndex() == -1; }));
+    dialog->findChild<QToolButton *>(QStringLiteral("diff.left.close"))
+        ->click();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    CHECK(!left || !left->isDocumentOpen());
+    CHECK(first->currentIndex() == -1);
+    std::puts(
+        "DIFF_FILE_CONTROLS_PASS: full-mode buttons, default source, ordinary "
+        "open, history/icons, editor reuse, close cancellation/discard");
+    return 0;
+}
+
+static int verifyComparisonStatus() {
+    auto left = std::make_unique<EditorView>();
+    auto right = std::make_unique<EditorView>();
+    CHECK(left->newFile(1) == WingHex::ErrFile::Success);
+    CHECK(right->newFile(2) == WingHex::ErrFile::Success);
+    CHECK(left->hexEditor()->document()->insert(0, QByteArray("abcdef")));
+    CHECK(right->hexEditor()->document()->insert(0, QByteArray("abXYef")));
+    QPointer<DiffDialog> dialog = new DiffDialog();
+    dialog->show();
+    auto status = dialog->findChild<QLabel *>(QStringLiteral("diff.status"));
+    auto run = dialog->findChild<QToolButton *>(QStringLiteral("diff.compare"));
+    auto progress =
+        dialog->findChild<QProgressBar *>(QStringLiteral("diff.progress"));
+    auto second =
+        dialog->findChild<QComboBox *>(QStringLiteral("diff.right.source"));
+    auto model = dialog->findChild<DiffResultModel *>();
+    QToolButton *automatic = nullptr;
+    QToolButton *cancel = nullptr;
+    for (const auto &button : dialog->findChildren<QToolButton *>()) {
+        if (button->text() == QStringLiteral("Auto compare")) {
+            automatic = button;
+        } else if (button->text() == QStringLiteral("Cancel")) {
+            cancel = button;
+        }
+    }
+    CHECK(status && run && automatic && cancel && progress && model && second);
+    CHECK(status->text() == QStringLiteral("Choose left and right documents"));
+    CHECK(!run->isEnabled());
+    CHECK(dialog->selectEditor(left.get()));
+    CHECK(status->text() ==
+          QStringLiteral("Choose a document for the right side"));
+    CHECK(!run->isEnabled());
+    CHECK(dialog->selectEditor(left.get(), DiffDialog::Right));
+    CHECK(status->text().contains(QStringLiteral("same document")));
+    CHECK(!run->isEnabled() && !progress->isVisible());
+    CHECK(dialog->selectEditor(right.get(), DiffDialog::Right));
+    CHECK(status->text() == QStringLiteral("Waiting to compare..."));
+    automatic->click();
+    CHECK(status->text() == QStringLiteral("Ready to compare"));
+    CHECK(run->isEnabled());
+    run->click();
+    CHECK(waitFor(
+        [&] { return status->text().startsWith(QStringLiteral("Complete")); }));
+    CHECK(status->text().contains(QStringLiteral("differences found")));
+    const auto rows = model->rowCount();
+    CHECK(rows > 0);
+    CHECK(dialog->selectEditor(left.get()));
+    CHECK(model->rowCount() == rows &&
+          status->text().startsWith(QStringLiteral("Complete")));
+    automatic->click();
+    QElapsedTimer unchanged;
+    unchanged.start();
+    CHECK(waitFor([&] { return unchanged.elapsed() > 650; }));
+    CHECK(model->rowCount() == rows && !progress->isVisible());
+    CHECK(status->text().startsWith(QStringLiteral("Complete")));
+    automatic->click();
+    CHECK(left->hexEditor()->document()->replace(0, QByteArray("Z")));
+    CHECK(status->text() ==
+          QStringLiteral("Source content changed — compare again"));
+    CHECK(run->isEnabled() && model->rowCount() == 0);
+    automatic->click();
+    CHECK(status->text() == QStringLiteral("Waiting to compare..."));
+    automatic->click();
+    CHECK(status->text() ==
+          QStringLiteral("Source content changed — compare again"));
+    CHECK(dialog->selectEditor(left.get(), DiffDialog::Right));
+    CHECK(status->text().contains(QStringLiteral("same document")) &&
+          !run->isEnabled());
+    CHECK(dialog->selectEditor(right.get(), DiffDialog::Right));
+    CHECK(status->text() == QStringLiteral("Ready to compare") &&
+          run->isEnabled());
+    CHECK(right->hexEditor()->document()->replace(
+        0, left->hexEditor()->document()->read(0, 6)));
+    run->click();
+    CHECK(waitFor(
+        [&] { return status->text().startsWith(QStringLiteral("Complete")); }));
+    CHECK(status->text().contains(QStringLiteral("files are identical")));
+    // Leave the worker's completion notification queued, invalidate its
+    // sources, then cancel. The old Complete must never mean new files match.
+    run->click();
+    CHECK(QThreadPool::globalInstance()->waitForDone(5000));
+    CHECK(left->hexEditor()->document()->replace(0, QByteArray("K")));
+    cancel->click();
+    CHECK(waitFor([&] {
+        return status->text().startsWith(QStringLiteral("Cancelled"));
+    }));
+    CHECK(status->text().contains(QStringLiteral("no results")));
+    CHECK(!progress->isVisible() && model->rowCount() == 0 && run->isEnabled());
+    QTemporaryDir directory;
+    const auto path = directory.filePath(QStringLiteral("large.bin"));
+    {
+        QFile file(path);
+        CHECK(file.open(QIODevice::WriteOnly));
+        CHECK(file.resize(64 * WingDiff::MiB + 1));
+    }
+    auto large = std::make_unique<EditorView>();
+    CHECK(large->openFile(path) == WingHex::ErrFile::Success);
+    auto &settings = SettingManager::instance();
+    const auto fileLimit = settings.diffFileLimit();
+    settings.setDiffFileLimit(64 * WingDiff::MiB);
+    CHECK(dialog->selectEditor(large.get(), DiffDialog::Right));
+    run->click();
+    CHECK(status->text().startsWith(QStringLiteral("Comparison failed:")));
+    CHECK(status->text().contains(QStringLiteral("file size limit")));
+    CHECK(!progress->isVisible() && run->isEnabled());
+    CHECK(dialog->selectEditor(right.get(), DiffDialog::Right));
+    CHECK(status->text() == QStringLiteral("Ready to compare"));
+    settings.setDiffFileLimit(fileLimit);
+    left.reset();
+    CHECK(status->text() ==
+          QStringLiteral("Left source closed — choose a document"));
+    CHECK(!run->isEnabled());
+    right.reset();
+    CHECK(status->text() ==
+          QStringLiteral("Sources closed — choose left and right documents"));
+    dialog->close();
+    CHECK(waitFor([&] { return dialog.isNull(); }));
+    std::puts("DIFF_STATUS_PASS: missing/same sources, initial queue, valid "
+              "results, stale results, identical files, late completion "
+              "cancellation, size failure, closed sources");
+    return 0;
+}
 
 static int verifyCursorSynchronization() {
     auto &manager = SettingManager::instance();
@@ -149,6 +403,12 @@ int main(int argc, char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                        config.path());
+    if (app.arguments().contains(QStringLiteral("--status"))) {
+        return verifyComparisonStatus();
+    }
+    if (app.arguments().contains(QStringLiteral("--file-controls"))) {
+        return verifyFullModeFileControls();
+    }
     if (app.arguments().contains(QStringLiteral("--cursor-sync"))) {
         return verifyCursorSynchronization();
     }
@@ -255,7 +515,7 @@ int main(int argc, char **argv) {
     CHECK(first && second && first->count() == 2 && second->count() == 2);
     for (const auto name : {"diff.left.open", "diff.right.open",
                             "diff.left.close", "diff.right.close"}) {
-        CHECK(!dialog->findChild<QToolButton *>(QString::fromLatin1(name)));
+        CHECK(dialog->findChild<QToolButton *>(QString::fromLatin1(name)));
     }
     auto view = dialog->findChild<QHexView *>(QStringLiteral("diff.left.view"));
     CHECK(first->currentIndex() == -1 && second->currentIndex() == -1);

@@ -17,6 +17,8 @@
 
 #include "pluginsystem.h"
 
+#include <algorithm>
+#include <climits>
 #include <limits>
 #include <utility>
 
@@ -76,6 +78,7 @@ struct PluginSystem::DevelopmentPluginSession {
     QTemporaryDir settings;
     QPointer<IWingPluginBase> plugin;
     bool stopRequested = false;
+    bool discardDeviceDocuments = false;
 };
 
 int PluginSystem::DocumentHandlePool::acquire() {
@@ -101,6 +104,13 @@ PluginSystem::PluginFileContext::PluginFileContext(
 
 PluginSystem::PluginFileContext::~PluginFileContext() {
     m_handlePool->release(fid);
+}
+
+QVector<QSharedPointer<PluginSystem::PluginFileContext>>::const_iterator
+PluginSystem::PluginFile::findHandle(int handle) const {
+    return std::find_if(
+        contexts.cbegin(), contexts.cend(),
+        [handle](const auto &context) { return context->fid == handle; });
 }
 
 PluginSystem::PluginSystem() : QObject() {
@@ -1349,13 +1359,14 @@ bool PluginSystem::switchDocument(const QObject *sender, int handle) {
         return false;
     }
 
+    auto owner = m_plgviewMap.find(plg);
+    if (owner == m_plgviewMap.end()) {
+        return true;
+    }
     if (handle < 0) {
-        m_plgviewMap[plg].currentFID = -1;
-    } else {
-        auto ctx = pluginContextById(plg, handle);
-        if (ctx) {
-            m_plgviewMap[plg].currentFID = handle;
-        }
+        owner->currentFID = -1;
+    } else if (owner->findHandle(handle) != owner->contexts.cend()) {
+        owner->currentFID = handle;
     }
     return true;
 }
@@ -1382,7 +1393,7 @@ bool PluginSystem::raiseDocument(const QObject *sender, int handle) {
         }
     } else {
         auto ctx = pluginContextById(plg, handle);
-        if (ctx) {
+        if (ctx && ctx->view) {
             ctx->view->raise();
             return true;
         }
@@ -1493,133 +1504,69 @@ bool PluginSystem::setAddressBase(const QObject *sender, quintptr base) {
 }
 
 bool PluginSystem::beginMarco(const QObject *sender, const QString &txt) {
-    auto plg = checkPluginAndReport(sender, __func__);
-    if (plg == nullptr) {
+    auto *plugin = checkPluginAndReport(sender, __func__);
+    const auto context = currentPluginContext(plugin);
+    if (!context || !context->view) {
         return false;
     }
 
-    auto fid = m_plgviewMap[plg].currentFID;
-    if (fid < 0) {
-        return false;
+    auto binding = m_viewBindings.find(context->view);
+    Q_ASSERT(binding != m_viewBindings.end());
+    auto &undo = binding->undoStackPlg;
+    auto title = txt.trimmed();
+    if (title.isEmpty()) {
+        title = getPluginID(plugin);
     }
-
-    auto r = pluginContextById(plg, fid);
-    if (r) {
-        auto &u = m_viewBindings[r->view];
-
-        auto rtxt = txt.trimmed();
-        if (rtxt.isEmpty()) {
-            rtxt = m_pinfos.value(plg).id;
-        }
-
-        if (u.undoStackPlg.isEmpty()) {
-            u.undoStackPlg.append(qMakePair(new QUndoCommand(rtxt), plg));
-        } else {
-            u.undoStackPlg.append(qMakePair(
-                new QUndoCommand(rtxt, u.undoStackPlg.last().first), plg));
-        }
-    }
+    auto *parent = undo.isEmpty() ? nullptr : undo.last().first;
+    undo.append(qMakePair(new QUndoCommand(title, parent), plugin));
     return true;
 }
 
 bool PluginSystem::endMarco(const QObject *sender) {
-    auto plg = checkPluginAndReport(sender, __func__);
-    if (plg == nullptr) {
+    auto *plugin = checkPluginAndReport(sender, __func__);
+    const auto context = currentPluginContext(plugin);
+    if (!context || !context->view) {
         return false;
     }
 
-    auto fid = m_plgviewMap[plg].currentFID;
-    if (fid < 0) {
+    auto binding = m_viewBindings.find(context->view);
+    Q_ASSERT(binding != m_viewBindings.end());
+    auto &undo = binding->undoStackPlg;
+    if (undo.isEmpty() || undo.last().second != plugin) {
         return false;
     }
-
-    auto r = pluginContextById(plg, fid);
-    if (r) {
-        auto &u = m_viewBindings[r->view];
-        auto &undo = u.undoStackPlg;
-
-        if (undo.isEmpty()) {
-            return false;
-        } else {
-            auto &l = undo.last();
-            if (l.second != plg) {
-                return false;
-            }
-
-            auto r = std::find_if(
-                undo.rbegin(), undo.rend(),
-                [plg](const QPair<QUndoCommand *, IWingPlugin *> &ctx) {
-                    return ctx.second == plg;
-                });
-
-            if (r == undo.rend()) {
-                return false;
-            }
-
-            if (r != undo.rbegin()) {
-                qWarning("Detected an abnormally pushed undo command");
-                undo.erase(r.base(), undo.end());
-            }
-
-            auto cmdl = undo.takeLast();
-            if (undo.isEmpty()) {
-                auto e = pluginCurrentEditor(plg);
-                if (e == nullptr) {
-                    return false;
-                }
-                auto doc = e->hexEditor()->document();
-                doc->pushMakeUndo(cmdl.first);
-                return true;
-            }
-            return true;
-        }
+    const auto command = undo.takeLast();
+    if (undo.isEmpty()) {
+        context->view->hexEditor()->document()->pushMakeUndo(command.first);
     }
-    return false;
-}
-
-bool PluginSystem::isMacroEmpty(const QObject *sender) {
-    auto plg = checkPluginAndReport(sender, __func__);
-    if (plg == nullptr) {
-        return true;
-    }
-
-    auto fid = m_plgviewMap[plg].currentFID;
-    if (fid < 0) {
-        return true;
-    }
-
-    auto r = pluginContextById(plg, fid);
-    if (r) {
-        auto &u = m_viewBindings[r->view];
-        auto &undo = u.undoStackPlg;
-        return undo.isEmpty();
-    }
-
     return true;
 }
 
-bool PluginSystem::resetMarco(const QObject *sender) {
-    auto plg = checkPluginAndReport(sender, __func__);
-    if (plg == nullptr) {
-        return false;
-    }
-
-    auto fid = m_plgviewMap[plg].currentFID;
-    if (fid < 0) {
-        return false;
-    }
-
-    auto r = pluginContextById(plg, fid);
-    if (r) {
-        auto &u = m_viewBindings[r->view];
-        auto &undo = u.undoStackPlg;
-        if (!undo.isEmpty()) {
-            delete undo.first().first;
-            undo.clear();
-        }
+bool PluginSystem::isMacroEmpty(const QObject *sender) {
+    const auto context =
+        currentPluginContext(checkPluginAndReport(sender, __func__));
+    if (!context || !context->view) {
         return true;
     }
-    return false;
+    const auto binding = m_viewBindings.constFind(context->view);
+    Q_ASSERT(binding != m_viewBindings.cend());
+    return binding->undoStackPlg.isEmpty();
+}
+
+bool PluginSystem::resetMarco(const QObject *sender) {
+    const auto context =
+        currentPluginContext(checkPluginAndReport(sender, __func__));
+    if (!context || !context->view) {
+        return false;
+    }
+    auto binding = m_viewBindings.find(context->view);
+    Q_ASSERT(binding != m_viewBindings.end());
+    auto &undo = binding->undoStackPlg;
+    if (!undo.isEmpty()) {
+        delete undo.first().first;
+        undo.clear();
+    }
+    return true;
 }
 
 bool PluginSystem::writeInt8(const QObject *sender, qsizetype offset,
@@ -2545,31 +2492,16 @@ int PluginSystem::closeCurrent(const QObject *sender) {
         return ErrFile::Error;
     }
 
-    auto handle = m_plgviewMap[plg].currentFID;
-    auto view = closeHandle(plg, handle);
-    if (view) {
-        PluginSystem::instance().dispatchPluginFileClosedEvent(
-            plg, m_win->getEditorViewFileType(view), view->fileNameUrl(),
-            handle);
-        return WingHex::ErrFile::Success;
-    }
-    return ErrFile::Error;
+    const auto owner = m_plgviewMap.constFind(plg);
+    return owner != m_plgviewMap.cend() && releaseHandle(plg, owner->currentFID)
+               ? ErrFile::Success
+               : ErrFile::Error;
 }
 
 bool PluginSystem::isFileOpened(const QObject *sender, int handle) {
-    auto *plugin = checkPluginAndReport(sender, __func__);
-    if (!plugin || handle < 0) {
-        return false;
-    }
-    const auto owner = m_plgviewMap.constFind(plugin);
-    if (owner == m_plgviewMap.cend()) {
-        return false;
-    }
-    return std::any_of(owner->contexts.cbegin(), owner->contexts.cend(),
-                       [handle](const auto &context) {
-                           return context->fid == handle && context->view &&
-                                  !context->view->isClosed();
-                       });
+    const auto context =
+        pluginContextById(checkPluginAndReport(sender, __func__), handle);
+    return context && context->view && !context->view->isClosed();
 }
 
 QList<QUrl> PluginSystem::openedFiles(const QObject *sender) {
@@ -2586,7 +2518,8 @@ QList<QUrl> PluginSystem::openedFiles(const QObject *sender) {
     QList<QUrl> files;
     for (const auto &context : r->contexts) {
         auto view = context->view.data();
-        if (view->isClosed() || view->documentType() == DocumentType::InValid) {
+        if (!view || view->isClosed() ||
+            view->documentType() == DocumentType::InValid) {
             continue;
         }
         files.append(view->openedFileUrl());
@@ -2622,21 +2555,8 @@ int PluginSystem::openCurrent(const QObject *sender) {
         return ErrFile::Error;
     }
 
-    auto view = getCurrentPluginView(plg);
-    if (view) {
-        auto id = checkIDPluginAlreadyOpened(plg, view);
-        if (id < 0) {
-            id = assginHandleForOpenPluginView(plg, view);
-            if (id < 0) {
-                return id;
-            }
-            PluginSystem::instance().dispatchPluginFileOpenedEvent(
-                plg, m_win->getEditorViewFileType(view), view->fileNameUrl(),
-                id);
-        }
-        return id;
-    }
-    return ErrFile::Error;
+    auto *view = getCurrentPluginView(plg);
+    return view ? acquireDocumentHandle(plg, view, true) : ErrFile::Error;
 }
 
 int PluginSystem::closeDocument(EditorView *view, bool force) {
@@ -2646,10 +2566,13 @@ int PluginSystem::closeDocument(EditorView *view, bool force) {
     if (!view || view->isClosed()) {
         return ErrFile::NotExist;
     }
+    const QPointer<EditorView> document(view);
     if (!view->processWingEditorViewClosing()) {
         return ErrFile::Permission;
     }
-    return m_win->closeEditor(view, force);
+    return document && document->isDocumentOpen()
+               ? m_win->closeEditor(document, force)
+               : ErrFile::NotExist;
 }
 
 int PluginSystem::closeFile(const QObject *sender, int handle, bool force) {
@@ -2694,8 +2617,15 @@ int PluginSystem::openDocument(const QUrl &file, EditorView **editor) {
     switch (documentUrlType(file)) {
     case DocumentUrlType::File:
         return m_win->openFile(file.toLocalFile(), editor);
-    case DocumentUrlType::Device:
-        return m_win->openExtFile(file.host(), file.path().sliced(1), editor);
+    case DocumentUrlType::Device: {
+        const auto driver = file.host();
+        const auto path = file.path();
+        if (driver.isEmpty() || path.size() <= 1 ||
+            !path.startsWith(QLatin1Char('/'))) {
+            return ErrFile::InvalidFormat;
+        }
+        return m_win->openExtFile(driver, path.sliced(1), editor);
+    }
     case DocumentUrlType::Workspace: {
         auto local = file;
         local.setScheme(QStringLiteral("file"));
@@ -2720,27 +2650,21 @@ int PluginSystem::openFile(const QObject *sender, const QUrl &file) {
     if (!plg) {
         return ErrFile::Error;
     }
+    const QPointer<IWingPlugin> plugin(plg);
     EditorView *view = nullptr;
     const auto result = openDocument(file, &view);
     if (result != ErrFile::Success && result != ErrFile::AlreadyOpened) {
         return result;
     }
-    if (!view) {
+    if (!view || !view->isDocumentOpen()) {
         return result == ErrFile::AlreadyOpened ? result : ErrFile::Error;
     }
-    auto id = checkIDPluginAlreadyOpened(plg, view);
-    if (id >= 0) {
-        return id;
+    const auto handle = plugin && !m_inactivePlugins.contains(plugin.data())
+                            ? acquireDocumentHandle(plugin, view, false)
+                            : ErrFile::Error;
+    if (handle < 0 && result == ErrFile::Success) {
+        m_win->closeEditor(view, true);
     }
-    const auto handle = assginHandleForOpenPluginView(plg, view, false);
-    if (handle < 0) {
-        if (result == ErrFile::Success) {
-            m_win->closeEditor(view, true);
-        }
-        return handle;
-    }
-    dispatchPluginFileOpenedEvent(plg, m_win->getEditorViewFileType(view),
-                                  view->fileNameUrl(), handle);
     return handle;
 }
 
@@ -2896,8 +2820,7 @@ EditorView *PluginSystem::getCurrentPluginView(IWingPlugin *plg) {
         return nullptr;
     }
 
-    auto fid = m_plgviewMap[plg].currentFID;
-    auto ctx = pluginContextById(plg, fid);
+    const auto ctx = currentPluginContext(plg);
     if (ctx) {
         return ctx->view.data();
     }
@@ -2936,40 +2859,45 @@ void PluginSystem::printErrorSummary(const QList<BlockInfo> &info) {
     }
 }
 
-int PluginSystem::assginHandleForOpenPluginView(IWingPlugin *plg,
-                                                EditorView *view, bool select) {
-    if (view && view->isCloneFile()) {
+int PluginSystem::acquireDocumentHandle(IWingPlugin *plugin, EditorView *view,
+                                        bool select) {
+    Q_ASSERT(m_win && plugin && view);
+    if (view->isCloneFile()) {
         view = view->cloneParent();
+        Q_ASSERT(view);
     }
-    if (plg == nullptr || view == nullptr || view->isClosed()) {
+    if (view->isClosed() || m_win->m_closingEditors.contains(view)) {
         return ErrFile::NotExist;
     }
 
-    auto id = checkIDPluginAlreadyOpened(plg, view);
-    if (id >= 0) {
-        if (select) {
-            m_plgviewMap[plg].currentFID = id;
-        }
-        return id;
+    auto owner = m_plgviewMap.find(plugin);
+    if (owner == m_plgviewMap.end()) {
+        return ErrFile::Error;
     }
-    if (!checkPluginCanOpenedFile(plg)) {
+    auto &contexts = owner->contexts;
+    const auto existing = std::find_if(
+        contexts.cbegin(), contexts.cend(),
+        [view](const auto &context) { return context->view == view; });
+    if (existing != contexts.cend()) {
+        return (*existing)->fid;
+    }
+    if (contexts.size() > UCHAR_MAX) {
         return ErrFile::TooManyOpenedFile;
     }
-    auto context =
+    const auto context =
         QSharedPointer<PluginFileContext>::create(m_documentHandlePool);
     const int handle = context->fid;
     if (handle < 0) {
         return ErrFile::TooManyOpenedFile;
     }
     context->view = view;
-
-    auto &file = m_plgviewMap[plg];
-    file.contexts.append(context);
+    contexts.append(context);
     if (select) {
-        file.currentFID = handle;
+        owner->currentFID = handle;
     }
-    bindPluginView(plg, view);
-
+    m_viewBindings[view].linkedplg.append(plugin);
+    dispatchPluginFileOpenedEvent(plugin, m_win->getEditorViewFileType(view),
+                                  view->fileNameUrl(), handle);
     return handle;
 }
 
@@ -3045,43 +2973,12 @@ PluginSystem::checkPluginMetadata(const PluginInfo &meta) {
     return PluginStatus::Valid;
 }
 
-bool PluginSystem::checkPluginCanOpenedFile(IWingPlugin *plg) {
-    if (plg == nullptr) {
-        return false;
-    }
-    return m_plgviewMap[plg].contexts.size() <= UCHAR_MAX;
-}
-
-int PluginSystem::checkIDPluginAlreadyOpened(IWingPlugin *plg,
-                                             EditorView *view) {
-    if (view && view->isCloneFile()) {
-        view = view->cloneParent();
-    }
-    auto &maps = m_plgviewMap[plg].contexts;
-    auto r =
-        std::find_if(maps.begin(), maps.end(),
-                     [view](const QSharedPointer<PluginFileContext> &content) {
-                         return content->view == view;
-                     });
-    if (r != maps.end()) {
-        return (*r)->fid;
-    }
-    return -1;
-}
-
 QList<IWingPlugin *> PluginSystem::boundPluginsForView(EditorView *view) const {
     auto r = m_viewBindings.constFind(view);
     if (r == m_viewBindings.cend()) {
         return {};
     }
     return r->linkedplg;
-}
-
-void PluginSystem::bindPluginView(IWingPlugin *plg, EditorView *view) {
-    auto &plugins = m_viewBindings[view].linkedplg;
-    if (!plugins.contains(plg)) {
-        plugins.append(plg);
-    }
 }
 
 void PluginSystem::releasePluginView(IWingPlugin *plg, EditorView *view) {
@@ -3111,76 +3008,111 @@ void PluginSystem::releasePluginView(IWingPlugin *plg, EditorView *view) {
 
 void PluginSystem::cleanUpEditorViewHandle(EditorView *view) {
     const auto plugins = boundPluginsForView(view);
-    for (auto plg : plugins) {
-        auto &file = m_plgviewMap[plg];
-        file.contexts.removeIf(
-            [this, plg,
-             view](const QSharedPointer<PluginFileContext> &context) {
-                if (context->view != view) {
-                    return false;
-                }
-                if (m_plgviewMap[plg].currentFID == context->fid) {
-                    m_plgviewMap[plg].currentFID = -1;
-                }
-                dispatchPluginFileClosedEvent(
-                    plg, m_win->getEditorViewFileType(view),
-                    view->fileNameUrl(), context->fid);
-                return true;
-            });
+    if (plugins.isEmpty()) {
+        return;
+    }
+    Q_ASSERT(m_win);
+    const auto type = m_win->getEditorViewFileType(view);
+    const auto url = view->fileNameUrl();
+    QList<QPair<QPointer<IWingPlugin>, QSharedPointer<PluginFileContext>>>
+        closed;
+    closed.reserve(plugins.size());
+    for (auto *plugin : plugins) {
+        auto owner = m_plgviewMap.find(plugin);
+        Q_ASSERT(owner != m_plgviewMap.end());
+        auto &contexts = owner->contexts;
+        const auto found = std::find_if(
+            contexts.cbegin(), contexts.cend(),
+            [view](const auto &context) { return context->view == view; });
+        Q_ASSERT(found != contexts.cend());
+        const auto context = *found;
+        contexts.erase(found);
+        if (owner->currentFID == context->fid) {
+            owner->currentFID = -1;
+        }
+        closed.append(qMakePair(QPointer<IWingPlugin>(plugin), context));
     }
     m_viewBindings.remove(view);
+    for (const auto &[plugin, context] : closed) {
+        if (plugin) {
+            dispatchPluginFileClosedEvent(plugin, type, url, context->fid);
+        }
+    }
 }
 
-EditorView *PluginSystem::closeHandle(IWingPlugin *plg, int handle) {
+QSharedPointer<PluginSystem::PluginFileContext>
+PluginSystem::takeHandle(IWingPlugin *plugin, int handle) {
     if (handle < 0) {
-        return nullptr;
+        return {};
     }
-    auto &map = m_plgviewMap[plg];
-    auto &contexts = map.contexts;
-    auto it = std::find_if(
-        contexts.begin(), contexts.end(),
-        [handle](const QSharedPointer<PluginFileContext> &context) {
-            return context->fid == handle;
-        });
-    if (it == contexts.end()) {
-        return nullptr;
+    auto owner = m_plgviewMap.find(plugin);
+    if (owner == m_plgviewMap.end()) {
+        return {};
     }
-    auto view = (*it)->view.data();
-    contexts.erase(it);
-    if (map.currentFID == handle) {
-        map.currentFID = -1;
+    auto &contexts = owner->contexts;
+    const auto found = owner->findHandle(handle);
+    if (found == contexts.cend()) {
+        return {};
     }
-    releasePluginView(plg, view);
-    return view;
+    const auto context = *found;
+    contexts.erase(found);
+    if (owner->currentFID == handle) {
+        owner->currentFID = -1;
+    }
+    releasePluginView(plugin, context->view);
+    return context;
+}
+
+bool PluginSystem::releaseHandle(IWingPlugin *plugin, int handle) {
+    const auto context = takeHandle(plugin, handle);
+    if (!context || !context->view) {
+        return false;
+    }
+    Q_ASSERT(m_win);
+    const auto type = m_win->getEditorViewFileType(context->view);
+    const auto url = context->view->fileNameUrl();
+    dispatchPluginFileClosedEvent(plugin, type, url, handle);
+    return true;
 }
 
 void PluginSystem::dispatchSelectionChangedEvent(
     const QByteArrayList &selections, bool isPreview) {
-    const auto &plgs =
-        m_evplgs[WingHex::IWingPlugin::RegisteredEvent::SelectionChanged];
+    const auto plgs =
+        m_evplgs.value(IWingPlugin::RegisteredEvent::SelectionChanged);
     for (const auto &plg : plgs) {
+        if (!plg || m_inactivePlugins.contains(plg.data())) {
+            continue;
+        }
         plg->eventSelectionChanged(selections, isPreview);
     }
 }
 
 void PluginSystem::dispatchCursorPositionChangedEvent(const QHexPosition &pos) {
-    HexPosition p;
-    p.line = pos.line;
-    p.column = pos.column;
-    p.nibbleindex = pos.nibbleindex;
-    p.lineWidth = pos.lineWidth;
-    const auto &plgs =
-        m_evplgs[WingHex::IWingPlugin::RegisteredEvent::CursorPositionChanged];
+    const auto plgs =
+        m_evplgs.value(IWingPlugin::RegisteredEvent::CursorPositionChanged);
+    if (plgs.isEmpty()) {
+        return;
+    }
+    HexPosition position;
+    position.line = pos.line;
+    position.column = pos.column;
+    position.lineWidth = pos.lineWidth;
+    position.nibbleindex = pos.nibbleindex;
     for (const auto &plg : plgs) {
-        plg->eventCursorPositionChanged(p);
+        if (!plg || m_inactivePlugins.contains(plg.data())) {
+            continue;
+        }
+        plg->eventCursorPositionChanged(position);
     }
 }
 
 void PluginSystem::dispatchFileOpenedEvent(IWingPlugin::FileType type,
                                            const QUrl &newfileName) {
-    const auto &plgs =
-        m_evplgs[WingHex::IWingPlugin::RegisteredEvent::FileOpened];
+    const auto plgs = m_evplgs.value(IWingPlugin::RegisteredEvent::FileOpened);
     for (const auto &plg : plgs) {
+        if (!plg || m_inactivePlugins.contains(plg.data())) {
+            continue;
+        }
         plg->eventPluginFile(IWingPlugin::PluginFileEvent::Opened, type,
                              newfileName, -1, {});
     }
@@ -3188,9 +3120,11 @@ void PluginSystem::dispatchFileOpenedEvent(IWingPlugin::FileType type,
 
 void PluginSystem::dispatchFileClosedEvent(IWingPlugin::FileType type,
                                            const QUrl &fileName) {
-    const auto &plgs =
-        m_evplgs[WingHex::IWingPlugin::RegisteredEvent::FileClosed];
+    const auto plgs = m_evplgs.value(IWingPlugin::RegisteredEvent::FileClosed);
     for (const auto &plg : plgs) {
+        if (!plg || m_inactivePlugins.contains(plg.data())) {
+            continue;
+        }
         plg->eventPluginFile(IWingPlugin::PluginFileEvent::Closed, type, {}, -1,
                              fileName);
     }
@@ -3200,20 +3134,25 @@ void PluginSystem::dispatchFileSavedEvent(IWingPlugin::FileType type,
                                           const QUrl &newfileName,
                                           const QUrl &oldfileName,
                                           bool isExported) {
-    const auto &plgs =
-        m_evplgs[WingHex::IWingPlugin::RegisteredEvent::FileSaved];
+    const auto plgs = m_evplgs.value(IWingPlugin::RegisteredEvent::FileSaved);
+    const auto event = isExported ? IWingPlugin::PluginFileEvent::Exported
+                                  : IWingPlugin::PluginFileEvent::Saved;
     for (const auto &plg : plgs) {
-        plg->eventPluginFile(isExported ? IWingPlugin::PluginFileEvent::Exported
-                                        : IWingPlugin::PluginFileEvent::Saved,
-                             type, oldfileName, -1, newfileName);
+        if (!plg || m_inactivePlugins.contains(plg.data())) {
+            continue;
+        }
+        plg->eventPluginFile(event, type, oldfileName, -1, newfileName);
     }
 }
 
 void PluginSystem::dispatchFileSwitchedEvent(const QUrl &newfileName,
                                              const QUrl &oldfileName) {
-    const auto &plgs =
-        m_evplgs[WingHex::IWingPlugin::RegisteredEvent::FileSwitched];
+    const auto plgs =
+        m_evplgs.value(IWingPlugin::RegisteredEvent::FileSwitched);
     for (const auto &plg : plgs) {
+        if (!plg || m_inactivePlugins.contains(plg.data())) {
+            continue;
+        }
         plg->eventPluginFile(IWingPlugin::PluginFileEvent::Switched,
                              IWingPlugin::FileType::Invalid, oldfileName, -1,
                              newfileName);
@@ -3226,7 +3165,7 @@ void PluginSystem::dispatchAppReadyEvent() {
     }
     const auto listeners =
         m_evplgs.value(IWingPlugin::RegisteredEvent::AppReady);
-    for (auto *plugin : listeners) {
+    for (const auto &plugin : listeners) {
         notifyAppReady(plugin);
     }
 }
@@ -3242,7 +3181,7 @@ void PluginSystem::notifyAppReady(IWingPlugin *plugin) {
 void PluginSystem::dispatchPluginFileOpenedEvent(IWingPlugin *plg,
                                                  IWingPlugin::FileType type,
                                                  const QUrl &fileName, int id) {
-    if (m_evplgs[WingHex::IWingPlugin::RegisteredEvent::PluginFileOpened]
+    if (m_evplgs.value(IWingPlugin::RegisteredEvent::PluginFileOpened)
             .contains(plg)) {
         plg->eventPluginFile(IWingPlugin::PluginFileEvent::PluginOpened, type,
                              fileName, id, {});
@@ -3252,7 +3191,7 @@ void PluginSystem::dispatchPluginFileOpenedEvent(IWingPlugin *plg,
 void PluginSystem::dispatchPluginFileClosedEvent(IWingPlugin *plg,
                                                  IWingPlugin::FileType type,
                                                  const QUrl &fileName, int id) {
-    if (m_evplgs[WingHex::IWingPlugin::RegisteredEvent::PluginFileClosed]
+    if (m_evplgs.value(IWingPlugin::RegisteredEvent::PluginFileClosed)
             .contains(plg)) {
         plg->eventPluginFile(IWingPlugin::PluginFileEvent::PluginClosed, type,
                              {}, id, fileName);
@@ -3260,14 +3199,18 @@ void PluginSystem::dispatchPluginFileClosedEvent(IWingPlugin *plg,
 }
 
 bool PluginSystem::dispatchAppClosingEvent() {
-    const auto &plgs =
-        m_evplgs[WingHex::IWingPlugin::RegisteredEvent::AppClosing];
+    const auto plgs = m_evplgs.value(IWingPlugin::RegisteredEvent::AppClosing);
     for (const auto &plg : plgs) {
+        if (!plg || m_inactivePlugins.contains(plg.data())) {
+            continue;
+        }
         auto ret = plg->eventClosing();
         if (!ret) {
-            Logger::warning(tr("Program shutdown canceled:") +
-                            plg->pluginName() + QStringLiteral(" (") +
-                            getPluginID(plg) + QStringLiteral(")"));
+            if (plg) {
+                Logger::warning(tr("Program shutdown canceled:") +
+                                plg->pluginName() + QStringLiteral(" (") +
+                                getPluginID(plg) + QStringLiteral(")"));
+            }
             if (!ApplicationMode::headless()) {
                 return false;
             }
@@ -3279,9 +3222,12 @@ bool PluginSystem::dispatchAppClosingEvent() {
 void PluginSystem::dispatchHexEditorViewPaintEvent(QPainter *painter,
                                                    QWidget *w,
                                                    HexEditorContext *palette) {
-    const auto &plgs =
-        m_evplgs[WingHex::IWingPlugin::RegisteredEvent::HexEditorViewPaint];
+    const auto plgs =
+        m_evplgs.value(IWingPlugin::RegisteredEvent::HexEditorViewPaint);
     for (const auto &plg : plgs) {
+        if (!plg || m_inactivePlugins.contains(plg.data())) {
+            continue;
+        }
         plg->onPaintHexEditorView(painter, w, palette);
     }
 }
@@ -3421,32 +3367,54 @@ bool PluginSystem::developmentPluginHandledServiceCall() const {
     return runtime && runtime->hasHandledServiceCall();
 }
 
-ScriptPluginResult PluginSystem::stopDevelopmentPlugin() {
-    if (!hasDevelopmentPlugin()) {
-        return {};
-    }
-    auto *plugin = m_developmentSession->plugin.data();
-    auto *runtime = scriptPluginRuntime(plugin);
-    // Editors retain their driver. Never invalidate a live document's device.
-    if (qobject_cast<IWingDevice *>(plugin)) {
-        const auto id = getPluginID(plugin);
-        for (auto *view : EditorView::instances()) {
-            if (view->isClosed() ||
-                view->documentType() != EditorView::DocumentType::Extension) {
-                continue;
-            }
-            if (view->fileNameUrl().host().compare(id, Qt::CaseInsensitive) ==
-                0) {
-                auto message = tr(
-                    "Close the device documents opened by this plugin first.");
-                if (runtime->isPaused()) {
-                    message +=
-                        QLatin1Char(' ') + tr("Resume the debugger first.");
-                }
-                return {ScriptPluginError::Resource, message, {}};
-            }
+namespace {
+QList<QPointer<EditorView>> openDeviceDocuments(const QString &id) {
+    QList<QPointer<EditorView>> documents;
+    for (auto *view : EditorView::instances()) {
+        if (view->isDocumentOpen() &&
+            view->documentType() == EditorView::DocumentType::Extension &&
+            view->fileNameUrl().host().compare(id, Qt::CaseInsensitive) == 0) {
+            documents.append(view);
         }
     }
+    return documents;
+}
+} // namespace
+
+bool PluginSystem::hasDevelopmentDeviceDocuments() const {
+    if (!hasDevelopmentPlugin()) {
+        return false;
+    }
+    auto *device =
+        qobject_cast<IWingDevice *>(m_developmentSession->plugin.data());
+    return device && !openDeviceDocuments(getPluginID(device)).isEmpty();
+}
+
+bool PluginSystem::isDevelopmentDeviceStopping(const QString &id) const {
+    if (!hasDevelopmentPlugin() || !m_developmentSession->stopRequested) {
+        return false;
+    }
+    auto *device =
+        qobject_cast<IWingDevice *>(m_developmentSession->plugin.data());
+    return device && getPluginID(device).compare(id, Qt::CaseInsensitive) == 0;
+}
+
+ScriptPluginResult
+PluginSystem::stopDevelopmentPlugin(bool discardDeviceDocuments) {
+    if (!hasDevelopmentPlugin() || m_developmentSession->stopRequested) {
+        return {};
+    }
+    auto *runtime = scriptPluginRuntime(m_developmentSession->plugin);
+    if (hasDevelopmentDeviceDocuments() &&
+        (!discardDeviceDocuments || !m_win)) {
+        auto message =
+            tr("Close the device documents opened by this plugin first.");
+        if (runtime->isPaused()) {
+            message += QLatin1Char(' ') + tr("Resume the debugger first.");
+        }
+        return {ScriptPluginError::Resource, message, {}};
+    }
+    m_developmentSession->discardDeviceDocuments = discardDeviceDocuments;
     m_developmentSession->stopRequested = true;
     runtime->requestStop();
     return {};
@@ -3462,6 +3430,17 @@ void PluginSystem::pollDevelopmentPlugin() {
         (!m_developmentSession->stopRequested && runtime->active())) {
         QTimer::singleShot(25, this, &PluginSystem::pollDevelopmentPlugin);
         return;
+    }
+
+    if (m_developmentSession->discardDeviceDocuments && m_win &&
+        qobject_cast<IWingDevice *>(plugin)) {
+        runtime->detachDebugger();
+        const auto documents = openDeviceDocuments(getPluginID(plugin));
+        for (const auto &view : documents) {
+            if (view && view->isDocumentOpen()) {
+                m_win->closeEditor(view, true);
+            }
+        }
     }
 
     const bool succeeded = runtime->error().isEmpty();
@@ -3482,10 +3461,15 @@ void PluginSystem::pollDevelopmentPlugin() {
     Q_EMIT sigOnDevelopmentPluginStopped(succeeded);
 }
 
-void PluginSystem::removePluginEvents(IWingPluginBase *plugin) {
-    if (auto *ordinary = qobject_cast<IWingPlugin *>(plugin)) {
-        for (auto &listeners : m_evplgs) {
-            listeners.removeAll(ordinary);
+void PluginSystem::removePluginEvents(IWingPlugin *plugin) {
+    for (auto it = m_evplgs.begin(); it != m_evplgs.end();) {
+        it->removeIf([plugin](const auto &listener) {
+            return !listener || listener == plugin;
+        });
+        if (it->isEmpty()) {
+            it = m_evplgs.erase(it);
+        } else {
+            ++it;
         }
     }
 }
@@ -3496,7 +3480,9 @@ void PluginSystem::deactivatePlugin(IWingPluginBase *plugin) {
     }
     const bool newlyStopped = !m_inactivePlugins.contains(plugin);
     m_inactivePlugins.insert(plugin);
-    removePluginEvents(plugin);
+    if (auto *ordinary = qobject_cast<IWingPlugin *>(plugin)) {
+        removePluginEvents(ordinary);
+    }
     if (!m_unloading && newlyStopped) {
         deactivatePluginDependents(plugin);
     }
@@ -3525,7 +3511,9 @@ void PluginSystem::deactivatePluginDependents(IWingPluginBase *plugin) {
                 continue;
             }
             m_inactivePlugins.insert(it.key());
-            removePluginEvents(it.key());
+            if (auto *ordinary = qobject_cast<IWingPlugin *>(it.key())) {
+                removePluginEvents(ordinary);
+            }
             stopped.enqueue(it->id);
             const auto reason =
                 QStringLiteral("Dependency stopped: %1").arg(id);
@@ -3572,6 +3560,9 @@ void PluginSystem::detachPluginUi(IWingPluginBase *plugin) {
     for (const auto &action : ui.actions) {
         delete action.data();
     }
+    if (qobject_cast<IWingDevice *>(plugin)) {
+        m_win->updateDeviceMenu();
+    }
     if (auto *ordinary = qobject_cast<IWingPlugin *>(plugin)) {
         m_win->m_editorViewWidgets.remove(ordinary);
     }
@@ -3608,57 +3599,19 @@ void PluginSystem::detachPluginUi(IWingPluginBase *plugin) {
     }
 }
 
-void PluginSystem::registerEvents(IWingPlugin *plg) {
-    Q_ASSERT(plg);
-    auto evs = plg->registeredEvents();
-    using FlagInt = decltype(evs)::Int;
-    if (FlagInt(evs) == FlagInt(IWingPlugin::RegisteredEvent::None)) {
-        return;
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::SelectionChanged)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::SelectionChanged].append(plg);
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::CursorPositionChanged)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::CursorPositionChanged].append(
-            plg);
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::FileOpened)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::FileOpened].append(plg);
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::FileSaved)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::FileSaved].append(plg);
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::FileSwitched)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::FileSwitched].append(plg);
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::AppReady)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::AppReady].append(plg);
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::AppClosing)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::AppClosing].append(plg);
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::FileClosed)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::FileClosed].append(plg);
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::PluginFileOpened)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::PluginFileOpened].append(plg);
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::PluginFileClosed)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::PluginFileClosed].append(plg);
-    }
-
-    if (evs.testFlag(IWingPlugin::RegisteredEvent::HexEditorViewPaint)) {
-        m_evplgs[IWingPlugin::RegisteredEvent::HexEditorViewPaint].append(plg);
+void PluginSystem::registerEvents(IWingPlugin *plugin) {
+    Q_ASSERT(plugin);
+    using Event = IWingPlugin::RegisteredEvent;
+    const auto events = plugin->registeredEvents();
+    for (const auto event :
+         {Event::SelectionChanged, Event::CursorPositionChanged,
+          Event::FileOpened, Event::FileSaved, Event::FileSwitched,
+          Event::AppReady, Event::AppClosing, Event::FileClosed,
+          Event::PluginFileOpened, Event::PluginFileClosed,
+          Event::HexEditorViewPaint}) {
+        if (events.testFlag(event)) {
+            m_evplgs[event].append(plugin);
+        }
     }
 }
 
@@ -3724,14 +3677,11 @@ void PluginSystem::applyFunctionTables(QObject *plg) {
     QApplication::sendEvent(plg, &ev);
 }
 
-void PluginSystem::cleanUpPluginHandles(IWingPlugin *plg) {
-    const auto contexts = m_plgviewMap.value(plg).contexts;
-    for (const auto &context : contexts) {
-        closeHandle(plg, context->fid);
-    }
-    m_plgviewMap.remove(plg);
-    for (auto &plugins : m_evplgs) {
-        plugins.removeAll(plg);
+void PluginSystem::cleanUpPluginHandles(IWingPlugin *plugin) {
+    const auto documents = m_plgviewMap.take(plugin);
+    removePluginEvents(plugin);
+    for (const auto &context : documents.contexts) {
+        releasePluginView(plugin, context->view);
     }
 }
 
@@ -3825,10 +3775,6 @@ bool PluginSystem::loadPlugin(IWingPlugin *p, PluginInfo &meta,
         }
         registerEvents(p);
 
-        // prepare for file contenxt
-        m_plgviewMap.insert(p, {});
-        connect(p, &QObject::destroyed, this,
-                [this, p] { cleanUpPluginHandles(p); });
     } catch (const QString &error) {
         Logger::critical(error);
         if (pTr) {
@@ -3884,8 +3830,18 @@ bool PluginSystem::loadPlugin(IWingDevice *p, PluginInfo &meta,
                     ->menu();
             auto action = m_win->newAction(
                 p->supportedFileIcon(), p->supportedFileExtDisplayName(),
-                [p, this]() {
-                    auto file = p->onOpenFileBegin();
+                [device = QPointer<IWingDevice>(p), this]() {
+                    if (!device || !m_win) {
+                        return;
+                    }
+                    const auto ext = getPluginID(device);
+                    if (isDevelopmentDeviceStopping(ext)) {
+                        return;
+                    }
+                    auto file = device->onOpenFileBegin();
+                    if (!device || !m_win || isDevelopmentDeviceStopping(ext)) {
+                        return;
+                    }
                     if (file.isNull()) {
                         return;
                     }
@@ -3897,7 +3853,6 @@ bool PluginSystem::loadPlugin(IWingDevice *p, PluginInfo &meta,
                     }
 
                     EditorView *view = nullptr;
-                    auto ext = getPluginID(p);
                     auto res = m_win->openExtFile(ext, file, &view);
 
                     if (res == ErrFile::AlreadyOpened) {
@@ -3910,6 +3865,7 @@ bool PluginSystem::loadPlugin(IWingDevice *p, PluginInfo &meta,
                     }
                 });
             menu->addAction(action);
+            m_win->updateDeviceMenu();
             m_pluginUiRegistrations[p].actions.append(action);
         }
 
@@ -4176,63 +4132,64 @@ void PluginSystem::destory() {
     m_appReady = false;
 }
 
-EditorView *PluginSystem::pluginCurrentEditor(IWingPlugin *plg) const {
-    if (plg) {
-        auto fid = m_plgviewMap[plg].currentFID;
-        if (fid < 0) {
-            return m_win ? m_win->currentEditor() : nullptr;
-        }
-
-        auto ctx = pluginContextById(plg, fid);
-        if (ctx) {
-            return ctx->view;
-        }
+EditorView *PluginSystem::pluginCurrentEditor(IWingPlugin *plugin) const {
+    if (!plugin) {
+        return nullptr;
     }
-    return nullptr;
+    const auto owner = m_plgviewMap.constFind(plugin);
+    if (owner == m_plgviewMap.cend() || owner->currentFID < 0) {
+        return m_win ? m_win->currentEditor() : nullptr;
+    }
+    const auto found = owner->findHandle(owner->currentFID);
+    return found != owner->contexts.cend() ? (*found)->view.data() : nullptr;
 }
 
 QUndoCommand *PluginSystem::currentUndoCmd(EditorView *view) {
-    if (m_viewBindings.contains(view)) {
-        auto &vb = m_viewBindings[view];
-        auto &undo = vb.undoStackPlg;
-        if (!undo.isEmpty()) {
-            return undo.last().first;
-        }
+    const auto binding = m_viewBindings.constFind(view);
+    if (binding != m_viewBindings.cend() && !binding->undoStackPlg.isEmpty()) {
+        return binding->undoStackPlg.last().first;
     }
     return nullptr;
 }
 
 QSharedPointer<PluginSystem::PluginFileContext>
-PluginSystem::pluginContextById(IWingPlugin *plg, int fid) const {
-    if (fid < 0) {
-        return nullptr;
+PluginSystem::pluginContextById(IWingPlugin *plugin, int handle) const {
+    if (!plugin || handle < 0) {
+        return {};
     }
-    auto &handles = m_plgviewMap[plg].contexts;
-    auto r = std::find_if(handles.begin(), handles.end(),
-                          [fid](const QSharedPointer<PluginFileContext> &d) {
-                              return d->fid == fid;
-                          });
-    if (r == handles.end()) {
-        return nullptr;
+    const auto owner = m_plgviewMap.constFind(plugin);
+    if (owner == m_plgviewMap.cend()) {
+        return {};
     }
-    return *r;
+    const auto found = owner->findHandle(handle);
+    return found != owner->contexts.cend()
+               ? *found
+               : QSharedPointer<PluginFileContext>();
+}
+
+QSharedPointer<PluginSystem::PluginFileContext>
+PluginSystem::currentPluginContext(IWingPlugin *plugin) const {
+    if (!plugin) {
+        return {};
+    }
+    const auto owner = m_plgviewMap.constFind(plugin);
+    if (owner == m_plgviewMap.cend() || owner->currentFID < 0) {
+        return {};
+    }
+    const auto found = owner->findHandle(owner->currentFID);
+    Q_ASSERT(found != owner->contexts.cend());
+    return *found;
 }
 
 int PluginSystem::closeFileHandle(const QObject *sender, int handle) {
     if (!checkThreadAff()) {
         return ErrFile::NotAllowedInNoneGUIThread;
     }
-    auto plg = checkPluginAndReport(sender, __func__);
-    if (!plg) {
+    auto *plugin = checkPluginAndReport(sender, __func__);
+    if (!plugin) {
         return ErrFile::Error;
     }
-    auto view = closeHandle(plg, handle);
-    if (!view) {
-        return ErrFile::NotExist;
-    }
-    dispatchPluginFileClosedEvent(plg, m_win->getEditorViewFileType(view),
-                                  view->fileNameUrl(), handle);
-    return ErrFile::Success;
+    return releaseHandle(plugin, handle) ? ErrFile::Success : ErrFile::NotExist;
 }
 
 DocumentInfo PluginSystem::documentInfo(const QObject *sender, int handle) {

@@ -17,6 +17,20 @@
 
 #include "scriptinfobroswer.h"
 
+#include <QScrollBar>
+#include <QTextCursor>
+#include <QTextDocument>
+
+namespace {
+QString detailField(const QString &label, const QString &value) {
+    if (value.isEmpty()) {
+        return {};
+    }
+    return QStringLiteral("<tr><td valign='top'><b>%1</b></td><td>%2</td></tr>")
+        .arg(label.toHtmlEscaped(), value);
+}
+} // namespace
+
 ScriptInfoBroswer::ScriptInfoBroswer(QWidget *parent) : QTextBrowser(parent) {
     setUndoRedoEnabled(false);
     setOpenLinks(true);
@@ -26,30 +40,48 @@ ScriptInfoBroswer::ScriptInfoBroswer(QWidget *parent) : QTextBrowser(parent) {
 }
 
 void ScriptInfoBroswer::updateData(const ScriptManager::ScriptDirMeta &meta) {
-    this->clear();
     m_icon = meta.icon;
     m_isSys = meta.isSys;
+    const QUrl iconUrl(QStringLiteral("scicon:/repository"));
+    document()->addResource(
+        QTextDocument::ImageResource, iconUrl,
+        loadResource(QTextDocument::ImageResource, iconUrl));
 
-    this->insertHtml(
-        QStringLiteral(R"(<p align="center"><img src="scicon://%1"/></p><p />)")
-            .arg(meta.rawName));
-    this->insertPlainText(tr("Raw name:") + meta.rawName + '\n');
-    this->insertPlainText(tr("Name:") + meta.name + '\n');
-    this->insertPlainText(tr("Author:") + meta.author + '\n');
-    this->insertPlainText(tr("License:") + meta.license + '\n');
-    this->insertPlainText(tr("Context menu:") +
-                          (meta.isContextMenu ? QStringLiteral("true")
-                                              : QStringLiteral("false")) +
-                          '\n');
-    this->insertPlainText(tr("Homepage:"));
-    this->insertHtml(
-        QStringLiteral(R"(<a href="%1">%1</a>)").arg(meta.homepage));
-    auto cursor = this->textCursor();
-    cursor.insertBlock();
-    cursor.setCharFormat({});
-    setTextCursor(cursor);
-    this->insertPlainText(tr("Comment:"));
-    this->insertHtml(meta.comment);
+    auto details = QStringLiteral("<table cellspacing='5'>");
+    details += detailField(tr("Name"), meta.name.toHtmlEscaped());
+    details += detailField(tr("Folder name"), meta.rawName.toHtmlEscaped());
+    details += detailField(tr("Version"), meta.version.toHtmlEscaped());
+    details += detailField(tr("Author"), meta.author.toHtmlEscaped());
+    details += detailField(tr("License"), meta.license.toHtmlEscaped());
+    details += detailField(tr("Context menu"), meta.isContextMenu
+                                                   ? QStringLiteral("true")
+                                                   : QStringLiteral("false"));
+    if (!meta.homepage.isEmpty()) {
+        const auto homepage = meta.homepage.toHtmlEscaped();
+        const QUrl url(meta.homepage);
+        const bool webLink =
+            url.isValid() && (url.scheme() == QStringLiteral("https") ||
+                              url.scheme() == QStringLiteral("http"));
+        details += detailField(
+            tr("Homepage"),
+            webLink
+                ? QStringLiteral("<a href='%1'>%2</a>")
+                      .arg(QString::fromLatin1(url.toEncoded()).toHtmlEscaped(),
+                           homepage)
+                : homepage);
+    }
+    details += QStringLiteral("</table>");
+    if (!meta.comment.isEmpty()) {
+        details +=
+            QStringLiteral(
+                "<p style='margin-top:6px;margin-bottom:2px'><b>%1</b></p>%2")
+                .arg(tr("Comment").toHtmlEscaped(), meta.comment);
+    }
+    setHtml(QStringLiteral(
+                "<img src='scicon:/repository' width='48' height='48'>%1")
+                .arg(details));
+    moveCursor(QTextCursor::Start);
+    verticalScrollBar()->setValue(0);
 }
 
 QVariant ScriptInfoBroswer::loadResource(int type, const QUrl &name) {

@@ -19,10 +19,10 @@
 #define SCRIPTINGDIALOG_H
 
 #include <QFutureWatcher>
-#include <QHash>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProgressBar>
 #include <QShortcut>
 #include <QStackedWidget>
@@ -41,6 +41,7 @@
 #include "class/file/recentfilemanager.h"
 #include "class/settings/thememanager.h"
 #include "control/console/scriptingconsole.h"
+#include "control/editor/editorsaveresult.h"
 #include "control/editor/scripteditor.h"
 #include "control/editor/scriptprojectview.h"
 #include "control/idbtreeview.h"
@@ -51,7 +52,7 @@
 #include "model/dbgcallstackmodel.h"
 #include "model/idbwatchmodel.h"
 
-class ScriptingDialog : public FramelessMainWindow, public EditorsCtl {
+class ScriptingDialog : public FramelessMainWindow {
     Q_OBJECT
 
 private:
@@ -89,8 +90,7 @@ public:
     bool openDocument(const QString &path);
     bool openDocumentWithHistory(const QString &path);
     bool closeProject();
-    ScriptEditor *openFile(const QString &filename, bool *opened = nullptr);
-    bool try2CloseScriptViews(const QList<ScriptEditor *> views);
+    bool try2CloseScriptViews(const QList<ScriptEditor *> &views);
 
     bool about2Close();
     static bool requestStop(ScriptMachine &machine, QWidget *parent);
@@ -145,7 +145,9 @@ private:
                                       ToolButtonIndex index = TOOL_VIEWS);
 
     QMessageBox::StandardButton saveRequest();
-    bool saveEditors(const QString &root);
+    bool saveEditors(const QString &root, bool showSuccess = false);
+    bool saveEditors(const QList<QPointer<ScriptEditor>> &editors,
+                     bool showSuccess);
 
     void startBuild(bool package);
     void finishBuild();
@@ -263,8 +265,10 @@ private:
     ScriptEditor *findEditorView(const QString &filename);
     ScriptEditor *activateScriptFile(const QString &path);
     bool openDocument(const QString &path, bool recordHistory);
-    ScriptEditor *openFileWithFeedback(const QString &filename,
-                                       bool *opened = nullptr);
+    ScriptEditor *
+    openScriptFile(const QString &filename, bool reportAlreadyOpen = true,
+                   const RecentFileManager::RecentInfo *recent = nullptr);
+    void closeRequestedEditor();
 
     void startDebugScript(const QString &fileName);
     QString savedRunTarget();
@@ -284,6 +288,7 @@ private:
     void editorGotoPos(ScriptEditor *editor, int line, int col);
 
 private slots:
+    void updateDebugVariables(LuauDebugger *debugger, int row);
     void goRunFileLine(const QString &file, int lineNr);
 
     void on_newfile();
@@ -384,7 +389,6 @@ private:
     QMenu *m_recentProjectMenu = nullptr;
     RecentFileManager *m_recentProjectHistory = nullptr;
     RecentFileManager *m_recentFileHistory = nullptr;
-    QHash<ScriptEditor *, QUrl> m_recentEditorUrls;
     Ribbon *m_ribbon = nullptr;
     SettingDialog *m_setdialog = nullptr;
 
@@ -397,8 +401,6 @@ private:
     // widgets for debugging
     ScriptingConsole *m_consoleout = nullptr;
     IDBTreeView *m_varshow = nullptr;
-    IDBTreeView *m_gvarshow = nullptr;
-    IDBTreeView *m_upvarshow = nullptr;
     IDBWatchModel *m_watchModel = nullptr;
     DbgCallStackModel *m_callstack = nullptr;
     ObjTreeWidget *m_sym = nullptr;
@@ -410,10 +412,8 @@ private:
     QByteArray m_defaultLayout;
     QByteArray m_savedLayout;
 
-    // EditorsCtl interface
-public:
-    virtual bool save(EditorInfo *info) override;
-    virtual void discard(EditorInfo *info) override;
+    EditorSaveResult saveAndClose(ScriptEditor *editor);
+    void discardAndClose(ScriptEditor *editor);
 };
 
 #endif // SCRIPTINGDIALOG_H

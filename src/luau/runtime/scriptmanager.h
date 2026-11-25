@@ -22,6 +22,7 @@
 
 #include <QCoreApplication>
 #include <QHash>
+#include <QJsonValue>
 
 #include "QWingRibbon/ribbonbuttongroup.h"
 
@@ -35,8 +36,10 @@ public:
     struct ScriptDirMeta {
         QString rawName; // a flag
         QString name;
+        QJsonValue manifestName{QJsonValue::Undefined};
         QIcon icon;
         QString author;
+        QString version;
         QString license;
         QString homepage;
         QString comment;
@@ -65,6 +68,9 @@ public:
 
     ScriptDirMeta usrDirMeta(const QString &cat) const;
     ScriptDirMeta sysDirMeta(const QString &cat) const;
+    ScriptRepository::Result
+    updateUserRepository(const QString &id,
+                         const ScriptRepository::Properties &properties);
 
     static QList<QMenu *> buildUpScriptRunnerContext(RibbonButtonGroup *group,
                                                      QWidget *parent);
@@ -128,6 +134,15 @@ private:
                              QStringList &categories,
                              QHash<QString, ScriptDirMeta> &metadata);
 
+    static ScriptDirMeta
+    directoryMetadata(const ScriptRepository::Repository &repository,
+                      bool isSystem);
+
+    static QList<QMenu *>
+    buildRepositoryMenus(RibbonButtonGroup *group, QWidget *parent,
+                         const QStringList &categories,
+                         const QHash<QString, ScriptDirMeta> &metadata,
+                         const QStringList &hidden, const QIcon &folder);
     static QMenu *buildUpScriptDirMenu(QWidget *parent,
                                        const ScriptDirMeta &meta, bool isSys);
 

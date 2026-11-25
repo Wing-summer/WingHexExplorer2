@@ -70,12 +70,10 @@ private:
     void createPluginStandardMenu(QListWidget *widget);
     void updateDevelopmentPlugin();
     const ScriptPluginPackage *bundleFor(const QListWidget *list) const;
-    void appendPluginOrigin(QListWidget *list, QTextBrowser *details);
 
     void resetChangedList();
     void resetUIChanged();
 
-    void loadPluginInfo(const QListWidgetItem &item, QTextBrowser *details);
     void showPluginDetails(const QListWidgetItem *item, QListWidget *list,
                            QTextBrowser *details);
     void highlightDependencies(const QListWidgetItem *item, bool highlighted);
@@ -89,11 +87,6 @@ private:
     void onDeviceSelectionChanged(QListWidgetItem *current);
     void savePlugins();
     void saveDevices();
-
-private:
-    QString getWrappedText(const QString &content);
-    void appendWrappedText(QTextBrowser *t, const QString &header,
-                           const QString &content);
 
 private slots:
     void onAnchorClicked(const QUrl &url);

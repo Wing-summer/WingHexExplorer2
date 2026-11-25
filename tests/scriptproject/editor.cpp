@@ -46,7 +46,6 @@
 #include "control/editor/scriptprojectview.h"
 #include "control/toast.h"
 #include "dialog/scriptingdialog.h"
-#include "dialog/scriptprojectdialog.h"
 #include "luau/lsp/luaulanguageserver.h"
 #include "luau/plugin/scriptpluginpackage.h"
 #include "luau/scriptbuild.h"
@@ -56,6 +55,15 @@ void require(bool condition, const char *message) {
     if (!condition) {
         throw std::runtime_error(message);
     }
+}
+
+ScriptEditor *findEditor(const QString &path) {
+    const auto &editors = ScriptEditor::instances();
+    const auto editor = std::find_if(
+        editors.cbegin(), editors.cend(), [&path](const ScriptEditor *editor) {
+            return editor->isDocumentOpen() && editor->fileName() == path;
+        });
+    return editor == editors.cend() ? nullptr : *editor;
 }
 
 void writeFile(const QString &path, const QByteArray &bytes) {
@@ -337,11 +345,12 @@ int main(int argc, char **argv) {
     const auto picked = workspace.filePath("picked.luau");
     writeFile(picked, "return {}");
     const auto legacy = workspace.filePath("legacy.luau");
-    writeFile(legacy, "return {}");
+    writeFile(legacy, "-- Recent file fixture\nreturn {}");
     RecentFileManager::RecentInfo legacyHistory;
     legacyHistory.url = QUrl::fromLocalFile(legacy);
     legacyHistory.cursorRow = 1;
     legacyHistory.cursorCol = 4;
+    const QPair<qsizetype, qsizetype> savedLegacyPosition{0, 5};
     auto moduleHistory = legacyHistory;
     moduleHistory.url = QUrl::fromLocalFile(directory.filePath("module.luau"));
     manager.setRecentScriptFiles({legacyHistory, moduleHistory});
@@ -401,7 +410,9 @@ int main(int argc, char **argv) {
         require(rightFraction > 0.32 && rightFraction < 0.47 &&
                     outputFraction > 0.32 && outputFraction < 0.47,
                 "Default pane proportions are unreadable");
-        auto *snippet = window.openFile(luaResource);
+        require(window.openDocument(luaResource),
+                "Cannot open standalone Lua source");
+        auto *snippet = findEditor(luaResource);
         require(snippet && snippet->isScriptMode(),
                 "Standalone Lua source did not use Luau mode");
         const auto entryUrl =
@@ -419,10 +430,15 @@ int main(int argc, char **argv) {
         require(window.openDocument(outside) && window.openDocument(legacy) &&
                     window.openDocumentWithHistory(direct),
                 "Cannot open standalone script fixtures");
+        auto *standaloneEditor = findEditor(legacy);
+        require(standaloneEditor, "Cannot find the standalone script");
+        standaloneEditor->setCursorPos(savedLegacyPosition);
         QTimer::singleShot(50, &window, [&] {
             auto *modal = QApplication::activeModalWidget();
             auto *picker = qobject_cast<QFileDialog *>(modal);
             require(picker, "Missing script file picker");
+            require(picker->directory().absolutePath() == workspace.path(),
+                    "The script picker did not use the last opened directory");
             auto *fileName =
                 picker->findChild<QLineEdit *>(QStringLiteral("fileNameEdit"));
             require(fileName, "Missing script file name field");
@@ -483,9 +499,8 @@ int main(int argc, char **argv) {
         require(configIndex.isValid(),
                 "Project tree omitted an included hidden configuration file");
         view->doubleClicked(configIndex);
-        bool configOpened = false;
-        auto *configEditor = window.openFile(config, &configOpened);
-        require(configEditor && configOpened && !configEditor->isScriptMode() &&
+        auto *configEditor = findEditor(config);
+        require(configEditor && !configEditor->isScriptMode() &&
                     configEditor->editor()->syntaxDefinition().name() ==
                         QStringLiteral("JSON"),
                 "Project tree cannot open the configuration for JSON editing");
@@ -497,7 +512,7 @@ int main(int argc, char **argv) {
         const auto resourceIndex = proxy->mapFromSource(model->index(resource));
         require(resourceIndex.isValid() && window.openDocument(resource),
                 "Project text resource cannot be opened");
-        auto *resourceEditor = window.openFile(resource);
+        auto *resourceEditor = findEditor(resource);
         require(
             resourceEditor && !resourceEditor->isScriptMode() &&
                 !resourceEditor->editor()->completer() &&
@@ -515,7 +530,7 @@ int main(int argc, char **argv) {
                 savedResource.readAll().endsWith("Edited in resource mode\n"),
             "Resource edits did not reach the original file");
         require(!window.openDocument(binaryResource) &&
-                    !window.openFile(binaryResource),
+                    !findEditor(binaryResource),
                 "Binary resource entered the text editor");
         auto *sidebar = projectDock->autoHideDockContainer();
         sidebar->collapseView(false);
@@ -651,7 +666,7 @@ int main(int argc, char **argv) {
         require(bool(ScriptBuild::build(project, bundle, true)),
                 "Cannot build details fixture");
         QTimer::singleShot(50, &window, captureBundle);
-        ScriptProjectDialog::showBundle(bundle, &window);
+        require(window.openDocument(bundle), "Cannot open bundle details");
         ScriptPluginPackage packaged;
         require(
             bool(packaged.load(bundle)) &&
@@ -707,6 +722,10 @@ int main(int argc, char **argv) {
         require(buildStatus->isHidden(), "The build status did not disappear");
         require(window.closeProject(), "Cannot close saved project");
         require(window.about2Close(), "Cannot close editors");
+        require(window.close(), "Cannot close the script window");
+        require(SettingManager::instance().lastUsedScriptPath() ==
+                    artifacts.path(),
+                "The script window did not save the last opened directory");
     }
     const auto projectUrl = QUrl::fromLocalFile(project);
     const auto history = manager.recentScriptProjects();
@@ -715,26 +734,41 @@ int main(int argc, char **argv) {
                 fileHistory[0].url == QUrl::fromLocalFile(picked) &&
                 fileHistory[1].url == QUrl::fromLocalFile(direct) &&
                 fileHistory[2].url == legacyHistory.url &&
-                fileHistory[2].cursorRow == legacyHistory.cursorRow &&
-                fileHistory[2].cursorCol == legacyHistory.cursorCol &&
+                fileHistory[2].cursorRow == savedLegacyPosition.first &&
+                fileHistory[2].cursorCol == savedLegacyPosition.second &&
                 fileHistory[3].url == moduleHistory.url &&
                 fileHistory[3].cursorRow == moduleHistory.cursorRow &&
                 fileHistory[3].cursorCol == moduleHistory.cursorCol,
-            "Only explicitly opened standalone scripts should write history");
+            "Closing a script should update its existing history entry");
     require(!history.isEmpty() && history.front().url == projectUrl &&
                 history.front().isWorkSpace,
             "The project was not saved to workspace history");
+    const QPair<qsizetype, qsizetype> moved{0, 2};
     {
         ScriptingDialog window(
             settings, ScriptingDialog::CloseBehavior::HideWithOpenEditors);
         window.initConsole();
         QAction *projectAction = nullptr;
+        QAction *scriptAction = nullptr;
         for (auto *action : window.findChildren<QAction *>()) {
             if (action->text() == QStringLiteral("example.wluaproj")) {
                 projectAction = action;
-                break;
+            } else if (action->text() == QStringLiteral("legacy.luau")) {
+                scriptAction = action;
             }
         }
+        require(scriptAction, "Missing recent script action");
+        scriptAction->trigger();
+        auto *legacyEditor = findEditor(legacy);
+        require(legacyEditor &&
+                    legacyEditor->cursorPosValue() == savedLegacyPosition,
+                "Reopening a recent script did not restore its cursor");
+        legacyEditor->setCursorPos(moved);
+        scriptAction->trigger();
+        require(findEditor(legacy) == legacyEditor &&
+                    legacyEditor->cursorPosValue() == moved,
+                "Reopening an active script moved its cursor");
+        require(legacyEditor->save(direct), "Cannot save a recent script as");
         require(projectAction && projectAction->font().underline(),
                 "The recent menu did not present the project as a workspace");
         auto *projectMenu = qobject_cast<QMenu *>(projectAction->parent());
@@ -767,14 +801,23 @@ int main(int argc, char **argv) {
         require(view && view->project().path == project &&
                     window.windowTitle().contains(QStringLiteral("Example")),
                 "The recent menu did not reopen the project");
-        const auto entryPath = directory.filePath("main.luau");
-        auto *entryEditor = window.openFile(entryPath);
+        const auto entryPath = view->entryPath();
+        auto *entryEditor = findEditor(entryPath);
         require(entryEditor, "Cannot open the restored entry");
         projectAction->trigger();
-        require(window.openFile(entryPath) == entryEditor,
+        require(findEditor(entryPath) == entryEditor,
                 "Selecting the active project replaced its open editor");
         require(window.about2Close(), "Cannot close reopened editors");
     }
+    const auto updatedHistory = manager.recentScriptFiles();
+    require(updatedHistory.size() == fileHistory.size() &&
+                updatedHistory[1].url == fileHistory[1].url &&
+                updatedHistory[1].cursorRow == moved.first &&
+                updatedHistory[1].cursorCol == moved.second &&
+                updatedHistory[2].url == fileHistory[2].url &&
+                updatedHistory[2].cursorRow == savedLegacyPosition.first &&
+                updatedHistory[2].cursorCol == savedLegacyPosition.second,
+            "Closing a renamed script should update its current path only");
     delete settings;
     std::puts("Project actions, resource editing and history passed");
 }

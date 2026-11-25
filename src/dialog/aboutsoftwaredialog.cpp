@@ -32,11 +32,17 @@ AboutSoftwareDialog::AboutSoftwareDialog(QWidget *parent)
     ui->tbAbout->setMarkdown(data.about);
     ui->tbBaseObj->setMarkdown(readContent(
         QStringLiteral(":/com.wingsummer.winghex/src/components.md")));
-    ui->tbDev->setMarkdown(data.dev);
     ui->lblVersion->setText(qApp->applicationVersion());
 
-    ui->tbLicense->setMarkdown(
-        readContent(QStringLiteral(":/com.wingsummer.winghex/src/LICENSE.md")));
+    // Chinese People Use Bilingual (Chinese-English) Agreements
+    if (LanguageManager::instance().defaultLocale().territory() ==
+        QLocale::Territory::China) {
+        ui->tbLicense->setMarkdown(readContent(
+            QStringLiteral(":/com.wingsummer.winghex/src/LICENSE.md")));
+    } else {
+        ui->tbLicense->setMarkdown(
+            readContent(QStringLiteral(":/com.wingsummer.winghex/LICENSE")));
+    }
 
     m_dialog = new FramelessDialogBase(parent);
     m_dialog->buildUpContent(this);

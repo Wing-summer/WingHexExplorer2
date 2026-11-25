@@ -24,17 +24,16 @@
 #include <QList>
 #include <QPair>
 #include <QPoint>
+#include <QUrl>
 
 #include "Qt-Advanced-Docking-System/src/DockWidget.h"
 
 #include "codeedit.h"
-#include "editorinfo.h"
+#include "editorsaveresult.h"
 #include "lspeditorinterface.h"
 #include "luau/lsp/semantictokensvisitor.h"
 
-class ScriptEditor final : public ads::CDockWidget,
-                           public LspEditorInterace,
-                           public EditorInfo {
+class ScriptEditor final : public ads::CDockWidget, public LspEditorInterace {
     Q_OBJECT
 
 public:
@@ -45,6 +44,7 @@ public:
     CodeEdit *editor() const;
     QString fileName() const;
     bool isModified() const;
+    bool isDocumentOpen() const;
 
     inline bool isScriptMode() const { return m_mode == Mode::Script; }
 
@@ -65,9 +65,10 @@ public:
 
 public:
     virtual bool isStateSaveEnabled() const override;
-    virtual QIcon editorIcon() const override;
-    virtual QString infoFileName() const override;
-    virtual QString infoTooltip() const override;
+    QIcon editorIcon() const;
+    QString infoFileName() const;
+    QString infoTooltip() const;
+    QString infoPath() const;
 
 public:
     virtual lsp::DocumentUri lspFileNameURL() const override;
@@ -93,6 +94,7 @@ public slots:
     bool openFile(const QString &filename);
 
     bool save(const QString &path = QString());
+    EditorSaveResult saveWithResult(const QString &path = {});
     bool reload();
 
     void find();

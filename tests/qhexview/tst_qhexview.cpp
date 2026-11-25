@@ -7,6 +7,7 @@
 #include <QFontDatabase>
 #include <QImage>
 #include <QLoggingCategory>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QStringEncoder>
 #include <QTableView>
@@ -272,6 +273,93 @@ private slots:
         QCOMPARE(selection.count(), 1);
     }
 
+    void selectionAndPositionNotificationsAreIndependent() {
+        QHexView view;
+        view.setDocument(document());
+        auto *cursor = view.cursor();
+        QSignalSpy position(&view, &QHexView::sigOnCursorLocationChanged);
+        QSignalSpy selection(&view, &QHexView::sigOnCursorSelectionChanged);
+
+        cursor->select(qsizetype(3));
+        QCOMPARE(selection.count(), 1);
+        QCOMPARE(position.count(), 0);
+
+        cursor->clearSelection();
+        cursor->clearSelection();
+        QCOMPARE(selection.count(), 2);
+        QCOMPARE(position.count(), 0);
+
+        cursor->select(0, 4, 1, QHexCursor::SelectionPreview);
+        QCOMPARE(selection.count(), 3);
+        QCOMPARE(position.count(), 1);
+        QCOMPARE(cursor->position().offset(), 4);
+
+        cursor->mergePreviewSelection();
+        QCOMPARE(selection.count(), 4);
+        QCOMPARE(position.count(), 2);
+        QVERIFY(cursor->hasInternalSelection());
+        QVERIFY(!cursor->hasPreviewSelection());
+
+        cursor->moveTo(qsizetype(2), true);
+        QCOMPARE(selection.count(), 5);
+        QCOMPARE(position.count(), 3);
+        QVERIFY(!cursor->hasSelection());
+
+        cursor->select(0, 5, 1, QHexCursor::SelectionPreview);
+        cursor->moveTo(qsizetype(3));
+        QCOMPARE(selection.count(), 7);
+        QCOMPARE(position.count(), 5);
+        QVERIFY(!cursor->hasPreviewSelection());
+    }
+
+    void documentReplacementOnlySignalsForActiveDocument() {
+        QHexCursor otherCursor;
+        QHexView view;
+        const auto original = document();
+        const auto replacement = document();
+        const auto currentCursor = view.cursor();
+        QSignalSpy contents(&view, &QHexView::sigOnDocumentContentsChanged);
+        QSignalSpy position(&view, &QHexView::sigOnCursorLocationChanged);
+
+        view.setDocument(original);
+        view.setDocument(original);
+        QCOMPARE(contents.count(), 1);
+
+        view.setDocument(original, &otherCursor);
+        currentCursor->moveTo(qsizetype(1));
+        QCOMPARE(position.count(), 0);
+        otherCursor.moveTo(qsizetype(3));
+        QCOMPARE(position.count(), 1);
+        QCOMPARE(contents.count(), 1);
+
+        view.setDocument(replacement);
+        QCOMPARE(contents.count(), 2);
+        QVERIFY(original->replace(0, uchar('x')));
+        QCOMPARE(contents.count(), 2);
+        QVERIFY(replacement->replace(0, uchar('y')));
+        QCOMPARE(contents.count(), 3);
+
+        replacement->setHexLineWidth(2);
+        QCOMPARE(position.count(), 2);
+        QCOMPARE(otherCursor.currentLine(), 1);
+        QCOMPARE(otherCursor.position().offset(), 3);
+        QCOMPARE(contents.count(), 3);
+    }
+
+    void scaleNotifiesOnceAndKeepsConfiguredFontSize() {
+        QHexView view;
+        view.setFontSize(12);
+        QSignalSpy scale(&view, &QHexView::sigOnScaleRateChanged);
+        QSignalSpy layout(view.renderer(), &QHexRenderer::sigOnLayoutChanged);
+
+        view.setScaleRate(1.5);
+        view.setScaleRate(1.5);
+        QCOMPARE(scale.count(), 1);
+        QCOMPARE(layout.count(), 1);
+        QCOMPARE(view.fontSize(), qreal(12));
+        QCOMPARE(view.font().pointSizeF(), qreal(18));
+    }
+
     void sharedCursorKeepsOtherViewsConnected() {
         QHexCursor cursor;
         QHexView first, second;
@@ -305,6 +393,44 @@ private slots:
         QCOMPARE(documentChanges.count(), 0);
         QCOMPARE(layout.count(), 3);
         QCOMPARE(repaint.count(), 2);
+    }
+
+    void contentChangesUseDedicatedSignal() {
+        QHexView view;
+        auto doc = QSharedPointer<QHexDocument>(
+            QHexDocument::fromInternalBuffer(false));
+        view.resize(320, 80);
+        view.setDocument(doc);
+        view.show();
+        QApplication::processEvents();
+
+        QSignalSpy contents(doc.data(), &QHexDocument::sigOnContentsChanged);
+        QSignalSpy documentChanges(doc.data(),
+                                   &QHexDocument::sigOnDocumentChanged);
+        QVERIFY(doc->insert(0, QByteArray(4096, 'x')));
+        QCOMPARE(contents.count(), 1);
+        QCOMPARE(documentChanges.count(), 0);
+        QTRY_VERIFY(view.verticalScrollBar()->maximum() > 0);
+
+        QVERIFY(
+            doc->Insert(view.cursor(), doc->length(), QByteArray("abc"), 1));
+        QCOMPARE(contents.count(), 2);
+        QCOMPARE(documentChanges.count(), 0);
+        doc->undo();
+        QCOMPARE(contents.count(), 3);
+        QCOMPARE(documentChanges.count(), 0);
+        doc->redo();
+        QCOMPARE(contents.count(), 4);
+        QCOMPARE(documentChanges.count(), 0);
+
+        QVERIFY(doc->remove(0, doc->length()));
+        QCOMPARE(contents.count(), 5);
+        QCOMPARE(documentChanges.count(), 0);
+        QTRY_COMPARE(view.verticalScrollBar()->maximum(), 0);
+
+        QVERIFY(doc->setBaseAddress(0x1000));
+        QCOMPARE(contents.count(), 5);
+        QCOMPARE(documentChanges.count(), 1);
     }
 
     void metadataStaysWithinDocumentAndUpdates() {

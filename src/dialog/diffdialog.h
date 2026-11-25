@@ -51,9 +51,12 @@ public:
     enum Side { Left, Right, SideCount };
 
     bool openFile(const QString &path, Side side = Side::Left);
+    bool selectEditor(EditorView *editor, Side side = Side::Left);
 
 signals:
     void sigOnSettingsRequested();
+    void sigOnOpenFileRequested(DiffDialog::Side side);
+    void sigOnCloseFileRequested(EditorView *editor);
 
 private:
     enum PaneLayout { SideBySide, Stacked, LayoutCount };
@@ -66,6 +69,15 @@ private:
         Cancelled,
         Stale,
         Failed
+    };
+
+    enum class Invalidation {
+        None,
+        SourcesChanged,
+        ContentsChanged,
+        SourceClosed,
+        FileChanged,
+        SourceReloaded
     };
 
     inline static constexpr Side oppositeSide(Side side) {
@@ -137,16 +149,18 @@ private:
     void buildStatusBar();
     void reloadSettings();
     void refreshCandidates();
-    void bindSource(Side side);
+    void bindSource(Side side,
+                    Invalidation reason = Invalidation::SourcesChanged);
     void openSource(Side side);
     void closeSource(Side side);
-    void invalidate(const QString &reason);
+    void invalidate(Invalidation reason);
     void start();
     void cancel();
     void tick();
     void updateControls();
     void updateComparisonState();
-    void requestComparison(const QString &reason);
+    QString comparisonStatus() const;
+    void requestComparison(Invalidation reason);
     void queueComparison();
     void tryRecompare();
     void setAutoCompare(bool enabled);
@@ -217,6 +231,8 @@ private:
     quint64 m_selected = 0;
     quint64 m_lastCount = 0;
     Phase m_phase = Phase::Idle;
+    Phase m_waitingPhase = Phase::Idle;
+    Invalidation m_invalidation = Invalidation::None;
     Side m_cursorSide = Side::Left;
     bool m_hasCompared = false;
     bool m_recomparePending = false;
@@ -225,6 +241,6 @@ private:
     bool m_scrolling = false;
     bool m_syncingCursor = false;
     qint64 m_durationMs = 0;
-    QString m_finalStatus;
+    QString m_failureMessage;
 };
 #endif

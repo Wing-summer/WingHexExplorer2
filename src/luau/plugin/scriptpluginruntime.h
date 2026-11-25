@@ -52,6 +52,7 @@ public:
 public:
     ScriptPluginResult prepare(LuauDebugger *debugger = nullptr);
     void requestStop();
+    void detachDebugger();
 
     bool isPaused() const;
     bool initialize(const QSettings *settings);
@@ -167,6 +168,7 @@ private:
     bool m_eventScheduled = false;
     bool m_active = false;
     bool m_busy = false;
+    bool m_stopRequested = false;
     bool m_initialized = false;
     bool m_exportsFrozen = false;
     bool m_handledServiceCall = false;

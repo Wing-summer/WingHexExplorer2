@@ -24,24 +24,32 @@
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
 #include "luau/runtime/scriptmanager.h"
+#include "scriptrepositorypropertiesdialog.h"
 #include "utilities.h"
 
 namespace {
 enum CategoryRole { MetadataRole = Qt::UserRole, SavedCheckStateRole };
 
-void appendCategory(QListWidget &list, const ScriptManager::ScriptDirMeta &meta,
-                    bool hidden) {
+void setCategoryMetadata(QListWidgetItem &item,
+                         const ScriptManager::ScriptDirMeta &meta) {
     auto name = meta.name;
     if (meta.isEmptyDir) {
         name.append(' ').append(ScriptSettingDialog::tr("[Empty]"));
     }
     using Icon = ThemeManager::StandardIcon;
-    auto *item = new QListWidgetItem(
-        ThemeManager::instance().standardIcon(
-            meta.isSys ? Icon::ScriptFolder : Icon::UserScriptFolder),
-        name, &list);
+    item.setText(name);
+    item.setIcon(meta.icon.isNull() ? ThemeManager::instance().standardIcon(
+                                          meta.isSys ? Icon::ScriptFolder
+                                                     : Icon::UserScriptFolder)
+                                    : meta.icon);
+    item.setData(MetadataRole, QVariant::fromValue(meta));
+}
+
+void appendCategory(QListWidget &list, const ScriptManager::ScriptDirMeta &meta,
+                    bool hidden) {
+    auto *item = new QListWidgetItem(&list);
+    setCategoryMetadata(*item, meta);
     const auto state = hidden ? Qt::Unchecked : Qt::Checked;
-    item->setData(MetadataRole, QVariant::fromValue(meta));
     item->setData(SavedCheckStateRole, int(state));
     item->setCheckState(state);
 }
@@ -76,6 +84,8 @@ ScriptSettingDialog::ScriptSettingDialog(QWidget *parent)
             &ScriptSettingDialog::saveCategories);
     connect(ui->listWidget, &QListWidget::currentItemChanged, this,
             &ScriptSettingDialog::updateCategoryDetails);
+    connect(ui->editProperties, &QPushButton::clicked, this,
+            &ScriptSettingDialog::editSelectedProperties);
     createCategoryMenu();
 }
 
@@ -118,11 +128,35 @@ void ScriptSettingDialog::loadData() {
 
 void ScriptSettingDialog::updateCategoryDetails(QListWidgetItem *item) {
     if (!item) {
+        ui->editProperties->setEnabled(false);
         ui->textBrowser->clear();
         return;
     }
-    ui->textBrowser->updateData(
-        item->data(MetadataRole).value<ScriptManager::ScriptDirMeta>());
+    const auto metadata =
+        item->data(MetadataRole).value<ScriptManager::ScriptDirMeta>();
+    ui->editProperties->setEnabled(!metadata.isSys);
+    ui->textBrowser->updateData(metadata);
+}
+
+void ScriptSettingDialog::editSelectedProperties() {
+    auto *item = ui->listWidget->currentItem();
+    if (!item) {
+        return;
+    }
+    const auto metadata =
+        item->data(MetadataRole).value<ScriptManager::ScriptDirMeta>();
+    if (metadata.isSys) {
+        return;
+    }
+
+    ScriptRepositoryPropertiesDialog dialog(metadata, this);
+    if (dialog.exec() == QDialog::Accepted) {
+        const QSignalBlocker blocker(ui->listWidget);
+        setCategoryMetadata(
+            *item, ScriptManager::instance().usrDirMeta(metadata.rawName));
+        updateCategoryDetails(item);
+        Q_EMIT sigOnUserRepositoryChanged();
+    }
 }
 
 void ScriptSettingDialog::updateSaveButton() {

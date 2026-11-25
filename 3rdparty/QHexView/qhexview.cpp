@@ -115,14 +115,14 @@ void QHexView::getStatus() {
     Q_EMIT sigOnDocumentSaved(m_document->isDocSaved());
     Q_EMIT sigOnDocumentKeepSize(m_document->isKeepSize());
     Q_EMIT sigOnDocumentLockedFile(m_document->isLocked());
-    Q_EMIT sigOnMetaFgVisibleChanged(m_document->metafgVisible());
-    Q_EMIT sigOnMetaBgVisibleChanged(m_document->metabgVisible());
-    Q_EMIT sigOnMetaCommentVisibleChanged(m_document->metaCommentVisible());
     Q_EMIT sigOnEditableAreaClicked(m_renderer->selectedArea());
 }
 
-void QHexView::establishSignal(QHexDocument *doc) {
+void QHexView::connectDocumentSignals() {
+    auto *doc = m_document.data();
     connect(doc, &QHexDocument::sigOnDocumentChanged, this, &QHexView::refresh);
+    connect(doc, &QHexDocument::sigOnContentsChanged, this,
+            &QHexView::onDocumentContentsChanged);
 
     connect(doc, &QHexDocument::sigOnCanUndoChanged, this,
             &QHexView::sigOnCanUndoChanged);
@@ -130,29 +130,23 @@ void QHexView::establishSignal(QHexDocument *doc) {
             &QHexView::sigOnCanRedoChanged);
     connect(doc, &QHexDocument::sigOnDocumentSaved, this,
             &QHexView::sigOnDocumentSaved);
-    connect(doc, &QHexDocument::sigOnMetaBgVisibleChanged, this, [=](bool b) {
-        Q_EMIT sigOnMetaBgVisibleChanged(b);
-        Q_EMIT sigOnMetaStatusChanged();
-    });
-    connect(doc, &QHexDocument::sigOnMetaFgVisibleChanged, this, [=](bool b) {
-        Q_EMIT sigOnMetaFgVisibleChanged(b);
-        Q_EMIT sigOnMetaStatusChanged();
-    });
-    connect(doc, &QHexDocument::sigOnMetaCommentVisibleChanged, this,
-            [=](bool b) {
-                Q_EMIT sigOnMetaCommentVisibleChanged(b);
-                Q_EMIT sigOnMetaStatusChanged();
-            });
     connect(doc, &QHexDocument::sigOnMetaDataChanged, this,
-            [this] { viewport()->update(); });
+            &QHexView::updateViewport);
     connect(doc, &QHexDocument::sigOnDocumentKeepSize, this,
             &QHexView::sigOnDocumentKeepSize);
     connect(doc, &QHexDocument::sigOnDocumentLockedFile, this,
             &QHexView::sigOnDocumentLockedFile);
-    connect(doc, &QHexDocument::sigOnHexLineWidthChanged, this, [this, doc] {
-        m_cursor->setLineWidth(doc->hexLineWidth());
-        refresh();
-    });
+    connect(doc, &QHexDocument::sigOnHexLineWidthChanged, this,
+            &QHexView::onDocumentLineWidthChanged);
+}
+
+void QHexView::connectCursorSignals() {
+    connect(m_cursor, &QHexCursor::sigOnPositionChanged, this,
+            &QHexView::processPosChanged);
+    connect(m_cursor, &QHexCursor::sigOnSelectionChanged, this,
+            &QHexView::onCursorSelectionChanged);
+    connect(m_cursor, &QHexCursor::sigOnInsertionModeChanged, this,
+            &QHexView::onCursorInsertionModeChanged);
 }
 
 void QHexView::adjustLineVisible(qsizetype line) {
@@ -189,6 +183,7 @@ QHexView::QHexView(QWidget *parent)
     m_fontSize = qApp->font().pointSizeF();
     f.setPointSizeF(m_fontSize);
     m_cursor = new QHexCursor(this);
+    connectCursorSignals();
 
     this->setFont(f);
 
@@ -233,7 +228,7 @@ bool QHexView::setRenderer(QHexRenderer *renderer) {
     connect(renderer, &QHexRenderer::sigOnLayoutChanged, this,
             &QHexView::refresh);
     connect(renderer, &QHexRenderer::sigOnRepaintRequested, this,
-            [this] { viewport()->update(); });
+            &QHexView::updateViewport);
 
     if (previous) {
         previous->deleteLater();
@@ -243,51 +238,48 @@ bool QHexView::setRenderer(QHexRenderer *renderer) {
     return true;
 }
 
-// modified by wingsummer
 void QHexView::setDocument(const QSharedPointer<QHexDocument> &document,
                            QHexCursor *cursor) {
-    // modified by wingsummer
     if (!document) {
         return;
     }
-
-    // Only remove this view's connections. Cursors may be shared by views.
-    if (m_document) {
-        disconnect(m_document.data(), nullptr, this, nullptr);
+    const bool documentChanged = m_document != document;
+    const bool cursorChanged = cursor && m_cursor != cursor;
+    if (!documentChanged && !cursorChanged) {
+        return;
     }
-    if (m_cursor) {
+
+    if (documentChanged) {
+        if (m_document) {
+            disconnect(m_document.data(), nullptr, this, nullptr);
+        }
+        m_document = document;
+        connectDocumentSignals();
+    }
+    if (cursorChanged) {
+        // Other views may still be using this cursor.
         disconnect(m_cursor, nullptr, this, nullptr);
-    }
-
-    m_document = document;
-    if (cursor) {
         m_cursor = cursor;
+        connectCursorSignals();
     }
     m_cursor->setLineWidth(m_document->hexLineWidth());
 
     if (m_renderer) {
-        m_renderer->switchDoc(m_document.data());
-        m_renderer->setCursor(m_cursor);
+        if (documentChanged) {
+            m_renderer->switchDoc(m_document.data());
+        }
+        if (cursorChanged) {
+            m_renderer->setCursor(m_cursor);
+        }
+        refresh();
     } else {
         setRenderer(new QHexRenderer(m_document.data(), m_cursor,
                                      QFontMetricsF(font()), this));
     }
 
-    establishSignal(m_document.data());
-
-    connect(m_cursor, &QHexCursor::sigOnPositionChanged, this,
-            &QHexView::processPosChanged);
-    connect(m_cursor, &QHexCursor::sigOnSelectionChanged, this, [this] {
-        viewport()->update();
-        processPosChanged();
-        Q_EMIT sigOnCursorSelectionChanged();
-    });
-    connect(m_cursor, &QHexCursor::sigOnInsertionModeChanged, this, [this]() {
-        renderCurrentLine();
-        Q_EMIT sigOnInsertionModeChanged();
-    });
-
-    refresh();
+    if (documentChanged) {
+        Q_EMIT sigOnDocumentContentsChanged();
+    }
 }
 
 void QHexView::resetDocument() {
@@ -661,11 +653,9 @@ bool QHexView::copy(bool hex) {
 qreal QHexView::fontSize() const { return m_fontSize; }
 
 void QHexView::setScaleRate(qreal rate) {
-    if (rate >= 0.2 && rate < 3.01) {
+    if (rate >= 0.2 && rate < 3.01 && m_scaleRate != rate) {
         m_scaleRate = rate;
-        setFontSize(fontSize());
-        adjustScrollBars();
-        update();
+        setFontSize(m_fontSize);
         Q_EMIT sigOnScaleRateChanged();
     }
 }
@@ -690,10 +680,10 @@ void QHexView::setBorderColor(const QColor &newBorderColor) {
 
 void QHexView::setFontSize(qreal size) {
     Q_ASSERT(size > 0);
+    m_fontSize = size;
     auto font = this->font();
-    font.setPointSizeF(size * m_scaleRate);
-    this->setFont(font);
-    this->viewport()->update();
+    font.setPointSizeF(m_fontSize * m_scaleRate);
+    setFont(font);
 }
 
 QColor QHexView::selectionColor() const { return m_renderer->selectionColor(); }
@@ -1101,6 +1091,16 @@ void QHexView::processPosChanged() {
     Q_EMIT sigOnCursorLocationChanged();
 }
 
+void QHexView::onCursorSelectionChanged() {
+    updateViewport();
+    Q_EMIT sigOnCursorSelectionChanged();
+}
+
+void QHexView::onCursorInsertionModeChanged() {
+    renderCurrentLine();
+    Q_EMIT sigOnInsertionModeChanged();
+}
+
 bool QHexView::processAction(QHexCursor *cur, QKeyEvent *e) {
     auto canFlag = !(isReadOnly() || isLocked());
 
@@ -1366,9 +1366,22 @@ bool QHexView::processTextInput(QHexCursor *cur, QKeyEvent *e) {
     return false;
 }
 
+void QHexView::onDocumentContentsChanged() {
+    refresh();
+    Q_EMIT sigOnDocumentContentsChanged();
+}
+
+void QHexView::onDocumentLineWidthChanged() {
+    m_cursor->setLineWidth(m_document->hexLineWidth());
+    refresh();
+    processPosChanged();
+}
+
+void QHexView::updateViewport() { viewport()->update(); }
+
 void QHexView::refresh() {
     adjustScrollBars();
-    viewport()->update();
+    updateViewport();
 }
 
 void QHexView::adjustScrollBars() {

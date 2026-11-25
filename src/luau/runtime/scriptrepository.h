@@ -18,14 +18,17 @@
 #ifndef SCRIPTREPOSITORY_H
 #define SCRIPTREPOSITORY_H
 
+#include <optional>
+
 #include <QByteArray>
+#include <QJsonValue>
 #include <QList>
 #include <QString>
 #include <QStringList>
 
 class ScriptRepository {
 public:
-    enum class Error { None, Read, Json, Metadata };
+    enum class Error { None, Read, Json, Metadata, Image, Write };
 
     struct Entry {
         QString path;
@@ -36,13 +39,24 @@ public:
     struct Repository {
         QString rawName;
         QString name;
+        QJsonValue manifestName{QJsonValue::Undefined};
         QString icon;
         QString author;
+        QString version;
         QString license;
         QString homepage;
         QString comment;
         bool hexmenu = false;
         QList<Entry> entries;
+    };
+
+    struct Properties {
+        // An undefined value removes the name. An absent value keeps it.
+        std::optional<QJsonValue> name;
+        // Select an absolute path inside the repository. An empty value resets
+        // the icon and an absent value keeps it.
+        std::optional<QString> iconSource;
+        bool hexmenu = false;
     };
 
     struct Result {
@@ -64,6 +78,9 @@ public:
     static QString rootForPath(const QString &path,
                                const QStringList &storeRoots);
     static Result read(const QString &root, const QString &locale);
+    static QString iconRelativePath(const QString &root, const QString &path);
+    static Result writeProperties(const QString &root, const QString &locale,
+                                  const Properties &properties);
 };
 
 #endif // SCRIPTREPOSITORY_H

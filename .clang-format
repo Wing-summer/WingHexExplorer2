@@ -76,6 +76,7 @@ IncludeCategories:
   # The generated UI header must stay immediately after the module header.
   - Regex:           '^"ui_'
     Priority:        0
+    SortPriority:    1
     CaseSensitive:   true
   # Lua C API headers must precede all Luau and LuaBridge wrappers.
   - Regex:           '^"(lua|lualib|luacode|luaconf)\.h"$'

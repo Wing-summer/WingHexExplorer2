@@ -48,17 +48,13 @@ LanguageManager::LanguageManager() {
     // English is built in and must work without an external language directory.
     const QLocale english(QStringLiteral("en_US"));
     m_defaultLocale = english;
-    const auto readResource = [](const QString &path) {
-        QFile file(path);
-        if (file.open(QIODevice::ReadOnly)) {
-            return QString::fromUtf8(file.readAll());
-        }
-        qWarning("Cannot read built-in language resource: %s",
-                 qUtf8Printable(path));
-        return QString();
-    };
-    m_data.about = readResource(QStringLiteral(":/i18n/en/about.md"));
-    m_data.dev = readResource(QStringLiteral(":/i18n/en/devs.md"));
+
+    QFile file(QStringLiteral(":/i18n/en/about.md"));
+    if (file.open(QIODevice::ReadOnly)) {
+        m_data.about = QString::fromUtf8(file.readAll());
+    } else {
+        qWarning("Cannot read built-in about language resource");
+    }
 
     const QString langPath =
         qApp->applicationDirPath() + QStringLiteral("/lang");
@@ -165,12 +161,6 @@ bool LanguageManager::unpackTr(const QString &filename, const QLocale &locale,
         return false;
     }
     candidate.about = QString::fromUtf8(archive.extractData(idx));
-
-    idx = archive.findIndex(QStringLiteral("devs.md"));
-    if (idx < 0) {
-        return false;
-    }
-    candidate.dev = QString::fromUtf8(archive.extractData(idx));
 
     data = std::move(candidate);
     return true;

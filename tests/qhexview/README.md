@@ -15,9 +15,9 @@ cmake --build /tmp/wing-qhexview-release
 ctest --test-dir /tmp/wing-qhexview-release --output-on-failure
 ```
 
-覆盖信号重绑定、共享光标、显示通知、标注渲染、多字节光标闪烁、选区、行宽、剪贴板和撤销。
+覆盖信号重绑定、共享光标、内容与文档状态通知分离、显示通知、标注渲染、多字节光标闪烁、选区、行宽、剪贴板和撤销。
 
-Covers signal rebinding, shared cursors, display notifications, metadata rendering, multibyte cursor blinking, selections, line widths, clipboard operations, and undo.
+Covers signal rebinding, shared cursors, separated content and document-state notifications, display notifications, metadata rendering, multibyte cursor blinking, selections, line widths, clipboard operations, and undo.
 
 十六进制数据单元格和数值面板的解码预览共享 `GlyphRenderer`，按实际字形覆盖范围选择字体，并通过 `QGlyphRun` 直接绘制独立字符，避免自动塑形和字体回退。不能将 `QTextLayout::setRawFont()` 与 `QTextLayout::draw()` 连用；Qt 将此组合标记为未定义行为。此路径仅用于逐字符显示二进制数据，不用于整段自然语言排版。
 

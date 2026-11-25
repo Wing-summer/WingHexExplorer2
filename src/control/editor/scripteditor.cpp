@@ -29,6 +29,7 @@
 #include <KSyntaxHighlighting/Repository>
 
 #include "class/file/fileutilities.h"
+#include "class/file/recenthistory.h"
 #include "class/settings/thememanager.h"
 #include "editorlspevent.h"
 #include "luau/lsp/luaulanguageserver.h"
@@ -229,9 +230,14 @@ bool ScriptEditor::openFile(const QString &filename) {
 }
 
 bool ScriptEditor::save(const QString &path) {
+    return bool(saveWithResult(path));
+}
+
+EditorSaveResult ScriptEditor::saveWithResult(const QString &path) {
+    using Status = EditorSaveResult::Status;
     if (isScriptMode() && !path.isEmpty() &&
         !ScriptFiles::isEditableSource(path)) {
-        return false;
+        return {Status::Failed, tr("Unsupported file format.")};
     }
     const auto oldFileName = fileName();
     const auto target = path.isEmpty() ? oldFileName : path;
@@ -239,7 +245,7 @@ bool ScriptEditor::save(const QString &path) {
     if (!path.isEmpty() || document->isModified()) {
         const auto data = m_editor->toPlainText().toUtf8();
         if (data.size() > ScriptLimit) {
-            return false;
+            return {Status::Failed, tr("The file exceeds the size limit.")};
         }
 
         if (!oldFileName.isEmpty()) {
@@ -252,9 +258,19 @@ bool ScriptEditor::save(const QString &path) {
             }
         });
         QSaveFile file(target);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Text) ||
-            file.write(data) != data.size() || !file.commit()) {
-            return false;
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            return {Status::Failed,
+                    tr("Could not open the file for writing. %1")
+                        .arg(file.errorString())};
+        }
+        if (file.write(data) != data.size()) {
+            return {Status::Failed,
+                    tr("Could not write the file. %1").arg(file.errorString())};
+        }
+        if (!file.commit()) {
+            return {
+                Status::Failed,
+                tr("Could not commit the file. %1").arg(file.errorString())};
         }
         updateFilePath(target);
     }
@@ -262,7 +278,7 @@ bool ScriptEditor::save(const QString &path) {
     document->setModified(false);
     processTitle();
     syncDocChange();
-    return true;
+    return {};
 }
 
 bool ScriptEditor::reload() { return openFile(fileName()); }
@@ -396,6 +412,10 @@ bool ScriptEditor::formatCode() {
     return true;
 }
 
+bool ScriptEditor::isDocumentOpen() const {
+    return !isClosed() || dockManager();
+}
+
 bool ScriptEditor::isModified() const {
     return m_editor->document()->isModified();
 }
@@ -467,7 +487,13 @@ QIcon ScriptEditor::editorIcon() const {
 
 QString ScriptEditor::infoFileName() const { return fileName(); }
 
-QString ScriptEditor::infoTooltip() const { return fileName(); }
+QString ScriptEditor::infoTooltip() const {
+    RecentFileManager::RecentInfo info;
+    info.url = QUrl::fromLocalFile(infoPath());
+    return RecentHistory::getDisplayTooltip(info, true);
+}
+
+QString ScriptEditor::infoPath() const { return fileName(); }
 
 void ScriptEditor::focusInEvent(QFocusEvent *event) {
     m_editor->setFocus(event->reason());

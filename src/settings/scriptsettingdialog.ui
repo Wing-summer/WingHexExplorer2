@@ -108,6 +108,12 @@
            <widget class="ScriptInfoBroswer" name="textBrowser"/>
           </item>
           <item>
+           <widget class="QPushButton" name="editProperties">
+            <property name="enabled"><bool>false</bool></property>
+            <property name="text"><string>Edit properties</string></property>
+           </widget>
+          </item>
+          <item>
            <widget class="QPushButton" name="btnSave">
             <property name="enabled">
              <bool>false</bool>

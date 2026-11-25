@@ -19,7 +19,10 @@
 #include "ui_pluginsettingdialog.h"
 
 #include <QDesktopServices>
+#include <QScrollBar>
 #include <QSignalBlocker>
+#include <QTextCursor>
+#include <QTextDocument>
 
 #include "class/file/showinshell.h"
 #include "class/plugin/pluginsystem.h"
@@ -41,6 +44,54 @@ enum ItemRole {
 };
 
 constexpr auto CertificateRole = Qt::UserRole;
+
+QString detailField(const QString &label, const QString &value) {
+    if (value.isEmpty()) {
+        return {};
+    }
+    return QStringLiteral("<tr><td valign='top'><b>%1</b></td><td>%2</td></tr>")
+        .arg(label.toHtmlEscaped(), value);
+}
+
+QString detailLink(const QUrl &url, const QString &text,
+                   const QString &tooltip = {}) {
+    return QStringLiteral("<a href='%1' title='%2'>%3</a>")
+        .arg(QString::fromLatin1(url.toEncoded()).toHtmlEscaped(),
+             tooltip.toHtmlEscaped(), text.toHtmlEscaped());
+}
+
+QString certificateDetails(const QByteArray &id) {
+    if (id.isEmpty()) {
+        return {};
+    }
+
+    auto &certificates = WingCert::instance();
+    const auto certificate = certificates.cert(id);
+    const auto subject = certificate.subjectDisplayName();
+    if (certificates.isSysCert(certificate)) {
+        return detailLink(QUrl(QStringLiteral("cert:/")), subject);
+    }
+
+    const auto file = certificates.certLocation(certificate);
+    if (file.exists()) {
+        return detailLink(QUrl::fromLocalFile(file.absoluteFilePath()),
+                          file.fileName(), subject);
+    }
+    return QString::fromLatin1(id.toHex().toUpper());
+}
+
+QString formatDependencies(const QList<WingHex::WingDependency> &dependencies) {
+    QStringList entries;
+    for (const auto &entry : dependencies) {
+        const auto name = entry.puid.toHtmlEscaped();
+        entries.append(
+            entry.version.isNull()
+                ? name
+                : QStringLiteral("%1 (%2)").arg(
+                      name, entry.version.toString().toHtmlEscaped()));
+    }
+    return entries.join(QStringLiteral("<br>"));
+}
 
 bool isCheckable(const QListWidgetItem *item) {
     return item && item->flags().testFlag(Qt::ItemIsUserCheckable);
@@ -435,8 +486,64 @@ void PluginSettingDialog::showPluginDetails(const QListWidgetItem *item,
         details->clear();
         return;
     }
-    loadPluginInfo(*item, details);
-    appendPluginOrigin(list, details);
+    const auto info = item->data(PluginInfoRole).value<PluginInfo>();
+    const auto name = item->data(PluginNameRole).toString();
+    const auto comment = item->data(PluginCommentRole).toString();
+    const auto *bundle = bundleFor(list);
+
+    const auto title = (name.isEmpty() ? info.id : name).toHtmlEscaped();
+    const auto icon = item->icon().pixmap(28, 28);
+    const QUrl iconUrl(QStringLiteral("wing-plugin-icon:current"));
+    details->document()->addResource(QTextDocument::ImageResource, iconUrl,
+                                     icon);
+    const auto image =
+        icon.isNull()
+            ? QString()
+            : QStringLiteral("<img src='wing-plugin-icon:current'> &nbsp;");
+
+    auto html =
+        QStringLiteral("<h3 style='margin-top:0px;margin-bottom:4px'>%1%2</h3>"
+                       "<table cellspacing='5'>")
+            .arg(image, title);
+    html += detailField(tr("Version"), info.version.toString().toHtmlEscaped());
+    html += detailField(tr("ID"), info.id.toHtmlEscaped());
+    html += detailField(tr("Author"), info.author.toHtmlEscaped());
+    html += detailField(tr("Vendor"), info.vendor.toHtmlEscaped());
+    html += detailField(tr("License"), info.license.toHtmlEscaped());
+    if (!info.url.isEmpty()) {
+        const QUrl url(info.url);
+        html +=
+            detailField(tr("URL"), url.isValid() ? detailLink(url, info.url)
+                                                 : info.url.toHtmlEscaped());
+    }
+    html += detailField(tr("Cert ID"), certificateDetails(info.certID));
+    if (item->data(DevelopmentRole).toBool()) {
+        html += detailField(tr("Source"),
+                            tr("Development project").toHtmlEscaped());
+    } else if (bundle) {
+        html += detailField(tr("Source"), tr("Script bundle").toHtmlEscaped());
+    }
+    html +=
+        detailField(tr("Dependencies"), formatDependencies(info.dependencies));
+    html += QStringLiteral("</table>");
+
+    if (bundle) {
+        html +=
+            ScriptProjectDialog::bundleInfoHtml(*bundle, info.id, info.author);
+    }
+    if (!comment.isEmpty()) {
+        auto escapedComment = comment.toHtmlEscaped();
+        escapedComment.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        escapedComment.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+        html += QStringLiteral(
+                    "<p style='margin-top:8px;margin-bottom:2px'><b>%1</b></p>"
+                    "<p style='margin-top:0px'>%2</p>")
+                    .arg(tr("Comment").toHtmlEscaped(), escapedComment);
+    }
+
+    details->setHtml(html);
+    details->moveCursor(QTextCursor::Start);
+    details->verticalScrollBar()->setValue(0);
 }
 
 void PluginSettingDialog::savePlugins() {
@@ -451,96 +558,6 @@ void PluginSettingDialog::saveDevices() {
     m_devChanged.clear();
     ui->btndevSave->setEnabled(false);
     Q_EMIT optionNeedRestartChanged();
-}
-
-void PluginSettingDialog::loadPluginInfo(const QListWidgetItem &item,
-                                         QTextBrowser *t) {
-    const auto info = item.data(PluginInfoRole).value<PluginInfo>();
-    const auto name = item.data(PluginNameRole).toString();
-    const auto comment = item.data(PluginCommentRole).toString();
-    const auto &dependencies = info.dependencies;
-    t->clear();
-    static auto sep = QStringLiteral(" : ");
-    const auto title = (name.isEmpty() ? info.id : name).toHtmlEscaped();
-    const auto version = info.version.toString().toHtmlEscaped();
-    const auto icon = item.icon().pixmap(28, 28);
-    const QUrl iconUrl(QStringLiteral("wing-plugin-icon:current"));
-    t->document()->addResource(QTextDocument::ImageResource, iconUrl, icon);
-    const auto image =
-        icon.isNull()
-            ? QString()
-            : QStringLiteral("<img src='wing-plugin-icon:current'> &nbsp;");
-    t->setHtml(
-        QStringLiteral("<h2>%1%2</h2><p>%3</p>").arg(image, title, version));
-    appendWrappedText(t, tr("ID"), info.id);
-    appendWrappedText(t, tr("License"), info.license);
-    appendWrappedText(t, tr("Author"), info.author);
-    appendWrappedText(t, tr("Vendor"), info.vendor);
-
-    const auto url = info.url.toHtmlEscaped();
-    if (!url.isEmpty()) {
-        t->append(getWrappedText(
-            tr("URL") + sep + QStringLiteral("<a href=\"") + url +
-            QStringLiteral("\">") + url + QStringLiteral("</a>")));
-    }
-
-    auto certID = info.certID;
-    if (!certID.isEmpty()) {
-        auto &ct = WingCert::instance();
-        auto c = ct.cert(certID);
-        if (ct.isSysCert(c)) {
-            t->append(getWrappedText(
-                tr("Cert ID") + sep +
-                QStringLiteral("<a href=\"cert://\" title=\"") +
-                c.subjectDisplayName() + QStringLiteral("\">") +
-                c.subjectDisplayName() + QStringLiteral("</a>")));
-        } else {
-            auto finfo = ct.certLocation(c);
-            if (finfo.exists()) {
-                auto p = finfo.absoluteFilePath();
-                t->append(getWrappedText(
-                    tr("Cert ID") + sep + QStringLiteral("<a href=\"") +
-                    Utilities::getUrlString(p) + QStringLiteral("\" title=\"") +
-                    c.subjectDisplayName() + QStringLiteral("\">") +
-                    finfo.fileName() + QStringLiteral("</a>")));
-            } else {
-                appendWrappedText(
-                    t, tr("Cert ID"),
-                    QString::fromLatin1(certID.toHex().toUpper()));
-            }
-        }
-    }
-
-    if (!dependencies.isEmpty()) {
-        t->append(getWrappedText(tr("Dependencies") + sep));
-        for (const auto &d : dependencies) {
-            QString dep = QStringLiteral(" - ") + d.puid;
-            if (!d.version.isNull()) {
-                dep.append(':').append(d.version.toString());
-            }
-            t->append(getWrappedText(dep.toHtmlEscaped()));
-        }
-    }
-
-    t->append(getWrappedText({}));
-    if (!comment.isEmpty()) {
-        t->append(getWrappedText(tr("Comment") + sep));
-        t->append(getWrappedText(comment.toHtmlEscaped()));
-    }
-}
-
-QString PluginSettingDialog::getWrappedText(const QString &content) {
-    return QStringLiteral("<a>") + content + QStringLiteral("</a>");
-}
-
-void PluginSettingDialog::appendWrappedText(QTextBrowser *t,
-                                            const QString &header,
-                                            const QString &content) {
-    if (content.isEmpty()) {
-        return;
-    }
-    t->append(QStringLiteral("<a>") + header + QStringLiteral(" : ") +
-              content.toHtmlEscaped() + QStringLiteral("</a>"));
 }
 
 void PluginSettingDialog::onAnchorClicked(const QUrl &url) {
@@ -624,18 +641,4 @@ PluginSettingDialog::bundleFor(const QListWidget *list) const {
         }
     }
     return nullptr;
-}
-
-void PluginSettingDialog::appendPluginOrigin(QListWidget *list,
-                                             QTextBrowser *details) {
-    const auto *item = list->currentItem();
-    const auto *bundle = bundleFor(list);
-    if (item->data(DevelopmentRole).toBool()) {
-        appendWrappedText(details, tr("Source"), tr("Development project"));
-    } else if (bundle) {
-        appendWrappedText(details, tr("Source"), tr("Script bundle"));
-    }
-    if (bundle) {
-        ScriptProjectDialog::appendBundleInfo(details, *bundle);
-    }
 }

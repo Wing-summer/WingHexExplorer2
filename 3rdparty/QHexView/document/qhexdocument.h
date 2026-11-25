@@ -104,6 +104,7 @@ public:
     bool SetBaseAddress(quintptr addr);
 
     bool isMetaDataUnsaved() const;
+    bool isByteDataUnsaved() const;
 
     QUndoCommand *MakeAddBookMark(QUndoCommand *parent, qsizetype pos,
                                   QString comment);
@@ -300,8 +301,10 @@ signals:
 
     void sigOnCanUndoChanged(bool canUndo);
     void sigOnCanRedoChanged(bool canRedo);
+    // Non-byte document state changed.
     void sigOnDocumentChanged();
     void sigOnMetaDataChanged();
+    // Byte content changed.
     void sigOnContentsChanged();
 
 private:

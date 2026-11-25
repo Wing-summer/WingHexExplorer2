@@ -791,7 +791,7 @@ void ScriptPluginRuntime::fail(const QString &message) {
     m_error = message;
     m_active = false;
     m_io->active = false;
-    if (m_resources) {
+    if (m_resources && !m_stopRequested) {
         QTimer::singleShot(0, m_resources.get(), [this] { stop(); });
     }
     qCritical().noquote()
@@ -853,8 +853,16 @@ void ScriptPluginRuntime::revokeIODevice(const QString &handle) {
 }
 
 void ScriptPluginRuntime::requestStop() {
+    m_stopRequested = true;
     if (m_threadData.debugger) {
         m_threadData.debugger->terminate();
+    }
+}
+
+void ScriptPluginRuntime::detachDebugger() {
+    if (m_threadData.debugger) {
+        m_threadData.debugger->detach();
+        m_threadData.debugger = nullptr;
     }
 }
 
@@ -867,10 +875,7 @@ void ScriptPluginRuntime::stop() {
         return;
     }
     // Unload callbacks must not pause while their UI is being removed.
-    if (m_threadData.debugger) {
-        m_threadData.debugger->detach();
-        m_threadData.debugger = nullptr;
-    }
+    detachDebugger();
     if (m_active && m_initialized) {
         call("unload");
     }

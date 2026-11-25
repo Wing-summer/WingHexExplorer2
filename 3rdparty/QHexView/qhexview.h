@@ -161,7 +161,13 @@ public slots:
     void toggleArea();
 
 private:
-    void establishSignal(QHexDocument *doc);
+    void connectDocumentSignals();
+    void connectCursorSignals();
+    void onDocumentLineWidthChanged();
+    void onCursorSelectionChanged();
+    void onCursorInsertionModeChanged();
+    void updateViewport();
+    void onDocumentContentsChanged();
     void refresh();
     static QByteArray clipboardBytes(bool hex);
 
@@ -178,13 +184,9 @@ signals:
     void sigOnEditableAreaClicked(QHexRenderer::Areas area);
     void sigOnInsertionModeChanged();
 
-    void sigOnMetaFgVisibleChanged(bool b);
-    void sigOnMetaBgVisibleChanged(bool b);
-    void sigOnMetaCommentVisibleChanged(bool b);
-    void sigOnMetaStatusChanged();
-
     void sigOnScaleRateChanged();
     void sigOnCopyLimitRaised();
+    void sigOnDocumentContentsChanged();
 
     /*=============================*/
 

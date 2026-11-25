@@ -22,6 +22,7 @@
 #include <memory>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <QFileInfo>
 #include <QFuture>
@@ -29,6 +30,7 @@
 #include <QMutex>
 #include <QSet>
 #include <QStringList>
+#include <QStringView>
 #include <QTextDocument>
 #include <QThread>
 
@@ -38,6 +40,7 @@
 #include "Luau/ToString.h"
 #include "Luau/TypeCheckLimits.h"
 
+#include "class/util/requestgeneration.h"
 #include "lsp.h"
 #include "luau/luaumoduleresolver.h"
 #include "luau/scriptsymbol.h"
@@ -82,6 +85,8 @@ public:
 
 signals:
     void sigOnInitialized();
+    void sigOnSymbolCatalogChanged();
+    void sigOnPluginDefinitionLoadFailed();
     void sigOnPublishDiagnostic(const lsp::DocumentUri &uri,
                                 const QVector<lsp::Diagnostic> &diagnostics,
                                 quint64 revision);
@@ -185,7 +190,7 @@ private:
         }
     }
 
-    void updateDocument(const lsp::DocumentUri &uri, const QString &source,
+    void updateDocument(const lsp::DocumentUri &uri, QString source,
                         std::optional<quint64> revision = std::nullopt);
     void invalidateDocument(const Luau::ModuleName &moduleName);
     void scheduleAnalysis(const lsp::DocumentUri &uri);
@@ -201,26 +206,33 @@ private:
     void clearConfigCache();
 
 private:
-    struct DocumentHandle {
-        lsp::DocumentUri uri;
-        QTextDocument *document = nullptr;
-        std::unique_ptr<QTextDocument> ownedDocument;
+    struct TextSnapshot {
+        inline TextSnapshot() = default;
+        explicit TextSnapshot(QString source);
 
-        inline DocumentHandle() = default;
-        DocumentHandle(lsp::DocumentUri uri, QTextDocument *document);
-        DocumentHandle(lsp::DocumentUri uri,
-                       std::unique_ptr<QTextDocument> document);
-
-        inline explicit operator bool() const { return document != nullptr; }
+        QString text;
+        QList<qsizetype> lineStarts;
+        QStringView line(uint number) const;
+        std::optional<Luau::Position>
+        luauPosition(lsp::Position position) const;
+        lsp::Position lspPosition(Luau::Position position) const;
+        lsp::Range lspRange(const Luau::Location &location) const;
+        qsizetype offset(Luau::Position position) const;
     };
 
-    QTextDocument *getTextDocument(const Luau::ModuleName &moduleName);
-    DocumentHandle
-    getOrCreateTextDocumentFromModuleName(const Luau::ModuleName &name);
+    const TextSnapshot *managedText(const Luau::ModuleName &name) const;
+    const TextSnapshot *moduleText(const Luau::ModuleName &name) const;
+    std::optional<lsp::Location> moduleLocation(const Luau::ModuleName &name,
+                                                const Luau::Location &location);
+    std::optional<lsp::Location>
+    typeReferenceLocation(const Luau::AstTypeReference &reference,
+                          const Luau::Module &module, Luau::Position position,
+                          const lsp::DocumentUri &uri,
+                          const TextSnapshot &text);
 
 private:
     struct DefinitionsFileState {
-        std::unique_ptr<QTextDocument> textDocument;
+        TextSnapshot text;
         Luau::SourceModule sourceModule;
         /// The checked module must be kept alive so that weak_ptr references
         /// in UserDefinedFunctionData::owner (used by type functions) remain
@@ -252,7 +264,6 @@ private:
     QStringList m_developmentDefinitions;
     QStringList m_pluginDefinitionFiles;
     QHash<QString, QString> m_typeDisplayNames;
-    QHash<QString, QList<Symbol>> m_symbolPages;
     QList<Symbol> m_pluginRoots;
     QHash<QString, QList<Symbol>> m_pluginPages;
     QList<Symbol> m_catalogRoots;
@@ -277,20 +288,20 @@ private:
 private:
     // Currently opened files where content is managed by client
     struct CompletionSnapshot {
-        QString source;
         lsp::Position position;
         QVector<lsp::CompletionItem> items;
     };
 
     struct ManagedDocument {
-        std::unique_ptr<QTextDocument> snapshot;
+        TextSnapshot text;
         std::optional<quint64> revision;
-        std::vector<Luau::ModuleName> dirtyDependents;
+        std::unordered_set<Luau::ModuleName> dirtyDependents;
         std::optional<CompletionSnapshot> completion;
-        bool analysisScheduled = false;
+        RequestGeneration::Id analysisTicket = 0;
     };
 
     struct PendingDocument {
+        RequestGeneration::Id ticket;
         QString source;
         std::optional<quint64> revision;
     };
@@ -299,8 +310,11 @@ private:
     std::unordered_map<Luau::ModuleName, ManagedDocument> m_managedFiles;
     QMutex m_pendingDocumentsMutex;
     LSPCancellationToken m_activeAnalysis;
-    QHash<lsp::DocumentUri, std::shared_ptr<PendingDocument>>
-        m_pendingDocuments;
+    QHash<lsp::DocumentUri, PendingDocument> m_pendingDocuments;
+    // Guarded by m_pendingDocumentsMutex.
+    RequestGeneration m_pendingRequests;
+    // Used only on the server thread.
+    RequestGeneration m_analysisRequests;
     QSet<QString> m_definitionModuleDirectories;
     mutable std::unordered_map<QString, Luau::Config> m_configCache{};
 
@@ -369,8 +383,9 @@ private:
     QStringList getComments(const Luau::ModuleName &moduleName,
                             const Luau::Location &node);
 
+    void initializeSymbolCatalog();
     void
-    initializeSymbolCatalog(const WingScriptBind::ScriptSymbolCatalog &plugins);
+    updatePluginSymbols(const WingScriptBind::ScriptSymbolCatalog &plugins);
     void initializeSystemSymbols(const QString &root);
     void configureTypeDisplay(LuauLsp::TypeDisplayOptions &options) const;
     void formatSymbolDeclaration(Symbol &symbol, Luau::TypeId type,
@@ -389,7 +404,11 @@ private:
                                const Luau::ScopePtr scope);
 
 private:
+    enum class DefinitionOrigin { Host, Plugin };
+
     void registerTypes();
+    void loadPluginDefinitions(const QStringList &files);
+    bool loadDefinitionsFromFile(const QString &path, DefinitionOrigin origin);
 
     std::optional<Luau::ModuleInfo>
     resolveStringRequire(const Luau::ModuleInfo *context,

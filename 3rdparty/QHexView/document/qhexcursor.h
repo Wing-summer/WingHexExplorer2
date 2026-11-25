@@ -191,7 +191,7 @@ signals:
 
 private:
     InsertionMode m_insertionmode;
-    quint8 m_lineWidth;
+    quint8 m_lineWidth = 0;
     QHexPosition m_position, m_selection;
 
     SelectionMode m_preMode = SelectionNormal;

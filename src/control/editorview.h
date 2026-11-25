@@ -68,7 +68,6 @@
 #include "class/file/workspacemanager.h"
 #include "class/settings/thememanager.h"
 #include "class/util/cryptographichash.h"
-#include "control/editor/editorinfo.h"
 #include "control/editor/editorviewcontext.h"
 #include "dialog/finddialog.h"
 #include "gotowidget.h"
@@ -80,7 +79,7 @@ using CryptoAlgorithms =
     QVarLengthArray<bool, int(CryptographicHash::Algorithm::NumAlgorithms)>;
 
 // only plugin api can be declared with `private slot`
-class EditorView final : public ads::CDockWidget, public EditorInfo {
+class EditorView final : public ads::CDockWidget {
     Q_OBJECT
     Q_PROPERTY(bool isWorkSpace READ isWorkSpace)
     Q_PROPERTY(bool isNewFile READ isNewFile)
@@ -221,6 +220,7 @@ public:
 
     int cloneIndex() const;
     bool isSaved() const;
+    bool isDocumentOpen() const;
 
     FindResultModel::FindData &findResult();
     QMap<CryptographicHash::Algorithm, QString> &checkSumResult();
@@ -280,6 +280,7 @@ public:
     QString currentView() const;
     void switchView(const QString &id);
     void registerQMenu(QMenu *menu);
+    void unregisterQMenu(QMenu *menu);
 
     QFuture<FindError> findAsync(const FindDialog::Result &result);
     bool isFindBusy() const;
@@ -326,7 +327,7 @@ private:
 
     void setFileNameUrl(const QUrl &fileName);
 
-    void savePluginData();
+    bool savePluginData();
     bool checkHasUnsavedState() const;
 
     void applyFunctionTables(WingHex::WingEditorViewWidget *view);
@@ -663,7 +664,7 @@ private:
     QMap<QString, QByteArray> m_pluginData;
     QMap<CryptographicHash::Algorithm, QString> m_checkSumData;
 
-    bool m_hasRegistered = false;
+    QAction *m_registeredMenuSeparator = nullptr;
     bool m_isNewFile = true;
     bool m_checkSumInvalid = false;
     bool m_cleanUpedPluginData = false;
@@ -690,11 +691,10 @@ private:
 private:
     inline static QList<EditorView *> m_instances;
 
-    // EditorInfo interface
 public:
-    virtual QIcon editorIcon() const override;
-    virtual QString infoFileName() const override;
-    virtual QString infoTooltip() const override;
+    QString infoFileName() const;
+    QString infoTooltip() const;
+    QString infoPath() const;
 
     // QWidget interface
 protected:

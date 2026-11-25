@@ -12,6 +12,7 @@ add_subdirectory("${WING_ROOT}/3rdparty/QHexView" QHexView)
 add_executable(
     diff_tests
     tst_diff.cpp
+    "${WING_ROOT}/src/control/documentchoice.cpp"
     "${WING_ROOT}/src/control/diffrenderer.cpp"
     "${WING_ROOT}/src/class/diff/binarydiff.cpp"
     "${WING_ROOT}/src/class/diff/diffsource.cpp"

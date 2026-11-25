@@ -18,7 +18,10 @@
 #include "idbtreemodel.h"
 
 #include <algorithm>
-#include <functional>
+#include <utility>
+
+#include <QSet>
+#include <QStringList>
 
 #include "luau/luauvariableregistry.h"
 #include "luau/runtime/scriptmachine.h"
@@ -26,28 +29,70 @@
 namespace {
 constexpr int NameColumn = 0;
 constexpr int ValueColumn = 1;
+constexpr int ScopeColumn = 2;
 
-struct VariableLocation {
-    bool found = false;
-    LuauVariable::Ptr owner;
-    LuauVariable::Ptr variable;
-    LuauScope scope;
-    int row = -1;
-};
 } // namespace
 
 IDBTreeModel::IDBTreeModel(QObject *parent) : QAbstractItemModel(parent) {}
 
 void IDBTreeModel::setRoot(LuauVariableRegistry *r, const LuauScope &scope) {
+    m_showScopes = false;
+    m_mergedVariables.clear();
+    m_variableScopes.clear();
     m_root = r;
     m_rootScope = scope;
     refresh();
 }
 
+void IDBTreeModel::setVariableScopes(LuauVariableRegistry *registry,
+                                     const LuauScope &local,
+                                     const LuauScope &upvalue,
+                                     const LuauScope &global) {
+    beginResetModel();
+    m_root = registry;
+    m_rootScope = global;
+    m_showScopes = true;
+    m_proxyMap.clear();
+    m_variableNodes.clear();
+    m_variableScopes.clear();
+    m_mergedVariables = LuauVariableList::create();
+    if (registry) {
+        for (const auto &[scope, label] :
+             {qMakePair(local, tr("Local")), qMakePair(upvalue, tr("Upvalue")),
+              qMakePair(global, tr("Global"))}) {
+            const auto variables = registry->getVariables(scope, false);
+            if (!variables) {
+                continue;
+            }
+            for (const auto &variable : std::as_const(*variables)) {
+                m_mergedVariables->append(variable);
+                m_variableScopes.insert(variable.get(), label);
+            }
+        }
+    }
+    endResetModel();
+}
+
+LuauVariableList IDBTreeModel::rootVariables(bool load) const {
+    return m_showScopes ? m_mergedVariables
+                        : m_root->getVariables(m_rootScope, load);
+}
+
+LuauVariableList IDBTreeModel::pageVariables(const ProxyNode &page,
+                                             bool load) const {
+    return page.owner ? m_root->getVariables(page.scope, load)
+                      : rootVariables(load);
+}
+
 void IDBTreeModel::resetRoot() {
+    beginResetModel();
+    m_proxyMap.clear();
+    m_variableNodes.clear();
+    m_mergedVariables.clear();
+    m_variableScopes.clear();
     m_root = nullptr;
     m_rootScope = LuauScope();
-    refresh();
+    endResetModel();
 }
 
 void IDBTreeModel::updateScope(const LuauScope &scope) {
@@ -58,6 +103,7 @@ void IDBTreeModel::updateScope(const LuauScope &scope) {
 void IDBTreeModel::refresh() {
     beginResetModel();
     m_proxyMap.clear();
+    m_variableNodes.clear();
     auto L = m_rootScope.getLuaState();
     if (m_root && L) {
         m_root->update(ScriptMachine::instance().getThreadAncestors(L));
@@ -74,13 +120,58 @@ void IDBTreeModel::setPageSize(int s) {
     beginResetModel();
     m_pageSize = s;
     m_proxyMap.clear();
+    m_variableNodes.clear();
     endResetModel();
+}
+
+QModelIndex
+IDBTreeModel::createVariableIndex(int row, int column,
+                                  const QModelIndex &parent, void *payload,
+                                  const LuauVariable::Ptr &variable) const {
+    if (!m_showScopes) {
+        return createIndex(row, column, payload);
+    }
+    // Table fields can share registry entries across multiple visible paths.
+    const auto key = qMakePair(parent.internalId(), row);
+    auto it = m_variableNodes.constFind(key);
+    if (it == m_variableNodes.cend()) {
+        auto node = std::make_shared<VariableNode>();
+        node->parent = parent;
+        node->variable = variable;
+        node->payload = payload;
+        it = m_variableNodes.insert(key, std::move(node));
+    }
+    return createIndex(row, column, it.value().get());
+}
+
+void *IDBTreeModel::nodePayload(const QModelIndex &index) const {
+    auto *data = index.internalPointer();
+    if (m_showScopes && data) {
+        return static_cast<VariableNode *>(data)->payload;
+    }
+    return data;
+}
+
+QString IDBTreeModel::variablePath(const QModelIndex &index) const {
+    QStringList names;
+    for (auto item = index; item.isValid(); item = parent(item)) {
+        auto *data = nodePayload(item);
+        if (isProxy(data)) {
+            names.prepend(QString::number(decodeProxy(data)->pageIndex));
+        } else if (auto *variable = decodeVar(data)) {
+            const auto scope = m_variableScopes.value(variable);
+            names.prepend(
+                QStringLiteral("%1:%2").arg(scope, variable->getName()));
+        }
+    }
+    return names.join(QLatin1Char('/'));
 }
 
 QModelIndex IDBTreeModel::index(int row, int column,
                                 const QModelIndex &parent) const {
     if (row < 0 || column < 0 || column >= columnCount(parent) || !m_root ||
-        m_rootScope.getType() == LuauScope::Type::Unknown) {
+        m_rootScope.getType() == LuauScope::Type::Unknown ||
+        (m_showScopes && parent.column() > 0)) {
         return {};
     }
 
@@ -89,9 +180,9 @@ QModelIndex IDBTreeModel::index(int row, int column,
     int pageIndex = 0;
 
     if (!parent.isValid()) {
-        variables = m_root->getVariables(m_rootScope, true);
+        variables = rootVariables(true);
     } else {
-        void *ip = parent.internalPointer();
+        void *ip = nodePayload(parent);
         if (!ip) {
             return {};
         }
@@ -103,13 +194,13 @@ QModelIndex IDBTreeModel::index(int row, int column,
             }
             owner = proxy->owner;
             pageIndex = proxy->pageIndex;
-            variables = m_root->getVariables(proxy->scope, true);
+            variables = pageVariables(*proxy, true);
         } else {
             auto *rawOwner = decodeVar(ip);
             if (!rawOwner || !rawOwner->hasFields()) {
                 return {};
             }
-            owner = getPtrFromRaw(rawOwner);
+            owner = variableAt(parent);
             variables = m_root->getVariables(rawOwner->getScope(), true);
         }
     }
@@ -123,30 +214,33 @@ QModelIndex IDBTreeModel::index(int row, int column,
     const int visibleCount = std::max(0, std::min(m_pageSize, total - start));
 
     if (row < visibleCount) {
-        return createIndex(row, column,
-                           encodeVar(variables->at(start + row).get()));
+        const auto &variable = variables->at(start + row);
+        return createVariableIndex(row, column, parent,
+                                   encodeVar(variable.get()), variable);
     }
 
     if (row == visibleCount && start + visibleCount < total) {
         auto proxy = owner ? getOrCreateProxy(owner, pageIndex + 1)
                            : getOrCreateProxy(m_rootScope, pageIndex + 1);
-        return createIndex(row, column, encodeProxy(proxy.get()));
+        return createVariableIndex(row, column, parent,
+                                   encodeProxy(proxy.get()));
     }
 
     return {};
 }
 
 bool IDBTreeModel::hasChildren(const QModelIndex &parent) const {
-    if (!m_root || m_rootScope.getType() == LuauScope::Type::Unknown) {
+    if (!m_root || m_rootScope.getType() == LuauScope::Type::Unknown ||
+        (m_showScopes && parent.column() > 0)) {
         return false;
     }
 
     if (!parent.isValid()) {
-        auto variables = m_root->getVariables(m_rootScope, true);
+        auto variables = rootVariables(true);
         return variables && !variables->isEmpty();
     }
 
-    void *ip = parent.internalPointer();
+    void *ip = nodePayload(parent);
     if (!ip) {
         return false;
     }
@@ -156,7 +250,7 @@ bool IDBTreeModel::hasChildren(const QModelIndex &parent) const {
         if (!proxy) {
             return false;
         }
-        auto variables = m_root->getVariables(proxy->scope, false);
+        auto variables = pageVariables(*proxy, false);
         if (!variables) {
             return false;
         }
@@ -171,6 +265,11 @@ bool IDBTreeModel::hasChildren(const QModelIndex &parent) const {
 QModelIndex IDBTreeModel::parent(const QModelIndex &child) const {
     if (!child.isValid() || !m_root) {
         return {};
+    }
+
+    if (m_showScopes) {
+        auto *node = static_cast<VariableNode *>(child.internalPointer());
+        return node ? node->parent : QModelIndex();
     }
 
     void *ip = child.internalPointer();
@@ -194,7 +293,7 @@ QModelIndex IDBTreeModel::parent(const QModelIndex &child) const {
         auto parentProxy =
             proxy->owner ? getOrCreateProxy(proxy->owner, proxy->pageIndex - 1)
                          : getOrCreateProxy(m_rootScope, proxy->pageIndex - 1);
-        auto variables = m_root->getVariables(proxy->scope, false);
+        auto variables = pageVariables(*proxy, false);
         if (!variables) {
             return {};
         }
@@ -206,49 +305,8 @@ QModelIndex IDBTreeModel::parent(const QModelIndex &child) const {
         return createIndex(parentShow, 0, encodeProxy(parentProxy.get()));
     }
 
-    auto variable = getPtrFromRaw(decodeVar(ip));
-    if (!variable) {
-        return {};
-    }
-
-    auto rootVariables = m_root->getVariables(m_rootScope, false);
-    if (!rootVariables) {
-        return {};
-    }
-
-    std::function<VariableLocation(const LuauVariableList &,
-                                   const LuauVariable::Ptr &)>
-        locate;
-    locate = [&](const LuauVariableList &variables,
-                 const LuauVariable::Ptr &owner) -> VariableLocation {
-        if (!variables) {
-            return {};
-        }
-
-        const LuauScope scope = owner ? owner->getScope() : m_rootScope;
-        for (int row = 0; row < variables->size(); ++row) {
-            auto current = variables->at(row);
-            if (current.get() == variable.get()) {
-                return {true, owner, current, scope, row};
-            }
-        }
-
-        for (auto &current : *variables) {
-            if (!current || !current->hasFields()) {
-                continue;
-            }
-            auto children = m_root->getVariables(current->getScope(), false);
-            auto found = locate(children, current);
-            if (found.found) {
-                return found;
-            }
-        }
-
-        return {};
-    };
-
-    auto location = locate(rootVariables, {});
-    if (!location.found) {
+    const auto location = findVariable(decodeVar(ip));
+    if (!location.variable) {
         return {};
     }
 
@@ -262,7 +320,7 @@ QModelIndex IDBTreeModel::parent(const QModelIndex &child) const {
 
     auto proxy = location.owner ? getOrCreateProxy(location.owner, pageIndex)
                                 : getOrCreateProxy(m_rootScope, pageIndex);
-    auto variables = m_root->getVariables(location.scope, false);
+    auto variables = pageVariables(*proxy, false);
     if (!variables) {
         return {};
     }
@@ -275,7 +333,8 @@ QModelIndex IDBTreeModel::parent(const QModelIndex &child) const {
 }
 
 int IDBTreeModel::rowCount(const QModelIndex &parent) const {
-    if (!m_root || m_rootScope.getType() == LuauScope::Type::Unknown) {
+    if (!m_root || m_rootScope.getType() == LuauScope::Type::Unknown ||
+        (m_showScopes && parent.column() > 0)) {
         return 0;
     }
 
@@ -283,9 +342,9 @@ int IDBTreeModel::rowCount(const QModelIndex &parent) const {
     int pageIndex = 0;
 
     if (!parent.isValid()) {
-        variables = m_root->getVariables(m_rootScope, true);
+        variables = rootVariables(true);
     } else {
-        void *ip = parent.internalPointer();
+        void *ip = nodePayload(parent);
         if (!ip) {
             return 0;
         }
@@ -296,7 +355,7 @@ int IDBTreeModel::rowCount(const QModelIndex &parent) const {
                 return 0;
             }
             pageIndex = proxy->pageIndex;
-            variables = m_root->getVariables(proxy->scope, true);
+            variables = pageVariables(*proxy, true);
         } else {
             auto *variable = decodeVar(ip);
             if (!variable || !variable->hasFields()) {
@@ -322,7 +381,7 @@ int IDBTreeModel::rowCount(const QModelIndex &parent) const {
 
 int IDBTreeModel::columnCount(const QModelIndex &p) const {
     Q_UNUSED(p);
-    return 2;
+    return m_showScopes ? 3 : 2;
 }
 
 QVariant IDBTreeModel::headerData(int section, Qt::Orientation orientation,
@@ -336,6 +395,8 @@ QVariant IDBTreeModel::headerData(int section, Qt::Orientation orientation,
         return tr("Name");
     case ValueColumn:
         return tr("Value");
+    case ScopeColumn:
+        return m_showScopes ? tr("Scope") : QVariant();
     default:
         return {};
     }
@@ -346,7 +407,7 @@ QVariant IDBTreeModel::data(const QModelIndex &index, int role) const {
         return {};
     }
 
-    void *ip = index.internalPointer();
+    void *ip = nodePayload(index);
     if (!ip) {
         return {};
     }
@@ -366,18 +427,18 @@ QVariant IDBTreeModel::data(const QModelIndex &index, int role) const {
         return {};
     }
 
-    auto variable = getPtrFromRaw(decodeVar(ip));
+    const auto variable = variableAt(index);
     if (!variable) {
         return {};
     }
 
+    if (index.column() == ScopeColumn) {
+        return m_variableScopes.value(variable.get());
+    }
     if (index.column() == NameColumn) {
         return variable->getName();
     }
     if (index.column() == ValueColumn) {
-        if (role == Qt::DecorationRole) {
-            // TODO color type
-        }
         return variable->getValue();
     }
 
@@ -396,7 +457,7 @@ QVariant IDBTreeModel::getVariableIdentifier(const QModelIndex &index) const {
         return {};
     }
 
-    void *ip = index.internalPointer();
+    void *ip = nodePayload(index);
     if (!ip) {
         return {};
     }
@@ -412,18 +473,21 @@ QVariant IDBTreeModel::getVariableIdentifier(const QModelIndex &index) const {
             .arg(info.pageIndex);
     }
 
-    auto variable = getPtrFromRaw(decodeVar(ip));
+    const auto variable = variableAt(index);
     if (!variable) {
         return {};
     }
 
+    if (m_showScopes) {
+        return variablePath(index);
+    }
     return QStringLiteral("var_%1_%2_%3")
         .arg(variable->getScope().getKey())
         .arg(variable->getName(), variable->getType());
 }
 
 bool IDBTreeModel::isProxyNode(const QModelIndex &index) const {
-    return index.isValid() && isProxy(index.internalPointer());
+    return index.isValid() && isProxy(nodePayload(index));
 }
 
 int IDBTreeModel::getPageSize() const { return m_pageSize; }
@@ -434,7 +498,7 @@ IDBTreeModel::getProxyNodeInfo(const QModelIndex &index) const {
         return {};
     }
 
-    auto *proxy = decodeProxy(index.internalPointer());
+    auto *proxy = decodeProxy(nodePayload(index));
     if (!proxy) {
         return {};
     }
@@ -445,8 +509,11 @@ IDBTreeModel::getProxyNodeInfo(const QModelIndex &index) const {
     info.startIndex = proxy->pageIndex * m_pageSize;
     info.ownerIdentifier =
         proxy->owner ? proxy->owner->getName() : proxy->scope.getName();
+    if (m_showScopes) {
+        info.ownerIdentifier = variablePath(index);
+    }
 
-    auto variables = m_root->getVariables(proxy->scope, false);
+    auto variables = pageVariables(*proxy, false);
     if (!variables) {
         info.itemCount = 0;
         return info;
@@ -459,94 +526,61 @@ IDBTreeModel::getProxyNodeInfo(const QModelIndex &index) const {
 
 QModelIndex
 IDBTreeModel::findIndexForOwner(const LuauVariable::Ptr &owner) const {
-    if (!owner || !m_root) {
+    const auto location = findVariable(owner.get());
+    if (!location.variable) {
         return {};
     }
-
-    auto rootVariables = m_root->getVariables(m_rootScope, false);
-    if (!rootVariables) {
-        return {};
-    }
-
-    std::function<VariableLocation(const LuauVariableList &,
-                                   const LuauVariable::Ptr &)>
-        locate;
-    locate = [&](const LuauVariableList &variables,
-                 const LuauVariable::Ptr &parent) -> VariableLocation {
-        if (!variables) {
-            return {};
-        }
-
-        const LuauScope scope = parent ? parent->getScope() : m_rootScope;
-        for (int row = 0; row < variables->size(); ++row) {
-            auto current = variables->at(row);
-            if (current.get() == owner.get()) {
-                return {true, parent, current, scope, row};
-            }
-        }
-
-        for (auto &current : *variables) {
-            if (!current || !current->hasFields()) {
-                continue;
-            }
-            auto children = m_root->getVariables(current->getScope(), false);
-            auto found = locate(children, current);
-            if (found.found) {
-                return found;
-            }
-        }
-
-        return {};
-    };
-
-    auto location = locate(rootVariables, {});
-    if (!location.found) {
-        return {};
-    }
-
     return createIndex(location.row % m_pageSize, 0, encodeVar(owner.get()));
 }
 
-LuauVariable::Ptr IDBTreeModel::getPtrFromRaw(LuauVariable *raw) const {
-    if (!raw || !m_root || m_rootScope.getType() == LuauScope::Type::Unknown) {
+LuauVariable::Ptr IDBTreeModel::variableAt(const QModelIndex &index) const {
+    if (m_showScopes) {
+        const auto *node =
+            static_cast<const VariableNode *>(index.internalPointer());
+        return node ? node->variable : LuauVariable::Ptr{};
+    }
+    return findVariable(decodeVar(index.internalPointer())).variable;
+}
+
+IDBTreeModel::VariableLocation
+IDBTreeModel::findVariable(const LuauVariable *target) const {
+    if (!target || !m_root ||
+        m_rootScope.getType() == LuauScope::Type::Unknown) {
         return {};
     }
 
-    auto rootVariables = m_root->getVariables(m_rootScope, false);
-    if (!rootVariables) {
-        return {};
-    }
-
-    std::function<LuauVariable::Ptr(const LuauVariableList &)> find;
-    find = [&](const LuauVariableList &variables) -> LuauVariable::Ptr {
+    QSet<int> visitedScopes;
+    const auto locate =
+        [&](const auto &self, const LuauVariableList &variables,
+            const LuauVariable::Ptr &owner) -> VariableLocation {
         if (!variables) {
             return {};
         }
-
-        for (auto &variable : *variables) {
-            if (!variable) {
-                continue;
-            }
-            if (variable.get() == raw) {
-                return variable;
+        for (int row = 0; row < variables->size(); ++row) {
+            const auto &variable = variables->at(row);
+            if (variable.get() == target) {
+                return {owner, variable, row};
             }
         }
-
-        for (auto &variable : *variables) {
+        for (const auto &variable : std::as_const(*variables)) {
             if (!variable || !variable->hasFields()) {
                 continue;
             }
-            auto children = m_root->getVariables(variable->getScope(), false);
-            auto found = find(children);
-            if (found) {
+            const auto scope = variable->getScope();
+            const auto key = scope.getKey();
+            if (visitedScopes.contains(key)) {
+                continue;
+            }
+            visitedScopes.insert(key);
+            const auto found =
+                self(self, m_root->getVariables(scope, false), variable);
+            if (found.variable) {
                 return found;
             }
         }
-
         return {};
     };
-
-    return find(rootVariables);
+    return locate(locate, rootVariables(false), {});
 }
 
 std::shared_ptr<IDBTreeModel::ProxyNode>

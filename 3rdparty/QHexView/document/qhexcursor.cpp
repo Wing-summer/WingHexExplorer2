@@ -21,7 +21,16 @@
 
 #include "qhexcursor.h"
 
-#include <QWidget>
+#include <cstdlib>
+
+namespace {
+void rebasePosition(QHexPosition &position, quint8 width) {
+    const auto offset = position.offset();
+    position.lineWidth = width;
+    position.line = offset / width;
+    position.column = int(offset % width);
+}
+} // namespace
 
 QHexCursor::QHexCursor(QObject *parent)
     : QObject(parent), m_insertionmode(QHexCursor::OverwriteMode) {
@@ -119,12 +128,22 @@ bool QHexCursor::hasSelection() const {
 bool QHexCursor::hasInternalSelection() const { return !m_sels.isEmpty(); }
 
 void QHexCursor::clearPreviewSelection() {
+    const bool positionChanged = hasPreviewSelection();
     m_selection = m_position;
     m_preMode = SelectionNormal;
     Q_EMIT sigOnSelectionChanged();
+    if (positionChanged) {
+        Q_EMIT sigOnPositionChanged();
+    }
 }
 
-void QHexCursor::clearSelection() { m_sels.clear(); }
+void QHexCursor::clearSelection() {
+    if (m_sels.isEmpty()) {
+        return;
+    }
+    m_sels.clear();
+    Q_EMIT sigOnSelectionChanged();
+}
 
 void QHexCursor::moveTo(const QHexPosition &pos, bool clearSelection) {
     this->moveTo(pos.line, pos.column, pos.nibbleindex, clearSelection);
@@ -137,22 +156,25 @@ void QHexCursor::select(const QHexPosition &pos,
 
 void QHexCursor::moveTo(qsizetype line, int column, int nibbleindex,
                         bool clearSelection) {
+    const bool hadPreview = hasPreviewSelection();
     m_position.line = qMax(0, line);
-    m_position.column = qMax(0, column); // fix the bug by wingsummer
+    m_position.column = qMax(0, column);
     m_position.nibbleindex = nibbleindex;
-
     m_selection = m_position;
 
-    if (clearSelection && !m_sels.isEmpty()) {
+    const bool clearInternal = clearSelection && !m_sels.isEmpty();
+    if (clearInternal) {
         m_sels.clear();
+    }
+    if (hadPreview || clearInternal) {
         Q_EMIT sigOnSelectionChanged();
     }
-
     Q_EMIT sigOnPositionChanged();
 }
 
 void QHexCursor::select(qsizetype line, int column, int nibbleindex,
                         SelectionModes modes) {
+    const auto previousPosition = m_selection;
     if (modes.testFlag(SelectionPreview)) {
         m_selection.line = qMax(0, line);
         m_selection.column = qMax(0, column); // fix the bug by wingsummer
@@ -185,7 +207,11 @@ void QHexCursor::select(qsizetype line, int column, int nibbleindex,
     }
 
     m_preMode = SelectionMode(int(modes));
+    const bool positionChanged = m_selection != previousPosition;
     Q_EMIT sigOnSelectionChanged();
+    if (positionChanged) {
+        Q_EMIT sigOnPositionChanged();
+    }
 }
 
 void QHexCursor::moveTo(qsizetype offset, bool clearSelection) {
@@ -214,33 +240,21 @@ void QHexCursor::setInsertionMode(QHexCursor::InsertionMode mode) {
 }
 
 void QHexCursor::setLineWidth(quint8 width) {
-    if (!width) {
+    if (!width || width == m_lineWidth) {
         return;
     }
-
-    const auto rebase = [width](QHexPosition &position) {
-        const auto offset = position.offset();
-        position.lineWidth = width;
-        position.line = offset / width;
-        position.column = int(offset % width);
-    };
     m_lineWidth = width;
-    rebase(m_position);
-    rebase(m_selection);
+    rebasePosition(m_position, width);
+    rebasePosition(m_selection, width);
     for (auto &selection : m_sels) {
-        rebase(selection.begin);
-        rebase(selection.end);
+        rebasePosition(selection.begin, width);
+        rebasePosition(selection.end, width);
     }
 }
 
 void QHexCursor::switchInsertionMode() {
-    if (m_insertionmode == QHexCursor::OverwriteMode) {
-        m_insertionmode = QHexCursor::InsertMode;
-    } else {
-        m_insertionmode = QHexCursor::OverwriteMode;
-    }
-
-    Q_EMIT sigOnInsertionModeChanged();
+    setInsertionMode(m_insertionmode == OverwriteMode ? InsertMode
+                                                      : OverwriteMode);
 }
 
 bool QHexCursor::hasPreviewSelection() const {
@@ -296,6 +310,4 @@ void QHexCursor::mergePreviewSelection() {
         break;
     }
     clearPreviewSelection();
-
-    Q_EMIT sigOnSelectionChanged();
 }

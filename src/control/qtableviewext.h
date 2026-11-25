@@ -66,6 +66,7 @@ public:
 
     void setSearchEnabled(bool enabled);
     bool isSearchEnabled() const;
+    void setContextCopyAction(QAction *action);
     // Unconfigured: all columns. An explicit empty list allows none.
     void setSearchableColumns(const QList<int> &columns);
     void resetSearchableColumns();
@@ -105,6 +106,7 @@ signals:
     void sigOnColumnWidthsAdjusted();
 
 protected:
+    virtual void contextMenuEvent(QContextMenuEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void changeEvent(QEvent *event) override;
@@ -174,6 +176,7 @@ private:
         QMenu *columns = nullptr;
     } m_searchControls;
 
+    QPointer<QAction> m_contextCopyAction;
     bool m_updatingGeometries = false;
 };
 #endif // QTABLEVIEWEXT_H

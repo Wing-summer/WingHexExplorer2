@@ -17,9 +17,15 @@
 
 #include "searchabletextbrowser.h"
 
+#include <memory>
+
 #include <QApplication>
+#include <QContextMenuEvent>
+#include <QMenu>
 #include <QResizeEvent>
 #include <QTextDocument>
+
+#include "class/settings/thememanager.h"
 
 SearchableTextBrowser::SearchableTextBrowser(QWidget *parent)
     : QTextBrowser(parent) {
@@ -193,6 +199,29 @@ void SearchableTextBrowser::layoutSearchBar() {
         m_searchBar->raise();
     }
     m_layingOut = false;
+}
+
+void SearchableTextBrowser::contextMenuEvent(QContextMenuEvent *event) {
+    if (!m_searchEnabled) {
+        QTextBrowser::contextMenuEvent(event);
+        return;
+    }
+    std::unique_ptr<QMenu> menu(createStandardContextMenu(event->pos()));
+    const auto &theme = ThemeManager::instance();
+    for (auto *action : menu->actions()) {
+        if (action->objectName() == QStringLiteral("edit-copy")) {
+            action->setIcon(
+                theme.standardIcon(ThemeManager::StandardIcon::Copy));
+        }
+    }
+    menu->addSeparator();
+    auto *find =
+        menu->addAction(theme.standardIcon(ThemeManager::StandardIcon::Find),
+                        tr("Find"), this, &SearchableTextBrowser::showSearch);
+    find->setShortcuts(QKeySequence::Find);
+    find->setShortcutVisibleInContextMenu(true);
+    event->accept();
+    menu->exec(event->globalPos());
 }
 
 void SearchableTextBrowser::resizeEvent(QResizeEvent *event) {

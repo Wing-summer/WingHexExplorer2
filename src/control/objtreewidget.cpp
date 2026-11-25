@@ -29,8 +29,10 @@ ObjTreeWidget::ObjTreeWidget(QWidget *parent) : SearchableTreeWidget(parent) {
     setColumnCount(2);
     header()->setSortIndicator(0, Qt::AscendingOrder);
     setHeaderLabels({tr("Symbol"), tr("Declaration")});
-    connect(&LuauLanguageServer::instance(),
-            &LuauLanguageServer::sigOnInitialized, this,
+    auto &server = LuauLanguageServer::instance();
+    connect(&server, &LuauLanguageServer::sigOnInitialized, this,
+            &ObjTreeWidget::refresh);
+    connect(&server, &LuauLanguageServer::sigOnSymbolCatalogChanged, this,
             &ObjTreeWidget::refresh);
     connect(this, &QTreeWidget::itemExpanded, this,
             &ObjTreeWidget::populateChildren);

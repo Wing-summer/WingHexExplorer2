@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -15,23 +15,18 @@
 ** =============================================================================
 */
 
-#ifndef EDITORINFO_H
-#define EDITORINFO_H
+#ifndef EDITORSAVERESULT_H
+#define EDITORSAVERESULT_H
 
-#include <QIcon>
 #include <QString>
 
-class EditorInfo {
-public:
-    virtual QIcon editorIcon() const = 0;
-    virtual QString infoFileName() const = 0;
-    virtual QString infoTooltip() const = 0;
+struct EditorSaveResult {
+    enum class Status { Saved, Failed, Cancelled };
+
+    Status status = Status::Saved;
+    QString reason;
+
+    inline explicit operator bool() const { return status == Status::Saved; }
 };
 
-class EditorsCtl {
-public:
-    virtual bool save(EditorInfo *info) = 0;
-    virtual void discard(EditorInfo *info) = 0;
-};
-
-#endif // EDITORINFO_H
+#endif // EDITORSAVERESULT_H

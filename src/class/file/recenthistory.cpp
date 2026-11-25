@@ -117,7 +117,8 @@ QString RecentHistory::getDisplayTooltip(const RecentInfo &info,
                                          bool isScriptFile) {
     QString tt;
     if (isScriptFile) {
-        tt = info.url.toLocalFile();
+        tt = QStringLiteral("<qt>%1</qt>")
+                 .arg(info.url.toLocalFile().toHtmlEscaped());
     } else {
         tt = QStringLiteral("<p>") + tr("[File]") +
              info.url.toDisplayString().toHtmlEscaped() +

@@ -798,9 +798,11 @@ assert(not pcall(IntegerProbe.unsigned64, low))
         if (testPlugin) {
             run(interactive, QStringLiteral(R"LUA(
 assert(TestPlugin.testAdd(2, 3) == 5)
+assert(TestPlugin.testAdd(int64(-2), uint64(3)) == 1)
 assert(TestPlugin.definition_echo(7) == 7)
+assert(TestPlugin.definition_echo(int64(-7)) == -7)
 assert(TestPlugin.definition_echo("中文 😀") == "中文 😀")
-local object = TestPlugin.TestObj(7)
+local object = TestPlugin.TestObj(uint64(7))
 assert(object:getV() == 7)
 object.value = 9
 assert(object:getV() == 9)

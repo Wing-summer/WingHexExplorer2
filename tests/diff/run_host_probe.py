@@ -13,6 +13,8 @@ from pathlib import Path
 parser = argparse.ArgumentParser()
 parser.add_argument("--build-dir", type=Path, required=True)
 parser.add_argument("--cursor-sync", action="store_true")
+parser.add_argument("--file-controls", action="store_true")
+parser.add_argument("--status", action="store_true")
 args = parser.parse_args()
 build = args.build_dir.resolve()
 root = Path(__file__).resolve().parents[2]
@@ -49,6 +51,10 @@ link_args[link_args.index("-o") + 1] = str(executable)
 subprocess.run(link_args, cwd=build, check=True)
 env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
 probe_args = [str(executable)]
+if args.status:
+    probe_args.append("--status")
+if args.file_controls:
+    probe_args.append("--file-controls")
 if args.cursor_sync:
     probe_args.append("--cursor-sync")
 subprocess.run(probe_args, cwd=build, env=env, check=True, timeout=90)

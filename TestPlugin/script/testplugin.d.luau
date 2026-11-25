@@ -1,4 +1,4 @@
-type TestPluginNumeric = number | integer
+type TestPluginNumeric = number | typeof(int64(0)) | typeof(uint64(0))
 type TestPluginText = string | ustring
 
 declare extern type TestPluginObject with

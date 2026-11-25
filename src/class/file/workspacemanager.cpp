@@ -272,7 +272,7 @@ bool WorkSpaceManager::loadWorkSpace(const QString &filename,
         value.file =
             QUrl::fromLocalFile(QDir::cleanPath(value.file.toLocalFile()));
     }
-    for (const auto &item : bookmarks) {
+    for (const auto &item : std::as_const(bookmarks)) {
         if (!validPosition(item.pos) ||
             value.bookmarks.contains(qsizetype(item.pos))) {
             return fail(error, QStringLiteral(
@@ -280,7 +280,7 @@ bool WorkSpaceManager::loadWorkSpace(const QString &filename,
         }
         value.bookmarks.insert(qsizetype(item.pos), item.comment);
     }
-    for (const auto &item : metas) {
+    for (const auto &item : std::as_const(metas)) {
         if (!validPosition(item.begin) || !validPosition(item.end)) {
             return fail(error, QStringLiteral("Invalid metadata position"));
         }

@@ -32,7 +32,6 @@
 #include <QMetaEnum>
 #include <QScopeGuard>
 #include <QScopedValueRollback>
-#include <QSet>
 #include <QTcpSocket>
 #include <QVersionNumber>
 
@@ -338,19 +337,9 @@ void ScriptMachine::finishScriptRegistration() {
     opts.userModuleRoot = ropts.userRoot;
     opts.systemModuleRoot = ropts.systemRoot;
     opts.definitionsFiles = ScriptMachineBindings::definitions();
+    opts.pluginDefinitionFiles = m_bindings->definitionFiles();
     opts.builtinModuleFiles = builtinModuleDefinitionFiles();
     opts.symbolCatalogFile = bindings::symbolCatalogFile();
-    QSet<QString> loadedDefinitions;
-    for (const auto &file : std::as_const(opts.definitionsFiles)) {
-        loadedDefinitions.insert(QFileInfo(file).canonicalFilePath());
-    }
-    for (auto &file : m_bindings->definitionFiles()) {
-        if (loadedDefinitions.contains(file)) {
-            continue;
-        }
-        loadedDefinitions.insert(file);
-        opts.pluginDefinitionFiles.append(file);
-    }
     startupPhases.checkpoint("scripting.lsp_options");
     lsp.initialize(opts);
     startupPhases.checkpoint("scripting.lsp_initialize");
@@ -1224,10 +1213,11 @@ void ScriptMachine::executeChunkWithResult(
     runner->start();
 }
 
-void ScriptMachine::abortDbgScript() {
+void ScriptMachine::abortDbgScript(bool discardDeviceDocuments) {
     if (m_pluginSession) {
         m_pluginStopRequested = true;
-        const auto stopped = PluginSystem::instance().stopDevelopmentPlugin();
+        const auto stopped = PluginSystem::instance().stopDevelopmentPlugin(
+            discardDeviceDocuments);
         if (!stopped) {
             m_pluginStopRequested = false;
             outputError(Scripting, stopped.message, {});

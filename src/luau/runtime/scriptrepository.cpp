@@ -17,11 +17,14 @@
 
 #include "scriptrepository.h"
 
+#include <QBuffer>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 
 #include "class/file/fileutilities.h"
 #include "class/settings/localizedmetadata.h"
@@ -30,11 +33,67 @@
 
 namespace {
 constexpr qint64 MaxManifestBytes = 1024 * 1024;
+constexpr qsizetype MaxIconBytes = 8 * 1024 * 1024;
+constexpr auto ManifestName = QLatin1StringView(".wingscripts.json");
 
 ScriptRepository::Result manifestFailure(const QString &manifest,
                                          ScriptRepository::Error error,
                                          const QString &reason) {
     return {error, manifest + QStringLiteral(": ") + reason, {}};
+}
+
+struct ManifestResult {
+    ScriptRepository::Result result;
+    QJsonObject object;
+};
+
+ManifestResult readManifest(const QString &manifest, const QString &root) {
+    using Error = ScriptRepository::Error;
+    if (!QFileInfo::exists(manifest)) {
+        return {};
+    }
+    if (!FileUtilities::containsPath(root, manifest)) {
+        return {manifestFailure(manifest, Error::Read,
+                                QStringLiteral("Manifest outside repository")),
+                {}};
+    }
+
+    const auto data = FileUtilities::readData(manifest, MaxManifestBytes);
+    const auto document = QJsonDocument::fromJson(data.bytes);
+    if (!data || !document.isObject()) {
+        return {manifestFailure(manifest, Error::Json,
+                                QStringLiteral("Invalid repository JSON")),
+                {}};
+    }
+
+    const auto object = document.object();
+    const auto hexmenu = object.value(QStringLiteral("hexmenu"));
+    const auto icon = object.value(QStringLiteral("icon"));
+    if ((!hexmenu.isUndefined() && !hexmenu.isBool()) ||
+        (!icon.isUndefined() && !icon.isString())) {
+        return {
+            manifestFailure(manifest, Error::Metadata,
+                            QStringLiteral("Invalid category icon or hexmenu")),
+            {}};
+    }
+    for (const auto &key :
+         {"name", "author", "license", "homepage", "comment"}) {
+        if (!LocalizedMetadata::isString(object.value(QLatin1String(key)))) {
+            return {manifestFailure(manifest, Error::Metadata,
+                                    QStringLiteral("Invalid display metadata")),
+                    {}};
+        }
+    }
+    return {{}, object};
+}
+
+QString writeFile(const QString &path, const QByteArray &data) {
+    QSaveFile output(path);
+    if (!output.open(QIODevice::WriteOnly) ||
+        output.write(data) != data.size() || !output.commit()) {
+        return output.errorString();
+    }
+    return {};
 }
 
 } // namespace
@@ -60,50 +119,22 @@ QString ScriptRepository::rootForPath(const QString &path,
 
 ScriptRepository::Result ScriptRepository::read(const QString &root,
                                                 const QString &locale) {
-    const auto manifest =
-        FileUtilities::filePath(root, QStringLiteral(".wingscripts.json"));
-    QJsonObject object;
-    if (QFileInfo::exists(manifest)) {
-        if (!FileUtilities::containsPath(root, manifest)) {
-            return manifestFailure(
-                manifest, Error::Read,
-                QStringLiteral("Manifest outside repository"));
-        }
-        const auto data = FileUtilities::readData(manifest, MaxManifestBytes);
-        QJsonParseError error;
-        const auto document = QJsonDocument::fromJson(data.bytes, &error);
-        if (!data || error.error != QJsonParseError::NoError ||
-            !document.isObject()) {
-            return manifestFailure(manifest, Error::Json,
-                                   QStringLiteral("Invalid repository JSON"));
-        }
-        object = document.object();
-        if ((!object.value(QStringLiteral("hexmenu")).isUndefined() &&
-             !object.value(QStringLiteral("hexmenu")).isBool()) ||
-            (!object.value(QStringLiteral("icon")).isUndefined() &&
-             !object.value(QStringLiteral("icon")).isString())) {
-            return manifestFailure(
-                manifest, Error::Metadata,
-                QStringLiteral("Invalid category icon or hexmenu"));
-        }
-        for (const auto &key :
-             {"name", "author", "license", "homepage", "comment"}) {
-            if (!LocalizedMetadata::isString(
-                    object.value(QLatin1String(key)))) {
-                return manifestFailure(
-                    manifest, Error::Metadata,
-                    QStringLiteral("Invalid display metadata"));
-            }
-        }
+    const auto manifest = FileUtilities::filePath(root, QString(ManifestName));
+    const auto loaded = readManifest(manifest, root);
+    if (!loaded.result) {
+        return loaded.result;
     }
+    const auto &object = loaded.object;
     const auto repositoryRoot = FileUtilities::normalizedPath(root);
     Repository repository;
     repository.rawName = FileUtilities::fileName(QDir::cleanPath(root));
+    repository.manifestName = object.value(QStringLiteral("name"));
     repository.name =
-        LocalizedMetadata::string(object.value(QStringLiteral("name")), locale);
+        LocalizedMetadata::string(repository.manifestName, locale);
     if (repository.name.trimmed().isEmpty()) {
         repository.name = repository.rawName;
     }
+    repository.version = object.value(QStringLiteral("version")).toString();
     repository.author = LocalizedMetadata::string(
         object.value(QStringLiteral("author")), locale);
     repository.license = LocalizedMetadata::string(
@@ -154,6 +185,97 @@ ScriptRepository::Result ScriptRepository::read(const QString &root,
         repository.entries.append(entry);
     }
     return {Error::None, {}, repository};
+}
+
+QString ScriptRepository::iconRelativePath(const QString &root,
+                                           const QString &path) {
+    if (!QDir::isAbsolutePath(path)) {
+        return {};
+    }
+    const auto canonicalRoot = FileUtilities::normalizedPath(root);
+    for (const auto &directory : {root, canonicalRoot}) {
+        const auto relative = FileUtilities::cleanRelativePath(
+            FileUtilities::relativeFilePath(directory, path));
+        if (!FileUtilities::readableFile(root, relative).isEmpty()) {
+            return relative;
+        }
+    }
+    return {};
+}
+
+ScriptRepository::Result
+ScriptRepository::writeProperties(const QString &root, const QString &locale,
+                                  const Properties &properties) {
+    const auto manifest = FileUtilities::filePath(root, QString(ManifestName));
+    if (!QFileInfo(root).isDir() || QFileInfo(manifest).isSymLink()) {
+        return manifestFailure(
+            manifest, Error::Write,
+            QStringLiteral("Invalid repository manifest path"));
+    }
+    auto loaded = readManifest(manifest, root);
+    if (!loaded.result) {
+        return loaded.result;
+    }
+
+    const auto original = loaded.object;
+    auto &object = loaded.object;
+    if (properties.name) {
+        if (!LocalizedMetadata::isString(*properties.name)) {
+            return manifestFailure(manifest, Error::Metadata,
+                                   QStringLiteral("Invalid repository name"));
+        }
+        object.insert(QStringLiteral("name"), *properties.name);
+    }
+    if (properties.hexmenu !=
+        object.value(QStringLiteral("hexmenu")).toBool()) {
+        object.insert(QStringLiteral("hexmenu"), properties.hexmenu);
+    }
+
+    if (properties.iconSource) {
+        if (properties.iconSource->isEmpty()) {
+            object.remove(QStringLiteral("icon"));
+        } else {
+            const auto relative =
+                iconRelativePath(root, *properties.iconSource);
+            if (relative.isEmpty()) {
+                return manifestFailure(
+                    *properties.iconSource, Error::Image,
+                    QStringLiteral("Icon must be inside the repository"));
+            }
+            const auto path = FileUtilities::readableFile(root, relative);
+            const auto input = FileUtilities::readData(path, MaxIconBytes);
+            if (!input) {
+                return manifestFailure(path, Error::Image, input.message);
+            }
+            QBuffer buffer;
+            buffer.setData(input.bytes);
+            buffer.open(QIODevice::ReadOnly);
+            QImageReader reader(&buffer);
+            if (reader.read().isNull()) {
+                return manifestFailure(path, Error::Image,
+                                       reader.errorString());
+            }
+            object.insert(QStringLiteral("icon"), relative);
+        }
+    }
+    const auto icon = object.value(QStringLiteral("icon")).toString();
+    if (!icon.isEmpty() && FileUtilities::readableFile(root, icon).isEmpty()) {
+        return manifestFailure(manifest, Error::Metadata,
+                               QStringLiteral("Invalid icon: %1").arg(icon));
+    }
+    if (object != original) {
+        const auto bytes = QJsonDocument(object).toJson();
+        if (bytes.size() > MaxManifestBytes) {
+            return manifestFailure(
+                manifest, Error::Write,
+                QStringLiteral("Repository manifest exceeds the size limit"));
+        }
+        const auto error = writeFile(manifest, bytes);
+        if (!error.isEmpty()) {
+            return manifestFailure(manifest, Error::Write, error);
+        }
+    }
+    return read(root, locale);
 }
 
 ScriptRepository::ScanResult ScriptRepository::scan(const QString &storeRoot,

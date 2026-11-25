@@ -206,7 +206,7 @@ public:
                       bool isInDebug,
                       const std::function<void(bool)> &onFinished);
 
-    void abortDbgScript();
+    void abortDbgScript(bool discardDeviceDocuments = false);
     void abortScript(ScriptMachine::ConsoleMode mode);
 
 private:

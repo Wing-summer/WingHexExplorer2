@@ -22,6 +22,8 @@
 #include <unordered_map>
 
 #include <QAbstractItemModel>
+#include <QHash>
+#include <QPair>
 
 #include "luau/luauvariable.h"
 
@@ -54,6 +56,9 @@ public:
     explicit IDBTreeModel(QObject *parent = nullptr);
 
     void setRoot(LuauVariableRegistry *r, const LuauScope &scope);
+    void setVariableScopes(LuauVariableRegistry *registry,
+                           const LuauScope &local, const LuauScope &upvalue,
+                           const LuauScope &global);
     void resetRoot();
     void updateScope(const LuauScope &scope);
     void refresh();
@@ -97,6 +102,36 @@ public:
 private:
     LuauVariableRegistry *m_root = nullptr;
     LuauScope m_rootScope;
+    bool m_showScopes = false;
+    LuauVariableList m_mergedVariables;
+    QHash<LuauVariable *, QString> m_variableScopes;
+
+    struct VariableNode {
+        QModelIndex parent;
+        LuauVariable::Ptr variable;
+        void *payload = nullptr;
+    };
+
+    mutable QHash<QPair<quintptr, int>, std::shared_ptr<VariableNode>>
+        m_variableNodes;
+
+    QModelIndex
+    createVariableIndex(int row, int column, const QModelIndex &parent,
+                        void *payload,
+                        const LuauVariable::Ptr &variable = {}) const;
+    void *nodePayload(const QModelIndex &index) const;
+    QString variablePath(const QModelIndex &index) const;
+    LuauVariable::Ptr variableAt(const QModelIndex &index) const;
+
+    struct VariableLocation {
+        LuauVariable::Ptr owner;
+        LuauVariable::Ptr variable;
+        int row = -1;
+    };
+
+    VariableLocation findVariable(const LuauVariable *target) const;
+    LuauVariableList rootVariables(bool load) const;
+    LuauVariableList pageVariables(const ProxyNode &page, bool load) const;
     int m_pageSize = 100;
 
 private:
@@ -130,9 +165,6 @@ protected:
 
     // find owner's index recursively (best-effort)
     QModelIndex findIndexForOwner(const LuauVariable::Ptr &owner) const;
-
-    // map raw pointer to stored shared_ptr (recursive search)
-    LuauVariable::Ptr getPtrFromRaw(LuauVariable *raw) const;
 };
 
 #endif // IDBTREEMODEL_H

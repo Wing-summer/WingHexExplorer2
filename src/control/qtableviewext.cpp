@@ -21,6 +21,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
+#include <QContextMenuEvent>
 #include <QElapsedTimer>
 #include <QHeaderView>
 #include <QLabel>
@@ -29,6 +31,7 @@
 #include <QScrollBar>
 #include <QStyle>
 
+#include "class/settings/thememanager.h"
 #include "model/asynctableproxymodel.h"
 #include "tablecolumnwidthcontroller.h"
 
@@ -295,6 +298,52 @@ void QTableViewExt::setSearchEnabled(bool enabled) {
 }
 
 bool QTableViewExt::isSearchEnabled() const { return m_search.enabled; }
+
+void QTableViewExt::setContextCopyAction(QAction *action) {
+    m_contextCopyAction = action;
+}
+
+void QTableViewExt::contextMenuEvent(QContextMenuEvent *event) {
+    const auto extra = actions();
+    if (!m_search.enabled && extra.isEmpty()) {
+        QTableView::contextMenuEvent(event);
+        return;
+    }
+
+    const auto current = currentIndex();
+    const auto position =
+        event->reason() == QContextMenuEvent::Keyboard && current.isValid()
+            ? viewport()->mapToGlobal(visualRect(current).center())
+            : event->globalPos();
+    QMenu menu(this);
+    if (m_search.enabled) {
+        const auto &theme = ThemeManager::instance();
+        if (m_contextCopyAction) {
+            menu.addAction(m_contextCopyAction);
+        } else {
+            const auto text = current
+                                  .data(m_search.roles.value(current.column(),
+                                                             Qt::DisplayRole))
+                                  .toString();
+            auto *copy = menu.addAction(
+                theme.standardIcon(ThemeManager::StandardIcon::Copy),
+                tr("Copy"), this,
+                [text] { QApplication::clipboard()->setText(text); });
+            copy->setEnabled(current.isValid() && !text.isEmpty());
+        }
+        auto *find =
+            menu.addAction(theme.standardIcon(ThemeManager::StandardIcon::Find),
+                           tr("Find"), this, &QTableViewExt::showSearch);
+        find->setShortcuts(QKeySequence::Find);
+        find->setShortcutVisibleInContextMenu(true);
+        if (!extra.isEmpty()) {
+            menu.addSeparator();
+        }
+    }
+    menu.addActions(extra);
+    event->accept();
+    menu.exec(position);
+}
 
 void QTableViewExt::setSearchableColumns(const QList<int> &columns) {
     m_search.allowedColumns = QSet<int>(columns.begin(), columns.end());

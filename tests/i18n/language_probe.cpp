@@ -49,7 +49,6 @@ int main(int argc, char **argv) {
          language.langs().contains(QStringLiteral("en_US"))},
         {QStringLiteral("translated"), !data.trFiles.isEmpty()},
         {QStringLiteral("about"), !data.about.isEmpty()},
-        {QStringLiteral("developers"), !data.dev.isEmpty()},
         {QStringLiteral("open"),
          QCoreApplication::translate("MainWindow", "Open")},
         {QStringLiteral("missing"),

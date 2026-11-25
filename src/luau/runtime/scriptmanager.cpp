@@ -23,6 +23,7 @@
 #include <QMenu>
 #include <QPixmap>
 
+#include "class/file/fileutilities.h"
 #include "class/settings/languagemanager.h"
 #include "class/settings/settingmanager.h"
 #include "control/common/compositeiconengine.h"
@@ -158,21 +159,47 @@ void ScriptManager::refreshRepositories(
         qWarning().noquote() << error;
     }
     for (const auto &repository : result.repositories) {
-        ScriptDirMeta meta;
-        meta.rawName = repository.rawName;
-        meta.name = repository.name;
-        meta.icon = QIcon(repository.icon);
-        meta.author = repository.author;
-        meta.license = repository.license;
-        meta.homepage = repository.homepage;
-        meta.comment = repository.comment;
-        meta.isContextMenu = repository.hexmenu;
-        meta.isEmptyDir = repository.entries.isEmpty();
-        meta.isSys = isSys;
-        meta.entries = repository.entries;
+        const auto meta = directoryMetadata(repository, isSys);
         categories.append(meta.rawName);
         metadata.insert(meta.rawName, meta);
     }
+}
+
+ScriptManager::ScriptDirMeta
+ScriptManager::directoryMetadata(const ScriptRepository::Repository &repository,
+                                 bool isSystem) {
+    ScriptDirMeta meta;
+    meta.rawName = repository.rawName;
+    meta.name = repository.name;
+    meta.manifestName = repository.manifestName;
+    meta.icon = QIcon(repository.icon);
+    meta.author = repository.author;
+    meta.version = repository.version;
+    meta.license = repository.license;
+    meta.homepage = repository.homepage;
+    meta.comment = repository.comment;
+    meta.isContextMenu = repository.hexmenu;
+    meta.isEmptyDir = repository.entries.isEmpty();
+    meta.isSys = isSystem;
+    meta.entries = repository.entries;
+    return meta;
+}
+
+ScriptRepository::Result ScriptManager::updateUserRepository(
+    const QString &id, const ScriptRepository::Properties &properties) {
+    const auto path = FileUtilities::filePath(m_usrScriptsPath, id);
+    if (!m_usrDirMetas.contains(id) ||
+        !FileUtilities::containsPath(m_usrScriptsPath, path)) {
+        return {ScriptRepository::Error::Write,
+                tr("User script repository is unavailable."),
+                {}};
+    }
+    const auto locale = LanguageManager::instance().defaultLocale().name();
+    auto result = ScriptRepository::writeProperties(path, locale, properties);
+    if (result) {
+        m_usrDirMetas.insert(id, directoryMetadata(result.repository, false));
+    }
+    return result;
 }
 
 ScriptManager::ScriptDirMeta
@@ -188,68 +215,48 @@ ScriptManager::sysDirMeta(const QString &cat) const {
 QList<QMenu *>
 ScriptManager::buildUpScriptRunnerContext(RibbonButtonGroup *group,
                                           QWidget *parent) {
-    QList<QMenu *> maps;
-
-    auto &sm = ScriptManager::instance();
-    auto &stm = SettingManager::instance();
+    const auto &scripts = ScriptManager::instance();
+    const auto &settings = SettingManager::instance();
     auto &theme = ThemeManager::instance();
 
-    auto hideCats = stm.sysHideCats();
-    auto folder = theme.standardIcon(ThemeManager::StandardIcon::ScriptFolder);
-    const auto sysdb = sm.sysScriptsDbCats();
-    for (const auto &cat : sysdb) {
-        if (hideCats.contains(cat)) {
+    auto menus = buildRepositoryMenus(
+        group, parent, scripts.m_sysScriptsDbCats, scripts.m_sysDirMetas,
+        settings.sysHideCats(),
+        theme.standardIcon(ThemeManager::StandardIcon::ScriptFolder));
+    menus.append(buildRepositoryMenus(
+        group, parent, scripts.m_usrScriptsDbCats, scripts.m_usrDirMetas,
+        settings.usrHideCats(),
+        theme.standardIcon(ThemeManager::StandardIcon::UserScriptFolder)));
+    return menus;
+}
+
+QList<QMenu *> ScriptManager::buildRepositoryMenus(
+    RibbonButtonGroup *group, QWidget *parent, const QStringList &categories,
+    const QHash<QString, ScriptDirMeta> &metadata, const QStringList &hidden,
+    const QIcon &folder) {
+    QList<QMenu *> menus;
+    for (const auto &category : categories) {
+        const auto it = metadata.constFind(category);
+        if (it == metadata.cend() || it->entries.isEmpty() ||
+            hidden.contains(category)) {
             continue;
         }
 
-        auto meta = sm.sysDirMeta(cat);
-        if (!meta.entries.isEmpty()) {
-            auto icon = meta.icon;
-            if (icon.isNull()) {
-                icon = folder;
-            } else {
-                icon = QIcon(new CompositeIconEngine(icon, folder));
-            }
-            addPannelAction(group, icon, meta.name,
-                            buildUpScriptDirMenu(group, meta, true));
-            if (meta.isContextMenu) {
-                auto m = buildUpScriptDirMenu(parent, meta, meta.isSys);
-                m->setTitle(meta.name);
-                m->setIcon(icon);
-                maps << m;
-            }
+        const auto &meta = it.value();
+        const auto icon =
+            meta.icon.isNull()
+                ? folder
+                : QIcon(new CompositeIconEngine(meta.icon, folder));
+        addPannelAction(group, icon, meta.name,
+                        buildUpScriptDirMenu(group, meta, meta.isSys));
+        if (meta.isContextMenu) {
+            auto *menu = buildUpScriptDirMenu(parent, meta, meta.isSys);
+            menu->setTitle(meta.name);
+            menu->setIcon(icon);
+            menus.append(menu);
         }
     }
-
-    hideCats = stm.usrHideCats();
-    folder = theme.standardIcon(ThemeManager::StandardIcon::UserScriptFolder);
-    const auto usrdb = sm.usrScriptsDbCats();
-    for (const auto &cat : usrdb) {
-        if (hideCats.contains(cat)) {
-            continue;
-        }
-
-        auto meta = sm.usrDirMeta(cat);
-        if (!meta.entries.isEmpty()) {
-            auto icon = meta.icon;
-            if (icon.isNull()) {
-                icon = folder;
-            } else {
-                icon = QIcon(new CompositeIconEngine(icon, folder));
-            }
-            addPannelAction(group, icon, meta.name,
-                            buildUpScriptDirMenu(group, meta, false));
-
-            if (meta.isContextMenu) {
-                auto m = buildUpScriptDirMenu(parent, meta, meta.isSys);
-                m->setTitle(meta.name);
-                m->setIcon(icon);
-                maps << m;
-            }
-        }
-    }
-
-    return maps;
+    return menus;
 }
 
 void ScriptManager::runScript(const QString &filename) {

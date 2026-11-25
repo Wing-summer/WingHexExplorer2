@@ -1,4 +1,5 @@
 // Copyright (C) 2026 WingSummer SPDX-License-Identifier: AGPL-3.0-only
+#include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 
@@ -11,6 +12,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPointer>
 #include <QSplitter>
@@ -31,6 +33,7 @@
 #include "luau/plugin/scriptplugin.h"
 #include "luau/runtime/scriptmachine.h"
 #include "luau/scriptbuild.h"
+#include "model/idbtreemodel.h"
 
 namespace {
 void require(bool condition, const char *message) {
@@ -63,6 +66,80 @@ void dismissDialogs() {
             dialog->reject();
         }
     }
+}
+
+void verifyMergedVariables() {
+    auto *state = luaL_newstate();
+    {
+        lua_newtable(state);
+        lua_pushnumber(state, 42);
+        lua_setfield(state, -2, "value");
+        lua_pushvalue(state, -1);
+        lua_setglobal(state, "firstAlias");
+        lua_setglobal(state, "secondAlias");
+
+        LuauVariableRegistry registry;
+        registry.fetchGlobals(state);
+        const auto local = LuauVariableRegistry::getLocalScope(state, 0);
+        const auto upvalue = LuauVariableRegistry::getUpvalueScope(state, 0);
+        const auto global = LuauVariableRegistry::getGlobalScope(state);
+        auto localVariables = LuauVariableList::create();
+        auto upvalues = LuauVariableList::create();
+        lua_pushnumber(state, 1);
+        localVariables->append(
+            registry.createVariable(state, QStringLiteral("same"), 0));
+        lua_pop(state, 1);
+        lua_pushnumber(state, 2);
+        upvalues->append(
+            registry.createVariable(state, QStringLiteral("same"), 0));
+        lua_pop(state, 1);
+        registry.registerOrUpdateVariables(local, localVariables);
+        registry.registerOrUpdateVariables(upvalue, upvalues);
+
+        IDBTreeModel model;
+        model.setVariableScopes(&registry, local, upvalue, global);
+        require(model.columnCount({}) == 3 && model.rowCount({}) >= 4 &&
+                    model.index(0, 0, {}).data().toString() ==
+                        QStringLiteral("same") &&
+                    model.index(1, 0, {}).data().toString() ==
+                        QStringLiteral("same") &&
+                    model.index(0, 2, {}).data().toString() ==
+                        IDBTreeModel::tr("Local") &&
+                    model.index(1, 2, {}).data().toString() ==
+                        IDBTreeModel::tr("Upvalue"),
+                "Merged debugger scopes lost shadowed variables");
+        QModelIndex first;
+        QModelIndex second;
+        for (int row = 2; row < model.rowCount({}); ++row) {
+            const auto index = model.index(row, 0, {});
+            const auto name = index.data().toString();
+            if (name == QStringLiteral("firstAlias")) {
+                first = index;
+            } else if (name == QStringLiteral("secondAlias")) {
+                second = index;
+            }
+        }
+        require(first.isValid() && second.isValid(),
+                "Merged debugger globals are missing");
+        const auto firstChild = model.index(0, 0, first);
+        const auto secondChild = model.index(0, 0, second);
+        require(firstChild.isValid() && secondChild.isValid() &&
+                    firstChild != secondChild && firstChild.parent() == first &&
+                    secondChild.parent() == second,
+                "Shared table fields resolved to the wrong debugger tree path");
+
+        model.setPageSize(1);
+        const auto page = model.index(1, 0, {});
+        const auto next = model.index(0, 0, page);
+        require(model.isProxyNode(page) && next.parent() == page &&
+                    next.siblingAtColumn(2).data().toString() ==
+                        IDBTreeModel::tr("Upvalue"),
+                "Merged debugger pagination lost the variable scope");
+        model.resetRoot();
+        require(model.rowCount({}) == 0,
+                "Debug variables remained after reset");
+    }
+    lua_close(state);
 }
 
 void verifyRegistration() {
@@ -118,6 +195,7 @@ int main(int argc, char **argv) {
     ApplicationMode::initialize(StartupOptions::parse(parser, {"probe"}));
     initializeUiServices(true);
     verifyRegistration();
+    verifyMergedVariables();
     auto &machine = ScriptMachine::instance();
     using Result = ScriptMachine::ExecutionResult;
     const auto standalone =
@@ -330,8 +408,15 @@ return Demo:new()
         const auto modulePath = directory.filePath("module.luau");
         require(!machine.debugger()->findLoadedLuauFile(modulePath),
                 "Fixture unexpectedly loaded the callback module at startup");
-        moduleEditor = window.openFile(modulePath);
-        require(moduleEditor, "Cannot open dependency source");
+        require(window.openDocument(modulePath),
+                "Cannot open dependency source");
+        for (auto *editor : ScriptEditor::instances()) {
+            if (editor->isDocumentOpen() && editor->fileName() == modulePath) {
+                moduleEditor = editor;
+                break;
+            }
+        }
+        require(moduleEditor, "Cannot find the opened dependency editor");
         Q_EMIT moduleEditor->sigOnToggleMark(3);
         const auto pending = machine.debugger()->findLoadedLuauFile(modulePath);
         require(pending && pending->findBreakPoint(3),
@@ -505,19 +590,39 @@ local ok = service.invoke_service(
 assert(not ok)
 )");
 
+    QAction *devicePlaceholder = nullptr;
+    for (auto *menu : host.findChildren<QMenu *>()) {
+        for (auto *action : menu->actions()) {
+            if (action->text() == MainWindow::tr("No extensions")) {
+                devicePlaceholder = action;
+                break;
+            }
+        }
+        if (devicePlaceholder) {
+            break;
+        }
+    }
+    require(devicePlaceholder && !devicePlaceholder->isEnabled(),
+            "Device placeholder is missing or enabled");
+    const bool initiallyEmpty = plugins.devices().isEmpty();
+    require(devicePlaceholder->isVisible() == initiallyEmpty,
+            "Device placeholder disagrees with the installed devices");
     const auto deviceProject =
         QDir(repository)
             .filePath(
                 QStringLiteral("examples/plugins/device/device.wluaproj"));
     auto result = ScriptMachine::ExecutionResult::Busy;
     machine.executeScriptWithResult(
-        ScriptMachine::Scripting, deviceProject, false,
+        ScriptMachine::Scripting, deviceProject, true,
         [&](ScriptMachine::ExecutionResult value) { result = value; });
     require(waitUntil([&] {
-                return plugins.hasDevelopmentPlugin() &&
-                       !plugins.devices().isEmpty();
+                return qobject_cast<IWingDevice *>(
+                           plugins.developmentPlugin()) != nullptr;
             }),
             "Development driver was not loaded");
+    require(!devicePlaceholder->isVisible(),
+            "Device placeholder remained visible after loading");
+    auto *driver = qobject_cast<IWingDevice *>(plugins.developmentPlugin());
     const auto samplePath = directory.filePath(QStringLiteral("sample.bin"));
     writeFile(samplePath, QByteArray(4096, 'A') + "Tail");
     EditorView *deviceEditor = nullptr;
@@ -533,13 +638,73 @@ assert(not ok)
                 machine.isRunning(ScriptMachine::Scripting) &&
                 EditorView::instances().contains(deviceEditor),
             "Driver unload invalidated an open document");
-    require(host.closeEditor(deviceEditor, false) == WingHex::ErrFile::Success,
-            "Cannot close development device document");
-    machine.abortDbgScript();
+    const auto other = std::find_if(
+        EditorView::instances().cbegin(), EditorView::instances().cend(),
+        [deviceEditor](const auto *view) {
+            return view != deviceEditor && !view->isClosed();
+        });
+    require(other != EditorView::instances().cend(),
+            "Other host editor is missing");
+    const QPointer<EditorView> otherEditor(*other);
+    const QPointer<EditorView> deviceView(deviceEditor);
+    const QPointer<EditorView> clone(deviceEditor->clone());
+    require(clone, "Cannot clone a development device document");
+    require(deviceEditor->hexEditor()->document()->AddBookMark(
+                0, QStringLiteral("Unsaved bookmark")) &&
+                !deviceEditor->isSaved(),
+            "Cannot mark the device document as modified");
+
+    const auto answerStop = [&host,
+                             &machine](QMessageBox::StandardButton answer) {
+        bool answered = false;
+        QTimer timer;
+        timer.setSingleShot(true);
+        QObject::connect(&timer, &QTimer::timeout, &host, [&] {
+            for (auto *widget : QApplication::allWidgets()) {
+                auto *box = qobject_cast<QMessageBox *>(widget);
+                if (box && box->isVisible() && box->button(answer)) {
+                    answered = true;
+                    box->button(answer)->click();
+                    break;
+                }
+            }
+        });
+        timer.start(0);
+        const auto stopped = ScriptingDialog::requestStop(machine, &host);
+        require(answered && stopped == (answer == QMessageBox::Yes),
+                "Device stop confirmation did not respect the answer");
+    };
+
+    answerStop(QMessageBox::No);
+    require(machine.hasPluginSession() && !deviceEditor->isClosed() &&
+                !clone->isClosed(),
+            "Cancelling device stop closed its session or documents");
+
+    bool pausedStop = false;
+    QObject::connect(machine.debugger(), &LuauDebugger::sigOnPullVariables,
+                     &host, [&] {
+        QTimer::singleShot(0, &host, [&] {
+            pausedStop = machine.debugger()->isDebugBreak();
+            answerStop(QMessageBox::Yes);
+        });
+    }, Qt::SingleShotConnection);
+    machine.debugger()->pause();
+    driver->onOpenFileBegin();
+
+    require(pausedStop, "Device callback did not pause");
     require(waitUntil(
                 [&] { return !machine.isRunning(ScriptMachine::Scripting); }) &&
-                result == ScriptMachine::ExecutionResult::Aborted,
-            "Driver did not stop after its document closed");
+                result == ScriptMachine::ExecutionResult::Aborted &&
+                (!deviceView || deviceView->isClosed()) &&
+                (!clone || clone->isClosed()) && otherEditor &&
+                !otherEditor->isClosed(),
+            "Confirmed stop did not close just the paused driver's documents");
+    require(devicePlaceholder->isVisible() == initiallyEmpty,
+            "Device placeholder was not restored after unloading");
+    QFile sample(samplePath);
+    require(sample.open(QIODevice::ReadOnly) &&
+                sample.readAll() == QByteArray(4096, 'A') + "Tail",
+            "Stopping development debugging wrote to the device");
     std::puts("Development plugin registration, host UI, dependency "
               "breakpoint, editing, reentry and deferred cleanup passed");
 }

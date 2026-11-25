@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -70,6 +71,113 @@ private slots:
         QCOMPARE(ScriptRepository::scan(directory.filePath("scripts"), "en_US")
                      .repositories.size(),
                  1);
+    }
+
+    void editRepositoryProperties() {
+        QTemporaryDir directory;
+        const auto root = directory.filePath(QStringLiteral("repository"));
+        const auto path =
+            QDir(root).filePath(QStringLiteral(".wingscripts.json"));
+        writeFile(
+            path,
+            R"({"name":{"en_US":"Example","zh_CN":"示例"},"version":"1.2","other":42})");
+        QImage icon(16, 16, QImage::Format_ARGB32);
+        icon.fill(Qt::red);
+        const auto outside = directory.filePath(QStringLiteral("source.png"));
+        const auto source =
+            QDir(root).filePath(QStringLiteral("icons/source.png"));
+        QVERIFY(QDir().mkpath(QFileInfo(source).absolutePath()));
+        QVERIFY(icon.save(outside));
+        QVERIFY(icon.save(source));
+
+        const QJsonObject names{
+            {QStringLiteral("en_US"), QStringLiteral("Example")},
+            {QStringLiteral("zh_CN"), QStringLiteral("新名称")},
+            {QStringLiteral("zh_TW"), QStringLiteral("範例")}};
+        const ScriptRepository::Properties properties{QJsonValue(names), source,
+                                                      true};
+        const auto rejected = ScriptRepository::writeProperties(
+            root, QStringLiteral("zh_CN"), {QJsonValue(names), outside, true});
+        QCOMPARE(rejected.error, ScriptRepository::Error::Image);
+        QVERIFY(!ScriptRepository::read(root, QStringLiteral("zh_CN"))
+                     .repository.hexmenu);
+#ifdef Q_OS_UNIX
+        const auto escape =
+            QDir(root).filePath(QStringLiteral("icons/escape.png"));
+        QVERIFY(QFile::link(outside, escape));
+        const auto rejectedLink = ScriptRepository::writeProperties(
+            root, QStringLiteral("zh_CN"), {QJsonValue(names), escape, true});
+        QCOMPARE(rejectedLink.error, ScriptRepository::Error::Image);
+#endif
+        const auto saved = ScriptRepository::writeProperties(
+            root, QStringLiteral("zh_CN"), properties);
+        QVERIFY2(saved, qPrintable(saved.message));
+        QCOMPARE(saved.repository.name, QStringLiteral("新名称"));
+        QCOMPARE(saved.repository.version, QStringLiteral("1.2"));
+        QVERIFY(saved.repository.hexmenu);
+        QCOMPARE(saved.repository.icon, QFileInfo(source).canonicalFilePath());
+        QVERIFY(QImage(saved.repository.icon) == icon);
+        const auto english =
+            ScriptRepository::read(root, QStringLiteral("en_US"));
+        QVERIFY(english);
+        QCOMPARE(english.repository.name, QStringLiteral("Example"));
+
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto bytes = file.readAll();
+        file.close();
+        QCOMPARE(QJsonDocument::fromJson(bytes)
+                     .object()
+                     .value(QStringLiteral("other"))
+                     .toInt(),
+                 42);
+        QCOMPARE(QJsonDocument::fromJson(bytes)
+                     .object()
+                     .value(QStringLiteral("icon"))
+                     .toString(),
+                 QStringLiteral("icons/source.png"));
+        QCOMPARE(
+            ScriptRepository::writeProperties(root, QStringLiteral("zh_CN"),
+                                              {std::nullopt, outside, false})
+                .error,
+            ScriptRepository::Error::Image);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), bytes);
+        file.close();
+        const auto reset = ScriptRepository::writeProperties(
+            root, QStringLiteral("en_US"), {std::nullopt, QString(), false});
+        QVERIFY(reset);
+        QVERIFY(reset.repository.icon.isEmpty());
+        QVERIFY(QFileInfo::exists(source));
+        QVERIFY(!reset.repository.hexmenu);
+        QCOMPARE(reset.repository.manifestName.toObject(), names);
+        const auto traditional =
+            ScriptRepository::read(root, QStringLiteral("zh_TW"));
+        QVERIFY(traditional);
+        QCOMPARE(traditional.repository.name, QStringLiteral("範例"));
+
+        const auto common = ScriptRepository::writeProperties(
+            root, QStringLiteral("zh_CN"),
+            {QJsonValue(QStringLiteral("Common name")), std::nullopt, false});
+        QVERIFY(common);
+        QVERIFY(common.repository.manifestName.isString());
+        QCOMPARE(common.repository.name, QStringLiteral("Common name"));
+
+        const auto invalid = ScriptRepository::writeProperties(
+            root, QStringLiteral("zh_CN"),
+            {QJsonValue(QJsonArray{QStringLiteral("Invalid")}), std::nullopt,
+             false});
+        QCOMPARE(invalid.error, ScriptRepository::Error::Metadata);
+        QCOMPARE(ScriptRepository::read(root, QStringLiteral("zh_CN"))
+                     .repository.manifestName,
+                 common.repository.manifestName);
+
+        const auto removed = ScriptRepository::writeProperties(
+            root, QStringLiteral("zh_CN"),
+            {QJsonValue(QJsonValue::Undefined), std::nullopt, false});
+        QVERIFY(removed);
+        QVERIFY(removed.repository.manifestName.isUndefined());
+        QCOMPARE(removed.repository.name, QStringLiteral("repository"));
     }
 
     void invalidManifests() {

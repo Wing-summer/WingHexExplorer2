@@ -277,6 +277,19 @@ bool QHexDocument::isMetaDataUnsaved() const {
     return false;
 }
 
+bool QHexDocument::isByteDataUnsaved() const {
+    if (m_undostack->cleanIndex() < 0) {
+        return true;
+    }
+    for (int id = UndoCommandBase::UndoID_HexAppend;
+         id < UndoCommandBase::UndoID_MetaCmdBegin; ++id) {
+        if (m_undostack->hasUnsavedId(id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 QUndoCommand *QHexDocument::MakeAddBookMark(QUndoCommand *parent, qsizetype pos,
                                             QString comment) {
     if (pos < length()) {
@@ -502,7 +515,6 @@ bool QHexDocument::insertFragmentInternal(qsizetype offset,
         return false;
     }
     Q_EMIT sigOnContentsChanged();
-    Q_EMIT sigOnDocumentChanged();
     return true;
 }
 
@@ -512,7 +524,6 @@ bool QHexDocument::replaceFragmentInternal(qsizetype offset,
         return false;
     }
     Q_EMIT sigOnContentsChanged();
-    Q_EMIT sigOnDocumentChanged();
     return true;
 }
 
@@ -523,7 +534,6 @@ bool QHexDocument::insertInternal(qsizetype offset, uchar b) {
 bool QHexDocument::insertInternal(qsizetype offset, const QByteArray &data) {
     if (m_buffer->insert(offset, data)) {
         Q_EMIT sigOnContentsChanged();
-        Q_EMIT sigOnDocumentChanged();
         return true;
     }
     return false;
@@ -536,7 +546,6 @@ bool QHexDocument::replaceInternal(qsizetype offset, uchar b) {
 bool QHexDocument::replaceInternal(qsizetype offset, const QByteArray &data) {
     if (m_buffer->replace(offset, data)) {
         Q_EMIT sigOnContentsChanged();
-        Q_EMIT sigOnDocumentChanged();
         return true;
     }
     return false;
@@ -545,7 +554,6 @@ bool QHexDocument::replaceInternal(qsizetype offset, const QByteArray &data) {
 bool QHexDocument::removeInternal(qsizetype offset, qsizetype len) {
     if (m_buffer->remove(offset, len)) {
         Q_EMIT sigOnContentsChanged();
-        Q_EMIT sigOnDocumentChanged();
         return true;
     }
     return false;
@@ -728,13 +736,19 @@ bool QHexDocument::setBaseAddress(quint64 baseaddress) {
 }
 
 void QHexDocument::undo() {
+    const auto revision = m_buffer->revision();
     m_undostack->undo();
-    Q_EMIT sigOnDocumentChanged();
+    if (m_buffer->revision() == revision) {
+        Q_EMIT sigOnDocumentChanged();
+    }
 }
 
 void QHexDocument::redo() {
+    const auto revision = m_buffer->revision();
     m_undostack->redo();
-    Q_EMIT sigOnDocumentChanged();
+    if (m_buffer->revision() == revision) {
+        Q_EMIT sigOnDocumentChanged();
+    }
 }
 
 void QHexDocument::beginMarco(const QString &text) {
@@ -762,7 +776,6 @@ bool QHexDocument::Insert(QHexCursor *cursor, qsizetype offset,
     auto cmd = MakeInsert(nullptr, cursor, offset, data, nibbleindex);
     if (cmd) {
         m_undostack->push(cmd);
-        Q_EMIT sigOnDocumentChanged();
     } else {
         return false;
     }
@@ -782,7 +795,6 @@ void QHexDocument::Append(QHexCursor *cursor, const QByteArray &data,
     auto cmd = MakeAppend(nullptr, cursor, data, nibbleindex);
     if (cmd) {
         m_undostack->push(cmd);
-        Q_EMIT sigOnDocumentChanged();
     }
 }
 
@@ -794,7 +806,6 @@ bool QHexDocument::Replace(QHexCursor *cursor, qsizetype offset,
     auto cmd = MakeReplace(nullptr, cursor, offset, data, nibbleindex);
     if (cmd) {
         m_undostack->push(cmd);
-        Q_EMIT sigOnDocumentChanged();
     } else {
         return false;
     }
@@ -809,7 +820,6 @@ bool QHexDocument::Remove(QHexCursor *cursor, qsizetype offset, qsizetype len,
     auto cmd = MakeRemove(nullptr, cursor, offset, len, nibbleindex);
     if (cmd) {
         m_undostack->push(cmd);
-        Q_EMIT sigOnDocumentChanged();
     }
     return true;
 }

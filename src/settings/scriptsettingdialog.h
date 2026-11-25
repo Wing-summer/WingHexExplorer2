@@ -34,6 +34,9 @@ public:
     explicit ScriptSettingDialog(QWidget *parent = nullptr);
     virtual ~ScriptSettingDialog() override;
 
+Q_SIGNALS:
+    void sigOnUserRepositoryChanged();
+
 private:
     Ui::ScriptSettingDialog *ui;
 
@@ -41,6 +44,7 @@ private:
     void saveCategories();
     void updateCategoryDetails(QListWidgetItem *item);
     void updateSaveButton();
+    void editSelectedProperties();
     void createCategoryMenu();
 
     // SettingPage interface

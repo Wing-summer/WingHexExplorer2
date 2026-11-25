@@ -1,9 +1,9 @@
 <RCC>
     <qresource prefix="/i18n/en">
         <file alias="about.md">lang/builtin/about.md</file>
-        <file alias="devs.md">lang/builtin/devs.md</file>
     </qresource>
     <qresource prefix="/com.wingsummer.winghex">
+        <file>LICENSE</file>
         <file>images/address.svg</file>
         <file>images/application-root.svg</file>
         <file>images/application.svg</file>

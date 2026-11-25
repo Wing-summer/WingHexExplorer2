@@ -78,6 +78,10 @@ endforeach()
 
 set(WING_GENERATED_BINDINGS_DIR "" CACHE PATH "Existing generated binding project for integration coverage")
 if(WING_GENERATED_BINDINGS_DIR)
+    qt_add_resources(wing_luau_lsp_tests testplugin_definitions
+        PREFIX "/resources/TestPlugin"
+        BASE "${WING_SOURCE_ROOT}/TestPlugin"
+        FILES "${WING_SOURCE_ROOT}/TestPlugin/script/testplugin.d.luau")
     add_test(NAME wing_luau_lsp_bindings COMMAND wing_luau_lsp_tests bindings)
     set_tests_properties(wing_luau_lsp_bindings PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;WING_BINDINGS_DIR=${WING_GENERATED_BINDINGS_DIR}")
@@ -120,10 +124,12 @@ if(WING_LUAU_LSP_EDITOR_TESTS)
         ${WING_SOURCE_ROOT}/src/class/util/resettabletimer.cpp
         ${WING_SOURCE_ROOT}/src/class/settings/thememanager.h)
     target_include_directories(wing_luau_editor_tests PRIVATE
-        "${WING_SOURCE_ROOT}" "${WING_SOURCE_ROOT}/src" "${WING_SOURCE_ROOT}/3rdparty")
+        "${WING_SOURCE_ROOT}" "${WING_SOURCE_ROOT}/src"
+        "${WING_SOURCE_ROOT}/3rdparty"
+        "${WING_SOURCE_ROOT}/3rdparty/WingLuauQt/include")
     target_link_libraries(wing_luau_editor_tests PRIVATE
         WingCodeEdit Qt6::Test Luau.Analysis Luau.Require Luau.Compiler Luau.VM
-        ${bundle_libraries})
+        ${bundle_libraries} qmicroz)
     add_test(NAME wing_luau_editor_interaction COMMAND wing_luau_editor_tests)
     set_tests_properties(wing_luau_editor_interaction PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

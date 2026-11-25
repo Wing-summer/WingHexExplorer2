@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <atomic>
 #include <cstring>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <thread>
@@ -9,7 +10,10 @@
 
 #include <QApplication>
 #include <QFile>
+#include <QFileDialog>
+#include <QScopeGuard>
 #include <QTemporaryDir>
+#include <QTimer>
 
 #include "WingPlugin/winghexdocument.h"
 
@@ -35,6 +39,7 @@ class ProbePlugin final : public IWingPlugin {
 public:
     int acquired = 0;
     int released = 0;
+    std::function<void(PluginFileEvent, int)> onFileEvent;
 
     bool init(const std::unique_ptr<QSettings> &) override { return true; }
 
@@ -51,10 +56,13 @@ public:
                RegisteredEvent::PluginFileClosed;
     }
 
-    void eventPluginFile(PluginFileEvent event, FileType, const QUrl &, int,
-                         const QUrl &) override {
+    void eventPluginFile(PluginFileEvent event, FileType, const QUrl &,
+                         int handle, const QUrl &) override {
         acquired += event == PluginFileEvent::PluginOpened;
         released += event == PluginFileEvent::PluginClosed;
+        if (onFileEvent) {
+            onFileEvent(event, handle);
+        }
     }
 };
 
@@ -131,6 +139,73 @@ class PluginDocumentHostProbe {
         return nullptr;
     }
 
+    static QFileDialog *activeFileDialog() {
+        auto *modal = QApplication::activeModalWidget();
+        return modal ? modal->findChild<QFileDialog *>() : nullptr;
+    }
+
+    static bool checkSaveDialog(MainWindow &window, const QString &path,
+                                const QString &workspace) {
+        EditorView *view = nullptr;
+        REQUIRE(window.openFile(path, &view) == ErrFile::Success);
+        auto &settings = SettingManager::instance();
+        const bool previous = settings.useNativeFileDialog();
+        settings.setUseNativeFileDialog(false);
+        const auto restoreDialogs = qScopeGuard([&settings, previous] {
+            settings.setUseNativeFileDialog(previous);
+        });
+        bool cancelled = false;
+        QTimer::singleShot(0, &window, [&cancelled] {
+            if (auto *dialog = activeFileDialog()) {
+                cancelled = true;
+                dialog->reject();
+            }
+        });
+        const auto cancelResult = window.saveEditor(view, {}, false, true);
+        REQUIRE(cancelled && cancelResult == ErrFile::UnSaved &&
+                view->isDocumentOpen());
+
+        bool closedFromDialog = false;
+        QTimer::singleShot(0, &window, [&] {
+            if (auto *dialog = activeFileDialog()) {
+                closedFromDialog =
+                    window.closeEditor(view, true) == ErrFile::Success;
+                dialog->selectFile(workspace);
+                QMetaObject::invokeMethod(dialog, "accept");
+            }
+        });
+        const auto closedResult = window.saveEditor(view, {}, false, true);
+        REQUIRE(closedFromDialog && closedResult == ErrFile::Error &&
+                !QFile::exists(workspace));
+        return true;
+    }
+
+    static bool checkReentrantRelease(PluginSystem &host, ProbePlugin &plugin,
+                                      const QString &first,
+                                      const QString &second) {
+        const auto handle = host.openFile(&plugin, WingHex::fileUrl(first));
+        REQUIRE(handle >= 0);
+        auto nestedRelease = ErrFile::Error;
+        int reopened = ErrFile::Error;
+        plugin.onFileEvent = [&](auto event, int current) {
+            if (event == IWingPlugin::PluginFileEvent::PluginClosed &&
+                current == handle) {
+                nestedRelease = ErrFile(host.closeFileHandle(&plugin, current));
+                reopened = host.openFile(&plugin, WingHex::fileUrl(second));
+            }
+        };
+        const auto released = host.closeFileHandle(&plugin, handle);
+        plugin.onFileEvent = {};
+        REQUIRE(released == ErrFile::Success &&
+                nestedRelease == ErrFile::NotExist);
+        REQUIRE(reopened >= 0 && reopened != handle);
+        REQUIRE(host.closeFile(&plugin, reopened, true) == ErrFile::Success);
+        auto *view = findView(WingHex::fileUrl(first));
+        REQUIRE(view &&
+                host.m_win->closeEditor(view, true) == ErrFile::Success);
+        return true;
+    }
+
     static bool checkHandlePool() {
         using Pool = PluginSystem::DocumentHandlePool;
         using Context = PluginSystem::PluginFileContext;
@@ -156,7 +231,7 @@ class PluginDocumentHostProbe {
         REQUIRE(weakPool.isNull());
 
         pool = QSharedPointer<Pool>::create();
-        pool->nextId = std::numeric_limits<int>::max() - 1;
+        pool->m_nextId = std::numeric_limits<int>::max() - 1;
         auto last = QSharedPointer<Context>::create(pool);
         REQUIRE(last->fid == std::numeric_limits<int>::max() - 1);
         auto exhausted = QSharedPointer<Context>::create(pool);
@@ -754,6 +829,11 @@ public:
             REQUIRE(file.write("abcdefgh") == 8);
         }
         const auto initialViews = EditorView::instances().size();
+        REQUIRE(checkSaveDialog(
+            window, first,
+            directory.filePath(QStringLiteral("closed-during-save.wingpro"))));
+        REQUIRE(checkReentrantRelease(host, plugin, first, second));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         {
             WingHexDocument a(&plugin), b(&plugin), alias(&plugin);
             REQUIRE(a.openFile(first) == ErrFile::Success);
@@ -831,9 +911,13 @@ public:
             WingHexDocument raw(&plugin), workspaceObject(&plugin);
             REQUIRE(raw.openFile(first) == ErrFile::Success);
             REQUIRE(workspaceObject.openWorkSpace(workspace) ==
-                    ErrFile::AlreadyOpened);
+                    ErrFile::Success);
+            REQUIRE(workspaceObject.documentInfo().fileNameUrl ==
+                    raw.documentInfo().fileNameUrl);
+            REQUIRE(workspaceObject.documentInfo().workSpaceName.isEmpty());
             REQUIRE(raw.documentInfo().workSpaceName.isEmpty());
             REQUIRE(raw.close() == ErrFile::Success);
+            REQUIRE(!workspaceObject.isValid());
         }
         {
             WingHexDocument parent(&plugin);
@@ -843,7 +927,7 @@ public:
             auto clone = view->clone();
             REQUIRE(clone);
             const auto cloneHandle =
-                host.assginHandleForOpenPluginView(&plugin, clone, false);
+                host.acquireDocumentHandle(&plugin, clone, false);
             REQUIRE(cloneHandle >= 0);
             REQUIRE(host.handle2EditorView(&plugin, cloneHandle) == view);
             REQUIRE(host.documentInfo(&plugin, cloneHandle).documentType ==
@@ -956,6 +1040,19 @@ public:
         host.m_pinfos.remove(&driver);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         REQUIRE(EditorView::instances().size() == initialViews);
+
+        QTemporaryDir otherDirectory;
+        REQUIRE(otherDirectory.isValid());
+        settings.setLastUsedScriptPath(otherDirectory.path());
+        EditorView *opened = nullptr;
+        REQUIRE(window.openFile(first, &opened) == ErrFile::Success);
+        REQUIRE(window.openFile(otherDirectory.filePath("missing.bin"),
+                                nullptr) != ErrFile::Success);
+        REQUIRE(window.closeEditor(opened, false) == ErrFile::Success);
+        REQUIRE(window.close());
+        REQUIRE(settings.lastUsedPath() == directory.path());
+        REQUIRE(settings.lastUsedScriptPath() == otherDirectory.path());
+
         std::cout << "Host document integration passed\n";
         return true;
     }

@@ -30,7 +30,6 @@ public:
         // Empty for built-in English; keeps QTranslator backing memory alive.
         QByteArray trFiles;
         QString about;
-        QString dev;
     };
 
 public:

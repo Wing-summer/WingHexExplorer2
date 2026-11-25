@@ -3,6 +3,8 @@
 
 #include <QAbstractItemModelTester>
 #include <QAction>
+#include <QClipboard>
+#include <QContextMenuEvent>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QHBoxLayout>
@@ -10,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QMenu>
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSignalSpy>
@@ -17,6 +20,7 @@
 #include <QTest>
 #include <QTextDocument>
 #include <QThread>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -105,6 +109,7 @@ private slots:
     void lazyTreeSearch();
     void treeSearchScrollBars();
     void decodedTextSearch();
+    void searchContextMenus();
     void textSearchScrollBars();
     void rapidEmptyResize();
     void performance_data();
@@ -1170,6 +1175,61 @@ void TableTests::reusableSearchBar() {
     }
     QTest::keyClick(bar.lineEdit(), Qt::Key_Escape);
     QCOMPARE(close.size(), 1);
+}
+
+void TableTests::searchContextMenus() {
+    const auto choose = [](QWidget *viewport, const QString &name) {
+        bool found = false;
+        QTimer timer;
+        timer.setSingleShot(true);
+        QObject::connect(&timer, &QTimer::timeout, viewport, [&] {
+            auto *menu =
+                qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (!menu) {
+                return;
+            }
+            for (auto *action : menu->actions()) {
+                if (action->text() == name && action->isEnabled()) {
+                    found = true;
+                    action->trigger();
+                    break;
+                }
+            }
+            menu->close();
+        });
+        timer.start(0);
+        const QPoint point(20, 20);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, point,
+                                viewport->mapToGlobal(point));
+        QApplication::sendEvent(viewport, &event);
+        return found;
+    };
+
+    QTableViewExt table;
+    QStandardItemModel model(1, 1);
+    model.setData(model.index(0, 0), QStringLiteral("<b>Rich text</b>"));
+    model.setData(model.index(0, 0), QStringLiteral("Plain text"),
+                  Qt::UserRole);
+    table.setModel(&model);
+    table.setColumnSearchRole(0, Qt::UserRole);
+    table.setCurrentIndex(model.index(0, 0));
+    auto *extra = table.addAction(QStringLiteral("Extra"));
+    table.show();
+    QVERIFY(!choose(table.viewport(), QStringLiteral("Find")));
+    table.setSearchEnabled(true);
+    QVERIFY(choose(table.viewport(), QStringLiteral("Copy")));
+    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("Plain text"));
+    QVERIFY(choose(table.viewport(), extra->text()));
+    QVERIFY(choose(table.viewport(), QStringLiteral("Find")));
+    auto *bar = table.findChild<SearchBar *>();
+    QVERIFY(bar && bar->isVisible());
+
+    SearchableTextBrowser browser;
+    browser.setPlainText(QStringLiteral("Decoded text"));
+    browser.setSearchEnabled(true);
+    browser.show();
+    QVERIFY(choose(browser.viewport(), QStringLiteral("Find")));
+    QVERIFY(browser.searchBar()->isVisible());
 }
 
 void TableTests::decodedTextSearch() {

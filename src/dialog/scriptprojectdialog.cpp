@@ -49,14 +49,15 @@ ScriptProjectDialog::edit(const ScriptProject &project, QWidget *parent) {
     return dialog.project();
 }
 
-void ScriptProjectDialog::showBundle(const QString &path, QWidget *parent) {
+bool ScriptProjectDialog::showBundle(const QString &path, QWidget *parent) {
     ScriptPluginPackage package;
     const auto loaded = package.load(path);
     if (!loaded) {
         WingMessageBox::critical(parent, tr("Bundle details"), loaded.message);
-        return;
+        return false;
     }
     showBundle(package, parent);
+    return true;
 }
 
 void ScriptProjectDialog::showBundle(const ScriptPluginPackage &package,
@@ -74,10 +75,10 @@ void ScriptProjectDialog::showBundle(const ScriptPluginPackage &package,
     }
     auto *details = dialog.ui->browser;
     const auto name = meta.value(QStringLiteral("name")).toString();
-    details->setHtml(QStringLiteral("<h2>%1</h2>").arg(name.toHtmlEscaped()));
-    details->append(
-        meta.value(QStringLiteral("version")).toString().toHtmlEscaped());
-    appendBundleInfo(details, package);
+    const auto version = meta.value(QStringLiteral("version")).toString();
+    details->setHtml(QStringLiteral("<h2>%1</h2><p>%2</p>%3")
+                         .arg(name.toHtmlEscaped(), version.toHtmlEscaped(),
+                              bundleInfoHtml(package)));
     QObject::connect(details, &QTextBrowser::anchorClicked, &dialog,
                      [&package, &dialog](const QUrl &url) {
                          if (url.scheme() == QStringLiteral("bundle")) {
@@ -89,21 +90,29 @@ void ScriptProjectDialog::showBundle(const ScriptPluginPackage &package,
     dialog.exec();
 }
 
-void ScriptProjectDialog::appendBundleInfo(QTextBrowser *browser,
-                                           const ScriptPluginPackage &package) {
+QString ScriptProjectDialog::bundleInfoHtml(const ScriptPluginPackage &package,
+                                            const QString &displayedId,
+                                            const QString &displayedAuthor) {
     const auto meta = package.metadata();
-    const auto addField = [browser](const QString &label,
-                                    const QString &value) {
+    auto html =
+        QStringLiteral("<h4 style='margin-top:8px;margin-bottom:2px'>%1</h4>"
+                       "<table cellspacing='5'>")
+            .arg(tr("Bundle details").toHtmlEscaped());
+    const auto addField = [&html](const QString &label, const QString &value) {
         if (!value.isEmpty()) {
-            browser->append(
-                QStringLiteral("<b>%1</b> &nbsp; %2")
-                    .arg(label.toHtmlEscaped(), value.toHtmlEscaped()));
+            html += QStringLiteral(
+                        "<tr><td valign='top'><b>%1</b></td><td>%2</td></tr>")
+                        .arg(label.toHtmlEscaped(), value.toHtmlEscaped());
         }
     };
-    browser->append(QStringLiteral("<h3>%1</h3>")
-                        .arg(tr("Bundle details").toHtmlEscaped()));
-    addField(tr("Package ID"), meta.value(QStringLiteral("id")).toString());
-    addField(tr("Author"), meta.value(QStringLiteral("author")).toString());
+    const auto id = meta.value(QStringLiteral("id")).toString();
+    if (id != displayedId) {
+        addField(tr("Package ID"), id);
+    }
+    const auto author = meta.value(QStringLiteral("author")).toString();
+    if (author != displayedAuthor) {
+        addField(tr("Author"), author);
+    }
     addField(tr("Entry script"),
              meta.value(QStringLiteral("entry")).toString());
     addField(tr("Contents"), meta.value(QStringLiteral("mode")).toString() ==
@@ -121,9 +130,13 @@ void ScriptProjectDialog::appendBundleInfo(QTextBrowser *browser,
         links.append(QStringLiteral("<a href='bundle://license'>%1</a>")
                          .arg(tr("License").toHtmlEscaped()));
     }
+    html += QStringLiteral("</table>");
     if (!links.isEmpty()) {
-        browser->append(links.join(QStringLiteral(" &nbsp; ")));
+        html +=
+            QStringLiteral("<p style='margin-top:2px;margin-bottom:2px'>%1</p>")
+                .arg(links.join(QStringLiteral(" &nbsp; ")));
     }
+    return html;
 }
 
 void ScriptProjectDialog::showBundleDocument(const ScriptPluginPackage &package,

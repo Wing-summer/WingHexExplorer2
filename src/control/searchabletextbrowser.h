@@ -42,6 +42,7 @@ signals:
     void sigOnSearchFinished(const QTextCursor &match);
 
 protected:
+    virtual void contextMenuEvent(QContextMenuEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     bool eventFilter(QObject *object, QEvent *event) override;
 

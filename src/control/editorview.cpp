@@ -23,6 +23,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QKeyEvent>
+#include <QPointer>
 #include <QScrollBar>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
@@ -33,11 +34,13 @@
 
 #include "class/application/logger.h"
 #include "class/file/documentloader.h"
+#include "class/file/recenthistory.h"
 #include "class/file/workspacemanager.h"
 #include "class/plugin/pluginsystem.h"
 #include "class/settings/settingmanager.h"
 #include "class/util/qkeysequences.h"
 #include "control/common/compositeiconengine.h"
+#include "luau/plugin/scriptplugin.h"
 #include "utilities.h"
 
 namespace {
@@ -324,11 +327,20 @@ void EditorView::registerQMenu(QMenu *menu) {
     if (menu == nullptr) {
         return;
     }
-    if (!m_hasRegistered) {
-        m_menu->addSeparator();
-        m_hasRegistered = true;
+    if (!m_registeredMenuSeparator) {
+        m_registeredMenuSeparator = m_menu->addSeparator();
     }
     m_menu->addMenu(menu);
+}
+
+void EditorView::unregisterQMenu(QMenu *menu) {
+    m_menu->removeAction(menu->menuAction());
+    const auto actions = m_menu->actions();
+    if (!actions.isEmpty() &&
+        actions.constLast() == m_registeredMenuSeparator) {
+        delete m_registeredMenuSeparator;
+        m_registeredMenuSeparator = nullptr;
+    }
 }
 
 bool EditorView::isFindBusy() const { return m_findBusy; }
@@ -568,7 +580,11 @@ ErrFile EditorView::openExtFile(const QUrl &url, bool refreshEditorIcon) {
 
 ErrFile EditorView::openExtFile(const QString &ext, const QString &file,
                                 bool refreshEditorIcon) {
-    auto dev = PluginSystem::instance().ext2Device(ext);
+    auto &plugins = PluginSystem::instance();
+    if (plugins.isDevelopmentDeviceStopping(ext)) {
+        return ErrFile::DevNotFound;
+    }
+    auto dev = plugins.ext2Device(ext);
     if (dev == nullptr) {
         return ErrFile::NotExist;
     }
@@ -605,6 +621,9 @@ ErrFile EditorView::openExtFile(const QString &ext, const QString &file,
         return ErrFile::Error;
     }
 
+    if (qobject_cast<ScriptDevicePlugin *>(dev)) {
+        d->setParent(p);
+    }
     m_hex->setDocument(QSharedPointer<QHexDocument>(p));
     m_hex->setLockedFile(readonly);
     m_hex->setKeepSize(true);
@@ -730,7 +749,8 @@ ErrFile EditorView::save(const QString &workSpaceName, const QString &path,
                                          workSpaceAttr);
     }
 
-    bool saveSelf = path.isEmpty();
+    const QPointer<EditorView> view(this);
+    const bool saveSelf = path.isEmpty();
     auto saveName = QUrl::fromLocalFile(path);
 
     if (saveSelf) {
@@ -752,17 +772,15 @@ ErrFile EditorView::save(const QString &workSpaceName, const QString &path,
     auto doc = m_hex->document();
     auto orginWorkSpace = this->isWorkSpace();
 
-    bool needSaveWS = false;
-    if (workSpaceAttr == SaveWorkSpaceAttr::AutoWorkSpace &&
-        (doc->isMetaDataUnsaved() || checkHasUnsavedState())) {
-        needSaveWS = true;
-    } else {
-        if (workSpaceAttr == SaveWorkSpaceAttr::ForceWorkSpace) {
-            needSaveWS = true;
-        }
+    const bool needSaveWorkspace =
+        workSpaceAttr == SaveWorkSpaceAttr::ForceWorkSpace ||
+        (workSpaceAttr == SaveWorkSpaceAttr::AutoWorkSpace &&
+         (doc->isMetaDataUnsaved() || checkHasUnsavedState()));
+    if (!view || !view->isDocumentOpen() || view->m_hex->document() != doc) {
+        return ErrFile::Error;
     }
 
-    if (needSaveWS) {
+    if (needSaveWorkspace) {
         WorkSpaceData data;
         data.file = fileName.url();
         data.bookmarks = doc->bookMarks();
@@ -772,7 +790,9 @@ ErrFile EditorView::save(const QString &workSpaceName, const QString &path,
         infos.base = doc->baseAddress();
         auto buffer = doc->buffer();
         infos.checkSum = computeFileFingerprint(buffer->ioDevice());
-        savePluginData();
+        if (!savePluginData() || m_hex->document() != doc) {
+            return ErrFile::Error;
+        }
         WorkSpaceManager::setPluginData(data, m_pluginData);
         data.infos = infos;
 
@@ -781,26 +801,35 @@ ErrFile EditorView::save(const QString &workSpaceName, const QString &path,
             return ErrFile::WorkSpaceUnSaved;
         }
         this->m_workSpaceName = workSpaceName;
-        for (const auto &item : std::as_const(m_others)) {
-            if (item->hasUnsavedState()) {
-                item->setSaved();
+        const auto widgets = m_others;
+        for (auto item = widgets.cbegin(); item != widgets.cend(); ++item) {
+            if (m_others.value(item.key()) != item.value()) {
+                continue;
+            }
+            const QPointer<WingEditorViewWidget> widget(item.value());
+            const bool unsaved = widget->hasUnsavedState();
+            if (!view || !view->isDocumentOpen() ||
+                view->m_hex->document() != doc) {
+                return ErrFile::Error;
+            }
+            if (unsaved && widget) {
+                widget->setSaved();
+                if (!view || !view->isDocumentOpen() ||
+                    view->m_hex->document() != doc) {
+                    return ErrFile::Error;
+                }
             }
         }
 
         m_checkSumInvalid = false;
-        updateDocSavedFlag(true);
-    }
-
-    bool needSave = false;
-    if (!doc->isDocSaved() || isNewFile()) {
-        needSave = true;
-    } else {
-        if (!saveSelf) {
-            needSave = true;
+        if (!isExport && saveSelf && !isNewFile() &&
+            !doc->isByteDataUnsaved()) {
+            doc->setDocSaved();
         }
+        updateDocSavedFlag(doc->isDocSaved());
     }
 
-    if (needSave) {
+    if (!doc->isDocSaved() || isNewFile() || !saveSelf) {
         if (saveSelf) {
             // when path is empty, only save self
             if (m_docType == DocumentType::Extension) {
@@ -877,6 +906,11 @@ ErrFile EditorView::reload() {
         return ErrFile::IsNewFile;
     }
 
+    if (isExtensionFile() &&
+        PluginSystem::instance().isDevelopmentDeviceStopping(
+            fileNameUrl().host())) {
+        return ErrFile::DevNotFound;
+    }
     auto cret = closeFile(true);
     if (cret != ErrFile::Success) {
         return cret;
@@ -916,18 +950,18 @@ ErrFile EditorView::closeFile(bool force) {
 
     if (m_docType == DocumentType::Extension) {
         auto dev = PluginSystem::instance().ext2Device(m_fileName.authority());
-        if (dev == nullptr) {
+        if (!dev && !force) {
             return ErrFile::Error;
         }
-        if (!dev->onCloseFile(m_dev)) {
-            if (!force) {
-                return ErrFile::Permission;
-            }
+        if (dev && m_dev && !dev->onCloseFile(m_dev) && !force) {
+            return ErrFile::Permission;
         }
+        m_dev = nullptr;
     }
 
     for (const auto &c : std::as_const(m_cloneChildren)) {
-        if (c) {
+        if (c && c->isDocumentOpen()) {
+            c->closeFile(true);
             c->closeDockWidget();
         }
     }
@@ -937,7 +971,8 @@ ErrFile EditorView::closeFile(bool force) {
 }
 
 bool EditorView::change2WorkSpace() const {
-    return m_workSpaceName.isEmpty() && m_hex->document()->isMetaDataUnsaved();
+    return m_workSpaceName.isEmpty() &&
+           (m_hex->document()->isMetaDataUnsaved() || checkHasUnsavedState());
 }
 
 QHexView *EditorView::hexEditor() const { return m_hex; }
@@ -953,17 +988,27 @@ bool EditorView::isWingEditorViewEnabled(const QString &id) const {
 }
 
 bool EditorView::processWingEditorViewClosing() {
-    for (const auto &o : std::as_const(m_others)) {
-        if (!o->onClosing()) {
+    const QPointer<EditorView> view(this);
+    const auto widgets = m_others;
+    for (auto it = widgets.cbegin(); it != widgets.cend(); ++it) {
+        if (m_others.value(it.key()) == it.value() &&
+            (!it.value()->onClosing() || !view || !view->isDocumentOpen())) {
             return false;
         }
     }
     return true;
 }
 
-void EditorView::notifyOnWorkSpace(bool b) {
-    for (const auto &o : std::as_const(m_others)) {
-        o->onWorkSpaceNotify(b);
+void EditorView::notifyOnWorkSpace(bool workspace) {
+    const QPointer<EditorView> view(this);
+    const auto widgets = m_others;
+    for (auto it = widgets.cbegin(); it != widgets.cend(); ++it) {
+        if (m_others.value(it.key()) == it.value()) {
+            it.value()->onWorkSpaceNotify(workspace);
+            if (!view || !view->isDocumentOpen()) {
+                return;
+            }
+        }
     }
 }
 
@@ -1054,28 +1099,52 @@ void EditorView::setFileNameUrl(const QUrl &fileName) {
     }
 }
 
-void EditorView::savePluginData() {
-    // only called in saving
-    for (auto p = m_others.constKeyValueBegin();
-         p != m_others.constKeyValueEnd(); ++p) {
-        if (p->second->hasUnsavedState()) {
-            auto data = p->second->saveState();
+bool EditorView::savePluginData() {
+    const QPointer<EditorView> view(this);
+    const auto widgets = m_others;
+    for (auto it = widgets.cbegin(); it != widgets.cend(); ++it) {
+        if (m_others.value(it.key()) != it.value()) {
+            continue;
+        }
+        const QPointer<WingEditorViewWidget> widget(it.value());
+        const bool unsaved = widget->hasUnsavedState();
+        if (!view || !view->isDocumentOpen()) {
+            return false;
+        }
+        if (!widget || !unsaved) {
+            continue;
+        }
+        const auto data = widget->saveState();
+        if (!view || !view->isDocumentOpen()) {
+            return false;
+        }
+        if (widget && m_others.value(it.key()) == widget) {
             if (data.isEmpty()) {
-                m_pluginData.remove(p->first);
+                m_pluginData.remove(it.key());
             } else {
-                m_pluginData.insert(p->first, data);
+                m_pluginData.insert(it.key(), data);
             }
         }
     }
+    return true;
 }
 
 bool EditorView::checkHasUnsavedState() const {
     if (m_checkSumInvalid || m_cleanUpedPluginData) {
         return true;
     }
-    for (const auto &item : m_others) {
-        if (item->hasUnsavedState()) {
+    if (m_others.isEmpty()) {
+        return false;
+    }
+    const QPointer<const EditorView> view(this);
+    const auto widgets = m_others;
+    for (auto it = widgets.cbegin(); it != widgets.cend(); ++it) {
+        if (m_others.value(it.key()) == it.value() &&
+            it.value()->hasUnsavedState()) {
             return true;
+        }
+        if (!view || !view->isDocumentOpen()) {
+            break;
         }
     }
     return false;
@@ -3080,16 +3149,16 @@ int EditorView::cloneIndex() const {
     return -1;
 }
 
+bool EditorView::isDocumentOpen() const {
+    return m_docType != DocumentType::InValid && (!isClosed() || dockManager());
+}
+
 bool EditorView::isSaved() const {
     if (isCloneFile()) {
         return this->cloneParent()->isSaved();
     }
-    if (isWorkSpace()) {
-        return m_hex->isSaved() && !m_hex->document()->isMetaDataUnsaved() &&
-               !checkHasUnsavedState();
-    } else {
-        return m_hex->isSaved();
-    }
+    return m_hex->isSaved() && !m_hex->document()->isMetaDataUnsaved() &&
+           !checkHasUnsavedState();
 }
 
 FindResultModel::FindData &EditorView::findResult() { return m_findData; }
@@ -3226,8 +3295,6 @@ bool EditorView::isNewFileUrl(const QUrl &url) {
 
 QString EditorView::newFileAuthority() { return QStringLiteral("WingNew"); }
 
-QIcon EditorView::editorIcon() const { return this->icon(); }
-
 QString EditorView::infoFileName() const {
     QString fileName;
     auto fName = this->fileNameUrl();
@@ -3241,7 +3308,24 @@ QString EditorView::infoFileName() const {
     return fileName;
 }
 
-QString EditorView::infoTooltip() const { return this->tabWidget()->toolTip(); }
+QString EditorView::infoTooltip() const {
+    RecentFileManager::RecentInfo info;
+    info.isWorkSpace = isWorkSpace();
+    info.url =
+        info.isWorkSpace ? QUrl::fromLocalFile(workSpaceName()) : fileNameUrl();
+    return RecentHistory::getDisplayTooltip(info, false);
+}
+
+QString EditorView::infoPath() const {
+    if (isNewFile()) {
+        return infoFileName();
+    }
+    if (isWorkSpace()) {
+        return workSpaceName();
+    }
+    const auto url = fileNameUrl();
+    return url.isLocalFile() ? url.toLocalFile() : url.toDisplayString();
+}
 
 void EditorView::focusInEvent(QFocusEvent *event) {
     auto cur = m_stack->currentWidget();

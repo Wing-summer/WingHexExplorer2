@@ -41,10 +41,11 @@ public:
 
     static std::optional<ScriptProject> edit(const ScriptProject &project,
                                              QWidget *parent);
-    static void showBundle(const QString &path, QWidget *parent);
+    static bool showBundle(const QString &path, QWidget *parent);
     static void showBundle(const ScriptPluginPackage &package, QWidget *parent);
-    static void appendBundleInfo(QTextBrowser *browser,
-                                 const ScriptPluginPackage &package);
+    static QString bundleInfoHtml(const ScriptPluginPackage &package,
+                                  const QString &displayedId = {},
+                                  const QString &displayedAuthor = {});
     static void showBundleDocument(const ScriptPluginPackage &package,
                                    const QString &key, QWidget *parent);
 
