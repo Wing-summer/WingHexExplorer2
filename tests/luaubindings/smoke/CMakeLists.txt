@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 get_filename_component(HOST_SOURCE_DIR "../../.." ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(HOST_BUILD_DIR "${HOST_SOURCE_DIR}/build/Debug" CACHE PATH "Existing host build; no dependencies are downloaded")
 set(BINDINGS_DIR "${HOST_BUILD_DIR}/generated/WingLuauBind")
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets UiTools OpenGLWidgets Network)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Core Gui Widgets UiTools OpenGLWidgets Network)
 find_package(Threads REQUIRED)
 find_library(WING_BINDINGS WingLuauBind PATHS "${HOST_BUILD_DIR}/luau-bindings" REQUIRED NO_DEFAULT_PATH)
 find_library(WING_PLUGIN WingPlugin PATHS "${HOST_BUILD_DIR}/WingPlugin" REQUIRED NO_DEFAULT_PATH)
@@ -105,7 +105,9 @@ add_test(NAME integers64 COMMAND WingHexInteger64Smoke)
 
 # Share the production resolver, project/bundle support and generated binding
 # adapters across the standalone probes.
-find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
+if(NOT TARGET Qt6::CorePrivate)
+    find_package(Qt6 6.9.0 REQUIRED COMPONENTS CorePrivate)
+endif()
 find_package(OpenSSL REQUIRED)
 add_library(WingScriptSmokeSupport STATIC
     "${HOST_SOURCE_DIR}/src/luau/runtime/scriptfilesystem.cpp"

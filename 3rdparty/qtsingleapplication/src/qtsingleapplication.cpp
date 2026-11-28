@@ -228,11 +228,7 @@ QString QtSingleApplication::genBlockServerName() const {
 #else
     QCryptographicHash appData(QCryptographicHash::Sha256);
 #endif
-#if QT_VERSION < QT_VERSION_CHECK(6, 3, 0)
-    appData.addData("SingleApplication", 17);
-#else
     appData.addData(QByteArrayView{"SingleApplication"});
-#endif
     appData.addData(applicationName().toUtf8());
     appData.addData(organizationName().toUtf8());
     appData.addData(organizationDomain().toUtf8());
@@ -267,11 +263,7 @@ QString QtSingleApplication::getUsername() const {
     if (GetUserNameW(username, &usernameLength)) {
         return QString::fromWCharArray(username);
     }
-#if QT_VERSION < QT_VERSION_CHECK(5, 10, 0)
-    return QString::fromLocal8Bit(qgetenv("USERNAME"));
-#else
     return qEnvironmentVariable("USERNAME");
-#endif
 #endif
 #ifdef Q_OS_UNIX
     QString username;
@@ -281,11 +273,7 @@ QString QtSingleApplication::getUsername() const {
         username = QString::fromLocal8Bit(pw->pw_name);
     }
     if (username.isEmpty()) {
-#if QT_VERSION < QT_VERSION_CHECK(5, 10, 0)
-        username = QString::fromLocal8Bit(qgetenv("USER"));
-#else
         username = qEnvironmentVariable("USER");
-#endif
     }
     return username;
 #endif

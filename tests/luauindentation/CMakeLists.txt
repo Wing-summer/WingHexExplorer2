@@ -10,7 +10,7 @@ endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.6.2 REQUIRED COMPONENTS Widgets PrintSupport Test)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Widgets PrintSupport Test)
 get_filename_component(
     WING_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE
 )

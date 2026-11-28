@@ -9,7 +9,7 @@ endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
-find_package(Qt6 6.6.2 REQUIRED COMPONENTS Widgets Concurrent Svg Xml Test)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Widgets Concurrent Svg Xml Test)
 get_filename_component(WING_SOURCE_ROOT "../.." ABSOLUTE)
 add_subdirectory("${WING_SOURCE_ROOT}/WingPlugin" WingPlugin EXCLUDE_FROM_ALL)
 add_executable(

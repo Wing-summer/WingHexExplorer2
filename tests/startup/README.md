@@ -1,9 +1,9 @@
 # 启动计时测试 / Startup profiling tests
 
-独立编译计时宏开启、关闭的两个 Qt Widgets 探针，需要 CMake 3.20+、Qt 6.6.2+、
+独立编译计时宏开启、关闭的两个 Qt Widgets 探针，需要 CMake 3.20+、Qt 6.9.0+、
 C++17 和 Python 3.10+。无需完整主程序或依赖生成器。
 Build two independent Qt Widgets probes with profiling compiled in/out. Requires
-CMake 3.20+, Qt 6.6.2+, C++17 and Python 3.10+, without the host or binding generator.
+CMake 3.20+, Qt 6.9.0+, C++17 and Python 3.10+, without the host or binding generator.
 
 ```sh
 cmake -S tests/startup -B build/startup-tests -G Ninja -DCMAKE_BUILD_TYPE=Release

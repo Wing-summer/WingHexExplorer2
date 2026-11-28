@@ -198,12 +198,7 @@ QPixmap ThemeIconEngine::pixmap(const QSize &size, QIcon::Mode mode,
 
 QPixmap ThemeIconEngine::scaledPixmap(const QSize &size, QIcon::Mode mode,
                                       QIcon::State state, qreal scale) {
-#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
-    // QIcon passed physical pixels before Qt 6.8.
-    return render(size, mode, state, scale);
-#else
     return render(size * scale, mode, state, scale);
-#endif
 }
 
 void ThemeIconEngine::paint(QPainter *painter, const QRect &rect,

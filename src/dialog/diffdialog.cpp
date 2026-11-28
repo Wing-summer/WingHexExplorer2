@@ -54,6 +54,7 @@
 #include "control/searchbar.h"
 #include "dialog/common/wingmessagebox.h"
 #include "model/diffresultmodel.h"
+#include "utilities.h"
 
 namespace {
 
@@ -164,6 +165,10 @@ void DiffDialog::comparisonFinished() {
         view->viewport()->update();
     }
     tick();
+    if (m_phase == Phase::Complete || m_phase == Phase::Cancelled ||
+        m_phase == Phase::Failed) {
+        Utilities::announce(m_status, comparisonStatus());
+    }
     if (m_recomparePending && !m_recompareTimer.isActive()) {
         m_recompareTimer.start(0);
     }
@@ -182,6 +187,7 @@ void DiffDialog::buildComparePage() {
         addPannelAction(run, tr("Compare / refresh"), Icon::Compare,
                         &DiffDialog::start, false, QKeySequence(Qt::Key_F5));
     m_startButton->setObjectName(QStringLiteral("diff.compare"));
+    m_startButton->setAccessibleIdentifier(m_startButton->objectName());
     m_cancelButton = addPannelAction(run, tr("Cancel"), Icon::CompareStop,
                                      &DiffDialog::cancel, false,
                                      QKeySequence(Qt::Key_Escape));
@@ -460,6 +466,7 @@ void DiffDialog::buildStatusBar() {
     m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_progress = new QProgressBar(statusBar);
     m_progress->setObjectName(QStringLiteral("diff.progress"));
+    m_progress->setAccessibleName(tr("Comparison progress"));
     m_progress->hide();
     m_progress->setTextVisible(false);
     m_progress->setRange(0, ProgressScale);
@@ -767,6 +774,7 @@ void DiffDialog::start() {
                     .arg(side == Side::Right ? tr("Right document")
                                              : tr("Left document"));
             tick();
+            Utilities::announce(m_status, comparisonStatus());
             return;
         }
         auto captured = WingDiff::Source::capture(
@@ -776,6 +784,7 @@ void DiffDialog::start() {
             m_phase = Phase::Failed;
             m_failureMessage = readErrorText(captured.error);
             tick();
+            Utilities::announce(m_status, comparisonStatus());
             return;
         }
     }

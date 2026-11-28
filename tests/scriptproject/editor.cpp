@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <stdexcept>
 
+#include <QAccessible>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -679,6 +680,28 @@ int main(int argc, char **argv) {
             window.findChild<QLabel *>(QStringLiteral("buildStatus"));
         require(buildProgress && buildStatus && buildProgress->isHidden(),
                 "The build indicator should be hidden before packaging");
+        auto *operation = window.findChild<QLabel *>(
+            QStringLiteral("script.operationStatus"));
+        require(operation && operation->text().isEmpty(),
+                "Missing idle operation status");
+        auto *accessible = QAccessible::queryAccessibleInterface(buildProgress);
+        require(accessible && accessible->role() == QAccessible::ProgressBar &&
+                    accessible->text(QAccessible::Name) ==
+                        QStringLiteral("Script build progress"),
+                "Build progress is missing its accessible role or name");
+        bool cancelledWhileChoosing = false;
+        QTimer::singleShot(50, &window, [&] {
+            auto *picker =
+                qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            require(picker, "Missing compile output directory picker");
+            cancelledWhileChoosing =
+                operation->text() == QStringLiteral("Choose build output");
+            picker->reject();
+        });
+        require(QMetaObject::invokeMethod(&window, "on_compilescript") &&
+                    cancelledWhileChoosing && operation->text().isEmpty() &&
+                    buildProgress->isHidden(),
+                "Compile output cancellation left an incorrect status");
         QTimer packagingTimer;
         QObject::connect(&packagingTimer, &QTimer::timeout, &window,
                          selectSourcePackage);
@@ -686,6 +709,8 @@ int main(int argc, char **argv) {
         require(QMetaObject::invokeMethod(&window, "on_packageproject"),
                 "Cannot open package dialog");
         packagingTimer.stop();
+        require(operation->text().isEmpty(),
+                "Output selection status persisted after build submission");
         checkBuildStatus(*buildProgress, *buildStatus);
         ScriptPluginPackage sourcePackage;
         require(bool(sourcePackage.load(workspace.filePath("example.wscr"))) &&
@@ -708,6 +733,8 @@ int main(int argc, char **argv) {
         });
         require(QMetaObject::invokeMethod(&window, "on_compilescript"),
                 "Cannot start project compilation");
+        require(operation->text().isEmpty(),
+                "Output selection status persisted after build submission");
         checkBuildStatus(*buildProgress, *buildStatus);
         require(QFile::exists(artifacts.filePath(
                     "example.wluaproj-compiled/module.luauc")),

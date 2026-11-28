@@ -17,6 +17,8 @@
 
 #include "appmanager.h"
 
+#include <QDebug>
+#include <QFileDevice>
 #include <QScopeGuard>
 #include <QSettings>
 
@@ -103,9 +105,8 @@ void AppManager::initialize(const QStringList &files) {
     }
 
     const auto cmdlist = CommandHistoryManager::load();
-    auto &his = QConsoleWidget::history();
     for (const auto &cmd : cmdlist) {
-        his.add(cmd);
+        QConsoleWidget::recordHistory(cmd);
     }
 
     startupPhases.checkpoint("application.syntax_history_and_splash");
@@ -193,7 +194,11 @@ AppManager::~AppManager() {
         return;
     }
     InspectQtLogHelper::instance().destory();
-    CommandHistoryManager::save(QConsoleWidget::history().strings);
+    const auto historyError =
+        CommandHistoryManager::save(QConsoleWidget::history());
+    if (historyError != QFileDevice::NoError) {
+        qWarning() << "Could not save console input history" << historyError;
+    }
 
     delete m_w;
     m_w = nullptr;

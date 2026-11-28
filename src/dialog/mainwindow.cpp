@@ -231,6 +231,8 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
         m_status->addWidget(m_lblsellen);
 
         m_statusLabel = new QLabel(m_status);
+        m_statusLabel->setObjectName(QStringLiteral("main.operationStatus"));
+        m_statusLabel->setTextFormat(Qt::PlainText);
         m_status->addPermanentWidget(m_statusLabel);
 
         separator = new QFrame(m_status);
@@ -340,6 +342,7 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
     m_recentmanager = RecentHistory::createHexHistory(m_recentMenu, this);
     connect(m_recentmanager, &RecentFileManager::sigOnRecentFileTriggered, this,
             [this](const RecentFileManager::RecentInfo &rinfo) {
+                auto status = showStatus(tr("Opening..."));
                 EditorView *editor = nullptr;
                 ErrFile ret;
                 const auto &url = rinfo.url;
@@ -360,6 +363,7 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
                     }
                     ret = openExtFile(ext, file, &editor);
                 }
+                status.finish();
 
                 if (ret == ErrFile::AlreadyOpened) {
                     editor->raise();
@@ -2074,12 +2078,32 @@ void MainWindow::registerGlobalSwitchViewLoop() {
     });
 }
 
-void MainWindow::showStatus(const QString &status) {
-    auto editor = currentEditor();
-    if (status.isEmpty() && editor && editor->isFindBusy()) {
-        m_statusLabel->setText(tr("Finding..."));
-    } else {
-        m_statusLabel->setText(status);
+OperationStatus MainWindow::showStatus(const QString &status) {
+    return OperationStatus(m_operationStatus, status, [this](bool announce) {
+        refreshOperationStatus(announce);
+    });
+}
+
+void MainWindow::refreshOperationStatus(bool announce) {
+    if (!m_statusLabel) {
+        return;
+    }
+
+    auto text = m_operationStatus;
+    if (text.isEmpty()) {
+        const auto editor = currentEditor();
+        if (editor && editor->isFindBusy()) {
+            text = tr("Finding...");
+        } else if (m_updateCheckMode == UpdateCheckMode::Manual) {
+            text = tr("Checking for updates...");
+        }
+    }
+    if (m_statusLabel->text() == text) {
+        return;
+    }
+    m_statusLabel->setText(text);
+    if (announce) {
+        Utilities::announce(m_statusLabel, text);
     }
 }
 
@@ -2096,15 +2120,19 @@ EditorView *MainWindow::newfileGUI() {
 void MainWindow::on_newfile() { newfileGUI(); }
 
 void MainWindow::on_openfile() {
+    auto status = showStatus(tr("Choose files to open"));
     const auto files = WingFileDialog::getOpenFileNames(this, tr("Open files"),
                                                         m_lastusedpath);
+    status.finish();
     openSelectedDocuments(files);
 }
 
 void MainWindow::on_openworkspace() {
+    auto status = showStatus(tr("Choose workspaces to open"));
     const auto files = WingFileDialog::getOpenFileNames(
         this, tr("Open workspaces"), m_lastusedpath,
         tr("Workspace files (*.wingpro)"));
+    status.finish();
     openSelectedDocuments(files, true);
 }
 
@@ -2114,8 +2142,6 @@ void MainWindow::openSelectedDocuments(const QStringList &files,
         return;
     }
 
-    showStatus(tr("Opening..."));
-    const QScopeGuard clearStatus([this] { showStatus({}); });
     for (const auto &filename : files) {
         const bool workspace =
             forceWorkspace ||
@@ -2126,9 +2152,11 @@ void MainWindow::openSelectedDocuments(const QStringList &files,
 
 EditorView *MainWindow::openSelectedDocument(const QString &filename,
                                              bool workspace) {
+    auto status = showStatus(tr("Opening..."));
     EditorView *editor = nullptr;
     const auto result = workspace ? openWorkSpace(filename, &editor)
                                   : openFile(filename, &editor);
+    status.finish();
     if (result == ErrFile::AlreadyOpened) {
         if (editor && editor != currentEditor()) {
             editor->raise();
@@ -2144,14 +2172,13 @@ EditorView *MainWindow::openSelectedDocument(const QString &filename,
 }
 
 void MainWindow::on_reload() {
-    showStatus(tr("Reloading..."));
-    QScopeGuard g([this]() { showStatus({}); });
-
     auto editor = currentEditor();
     if (editor == nullptr) {
         return;
     }
+    auto status = showStatus(tr("Reloading..."));
     auto res = editor->reload();
+    status.finish();
     reportErrFileError(res,
                        ThemeManager::instance().standardPixmap(
                            ThemeManager::StandardIcon::Reload),
@@ -2160,9 +2187,6 @@ void MainWindow::on_reload() {
 }
 
 void MainWindow::on_save() {
-    showStatus(tr("Saving..."));
-    QScopeGuard g([this]() { showStatus({}); });
-
     auto editor = currentEditor();
     if (editor == nullptr) {
         return;
@@ -2179,6 +2203,11 @@ void MainWindow::on_saveall() {
             documents.append(editor);
         }
     }
+    if (documents.isEmpty()) {
+        return;
+    }
+
+    auto status = showStatus(tr("Saving all changes..."));
     SaveResultDialog::Batch batch;
     for (const auto &editor : std::as_const(documents)) {
         if (editor && editor->isDocumentOpen() && !editor->isSaved()) {
@@ -2189,6 +2218,7 @@ void MainWindow::on_saveall() {
                        saveDocument(editor)});
         }
     }
+    status.finish();
     SaveResultDialog::report(batch, this);
 }
 
@@ -2234,9 +2264,6 @@ void MainWindow::on_convpro() {
 }
 
 void MainWindow::on_saveas() {
-    showStatus(tr("Saving as..."));
-    QScopeGuard g([this]() { showStatus({}); });
-
     auto editor = currentEditor();
     if (editor == nullptr) {
         return;
@@ -2246,9 +2273,6 @@ void MainWindow::on_saveas() {
 }
 
 void MainWindow::on_exportfile() {
-    showStatus(tr("Exporting..."));
-    QScopeGuard g([this]() { showStatus({}); });
-
     const QPointer<EditorView> editor(currentEditor());
     if (editor == nullptr) {
         return;
@@ -2261,8 +2285,10 @@ void MainWindow::on_exportfile() {
         lastpath = editor->fileNameUrl().toLocalFile();
     }
 
+    auto status = showStatus(tr("Choose an export location"));
     auto filename = WingFileDialog::getSaveFileName(
         this, tr("Please select the export file path"), lastpath);
+    status.finish();
     if (filename.isEmpty() || !editor || !editor->isDocumentOpen()) {
         return;
     }
@@ -2275,15 +2301,10 @@ void MainWindow::on_exportfile() {
 }
 
 void MainWindow::on_savesel() {
-    showStatus(tr("Saving selection..."));
-    QScopeGuard g([this]() { showStatus({}); });
-
-    auto editor = currentEditor();
+    const QPointer<EditorView> editor(currentEditor());
     if (editor == nullptr) {
         return;
     }
-
-    auto hexeditor = editor->hexEditor();
 
     QString lastpath;
     if (editor->isNewFile() || editor->isExtensionFile()) {
@@ -2298,21 +2319,25 @@ void MainWindow::on_savesel() {
                          QStringLiteral("yyyyMMdd_hhmmsszzz"))));
     }
 
+    auto status = showStatus(tr("Choose a save location"));
     auto filename = WingFileDialog::getSaveFileName(
         this, tr("Please select the file save location"), lastpath);
-    if (filename.isEmpty()) {
+    if (filename.isEmpty() || !editor || !editor->isDocumentOpen()) {
         return;
     }
+    status.setText(tr("Saving selection..."));
     QFile qfile(filename);
     if (qfile.open(QFile::WriteOnly)) {
-        auto buffer = hexeditor->selectedBytes().join();
+        auto buffer = editor->hexEditor()->selectedBytes().join();
         qfile.write(buffer);
         qfile.close();
+        status.finish();
         Toast::toast(this,
                      ThemeManager::instance().standardPixmap(
                          ThemeManager::StandardIcon::SaveSelection),
                      tr("Selection saved"));
     } else {
+        status.finish();
         WingMessageBox::critical(
             this, tr("Error"),
             tr("Could not save the selection. Check file permissions.") +
@@ -2421,7 +2446,7 @@ void MainWindow::on_clone() {
 }
 
 void MainWindow::on_findfile() {
-    auto editor = currentEditor();
+    const QPointer<EditorView> editor(currentEditor());
     if (editor == nullptr) {
         return;
     }
@@ -2431,67 +2456,59 @@ void MainWindow::on_findfile() {
     info.isSel = hexeditor->selectionCount() == 1;
 
     FindDialog fd(info, this);
-    if (fd.exec()) {
+    if (fd.exec() && editor && editor->isDocumentOpen()) {
         auto r = fd.getResult();
         info.isStringFind = r.isStringFind;
         info.encoding = r.encoding;
         info.findValue = r.value;
 
-        showStatus(tr("Finding..."));
         connect(editor, &EditorView::sigOnSearchResultsInvalidated,
                 m_findResultModel, &FindResultModel::refresh,
                 Qt::UniqueConnection);
-        const QPointer<EditorView> safeEditor(editor);
-        editor->findAsync(r).then(
-            this, [this, safeEditor](EditorView::FindError err) {
-                auto editor = safeEditor.data();
-                if (!editor) {
-                    this->showStatus({});
-                    return;
-                }
-                auto &theme = ThemeManager::instance();
-                switch (err) {
-                case EditorView::FindError::Success:
-                    Toast::toast(
-                        this,
-                        theme.standardPixmap(ThemeManager::StandardIcon::Find),
-                        tr("Search complete"));
-                    break;
-                case EditorView::FindError::Busy:
-                    Toast::toast(
-                        this,
-                        theme.standardPixmap(ThemeManager::StandardIcon::Find),
-                        tr("A search is already running"));
-                    break;
-                case EditorView::FindError::SourceChanged:
-                    Toast::toast(
-                        this,
-                        theme.standardPixmap(ThemeManager::StandardIcon::Find),
-                        tr("The document changed. Run the search again."));
-                    break;
-                case EditorView::FindError::ReadFailed:
-                    Toast::toast(
-                        this,
-                        theme.standardPixmap(ThemeManager::StandardIcon::Find),
-                        tr("Could not read the search source."));
-                    break;
-                case EditorView::FindError::MayOutOfRange:
-                    Toast::toast(
-                        this,
-                        theme.standardPixmap(ThemeManager::StandardIcon::Find),
-                        tr("The search volume has reached its limit. Results "
-                           "may be incomplete. We recommend searching by "
-                           "segment"));
-                    break;
-                }
+        auto find = editor->findAsync(r);
+        refreshOperationStatus(true);
+        find.then(this, [this, safeEditor = editor](EditorView::FindError err) {
+            auto editor = safeEditor.data();
+            refreshOperationStatus();
+            if (!editor || !editor->isDocumentOpen()) {
+                return;
+            }
+            auto &theme = ThemeManager::instance();
+            QString message;
+            switch (err) {
+            case EditorView::FindError::Success:
+                message = tr("Search complete");
+                break;
+            case EditorView::FindError::Busy:
+                message = tr("A search is already running");
+                break;
+            case EditorView::FindError::SourceChanged:
+                message = tr("The document changed. Run the search again.");
+                break;
+            case EditorView::FindError::ReadFailed:
+                message = tr("Could not read the search source.");
+                break;
+            case EditorView::FindError::MayOutOfRange:
+                message = tr("The search volume has reached its limit. Results "
+                             "may be incomplete. We recommend searching by "
+                             "segment");
+                break;
+            }
 
-                auto r = editor->findResult();
-                m_findEncoding.value(r.encoding)->setChecked(true);
+            Toast::toast(this,
+                         theme.standardPixmap(ThemeManager::StandardIcon::Find),
+                         message);
+
+            if (editor == currentEditor()) {
+                if (auto action =
+                        m_findEncoding.value(editor->findResult().encoding)) {
+                    action->setChecked(true);
+                }
                 m_findResultModel->refresh();
-
                 m_find->raise();
-                this->showStatus({});
-            });
+            }
+            Utilities::announce(this, message);
+        });
     }
 }
 
@@ -2518,7 +2535,7 @@ void MainWindow::on_encoding() {
 }
 
 void MainWindow::on_checksum() {
-    auto editor = currentEditor();
+    const QPointer<EditorView> editor(currentEditor());
     if (editor == nullptr) {
         return;
     }
@@ -2542,7 +2559,8 @@ void MainWindow::on_checksum() {
     }());
 
     CheckSumDialog d(cs);
-    if (d.exec()) {
+    if (d.exec() && editor && editor->isDocumentOpen()) {
+        const auto status = showStatus(tr("Calculating checksums..."));
         cs = d.getResults();
         editor->getCheckSum(cs);
         m_hashModel->updateCheckSumData(editor->checkSumResult());
@@ -3044,9 +3062,6 @@ void MainWindow::on_clearfindresult() {
 }
 
 void MainWindow::on_exportfindresult() {
-    showStatus(tr("Search results are being exported..."));
-    QScopeGuard g([this]() { showStatus({}); });
-
     auto &theme = ThemeManager::instance();
     auto editor = currentEditor();
     if (editor == nullptr) {
@@ -3065,16 +3080,19 @@ void MainWindow::on_exportfindresult() {
                      tr("There are no search results to export"));
         return;
     }
+    const auto fileUrl = editor->fileNameUrl();
+    auto status = showStatus(tr("Choose an export location"));
     auto filename = WingFileDialog::getSaveFileName(
         this, tr("Please select the file save location"), m_lastusedpath,
         {"Json (*.json)"});
     if (filename.isEmpty()) {
         return;
     }
+    status.setText(tr("Search results are being exported..."));
     QFile f(filename);
     if (f.open(QFile::WriteOnly)) {
         QJsonObject fobj;
-        fobj.insert(QStringLiteral("file"), editor->fileNameUrl().url());
+        fobj.insert(QStringLiteral("file"), fileUrl.url());
         fobj.insert(QStringLiteral("encoding"), findresitem.encoding);
 
         auto d = findresitem.lastFindData;
@@ -3097,11 +3115,13 @@ void MainWindow::on_exportfindresult() {
         QJsonDocument doc(fobj);
         if (f.write(doc.toJson(QJsonDocument::JsonFormat::Indented)) >= 0) {
             f.close();
+            status.finish();
             Toast::toast(
                 this, theme.standardPixmap(ThemeManager::StandardIcon::Export),
                 tr("Search results exported successfully"));
         }
     } else {
+        status.finish();
         Toast::toast(this,
                      theme.standardPixmap(ThemeManager::StandardIcon::Export),
                      tr("Export failed"));
@@ -3147,8 +3167,7 @@ void MainWindow::on_fullScreen() {
 }
 
 void MainWindow::on_saveLayout() {
-    showStatus(tr("Layout saving..."));
-    QScopeGuard g([this]() { showStatus({}); });
+    const auto status = showStatus(tr("Layout saving..."));
 
     static auto suffix = QStringLiteral(".wing-layout");
     while (true) {
@@ -3184,14 +3203,9 @@ void MainWindow::on_saveLayout() {
                     menu->addSeparator();
                 }
 
-                menu->addAction(newAction(ThemeManager::StandardIcon::Layout,
-                                          fileID, [this, layout]() {
-                                              showStatus(
-                                                  tr("Restoring layout..."));
-                                              updateUI();
-                                              restoreLayout(layout);
-                                              showStatus({});
-                                          }));
+                menu->addAction(
+                    newAction(ThemeManager::StandardIcon::Layout, fileID,
+                              [this, layout]() { restoreLayout(layout); }));
 
                 Toast::toast(this,
                              ThemeManager::instance().standardPixmap(
@@ -3255,22 +3269,24 @@ void MainWindow::on_delLayout() {
 }
 
 void MainWindow::on_exportlog() {
-    showStatus(tr("Exporting logs..."));
-    QScopeGuard g([this]() { showStatus({}); });
+    auto status = showStatus(tr("Choose an export location"));
 
     auto fileName = WingFileDialog::getSaveFileName(
         this, tr("Export logs"), m_lastusedpath, tr("Logs (*.log)"));
     if (!fileName.isEmpty()) {
+        status.setText(tr("Exporting logs..."));
         auto &theme = ThemeManager::instance();
         QFile lfile(fileName);
         if (lfile.open(QFile::WriteOnly | QFile::NewOnly | QFile::Text)) {
             auto data = m_logbrowser->toPlainText();
             lfile.write(data.toUtf8());
             lfile.close();
+            status.finish();
             Toast::toast(this,
                          theme.standardPixmap(ThemeManager::StandardIcon::Log),
                          tr("Log export successful"));
         } else {
+            status.finish();
             Toast::toast(this,
                          theme.standardPixmap(ThemeManager::StandardIcon::Log),
                          tr("Log export failed"));
@@ -3316,13 +3332,13 @@ void MainWindow::openComparisonSource(DiffDialog::Side side) {
     if (!dialog) {
         return;
     }
+    auto status = showStatus(tr("Choose files to open"));
     const auto path = WingFileDialog::getOpenFileName(dialog, tr("Open file"),
                                                       m_lastusedpath);
     if (path.isEmpty()) {
         return;
     }
-    showStatus(tr("Opening..."));
-    const QScopeGuard clearStatus([this] { showStatus({}); });
+    status.finish();
     auto editor = openSelectedDocument(path, false);
     if (dialog && editor) {
         dialog->selectEditor(editor, side);
@@ -3377,7 +3393,7 @@ void MainWindow::checkForUpdates(bool manual) {
     const auto pending = m_updateCheckMode != UpdateCheckMode::Idle;
     if (manual && m_updateCheckMode != UpdateCheckMode::Manual) {
         m_updateCheckMode = UpdateCheckMode::Manual;
-        showStatus(tr("Checking for updates..."));
+        refreshOperationStatus(true);
     }
     if (pending) {
         return;
@@ -3394,7 +3410,7 @@ void MainWindow::checkForUpdates(bool manual) {
                 std::exchange(m_updateCheckMode, UpdateCheckMode::Idle);
             const auto manual = mode == UpdateCheckMode::Manual;
             if (manual) {
-                showStatus({});
+                refreshOperationStatus();
             }
 
             if (!result.succeeded()) {
@@ -3444,6 +3460,7 @@ bool MainWindow::try2CloseHexViews(const QList<EditorView *> views) {
     if (pending.isEmpty()) {
         return true;
     }
+    const auto status = showStatus(tr("Review unsaved changes"));
     MutiSaveDialog dialog(std::move(pending), this);
     return dialog.exec() == QDialog::Accepted;
 }
@@ -3972,6 +3989,7 @@ void MainWindow::loadFindResult(EditorView *view) {
 }
 
 void MainWindow::openFiles(const QStringList &files) {
+    auto status = showStatus(tr("Opening..."));
     QStringList errof;
     for (const auto &file : files) {
         bool isWs;
@@ -3986,6 +4004,7 @@ void MainWindow::openFiles(const QStringList &files) {
     raise();
     activateWindow();
 
+    status.finish();
     if (!errof.isEmpty()) {
         WingMessageBox::critical(
             this, tr("Error"),
@@ -4161,6 +4180,7 @@ ErrFile MainWindow::saveEditor(EditorView *editor, const QString &filename,
         return ErrFile::Error;
     }
     if (chooseWorkspace) {
+        const auto status = showStatus(tr("Choose a workspace location"));
         QString curFile = newName + PROEXT;
         auto wsfile = WingFileDialog::getSaveFileName(
             this, tr("Save workspace"), curFile,
@@ -4174,6 +4194,10 @@ ErrFile MainWindow::saveEditor(EditorView *editor, const QString &filename,
         workspace = wsfile;
     }
 
+    const auto status = showStatus(isExport ? tr("Exporting...")
+                                   : forceWorkspace && filename.isEmpty()
+                                       ? tr("Converting to workspace...")
+                                       : tr("Saving..."));
     const auto fileType = getEditorViewFileType(editor);
     auto ret = editor->save(workspace, filename, isExport,
                             forceWorkspace
@@ -4227,6 +4251,7 @@ ErrFile MainWindow::closeEditor(EditorView *editor, bool force) {
         adjustEditorFocus(view);
     }
 
+    refreshOperationStatus();
     plgsys.dispatchFileClosedEvent(fileType, fileName);
     return ErrFile::Success;
 }
@@ -4257,6 +4282,7 @@ IWingPlugin::FileType MainWindow::getEditorViewFileType(EditorView *view) {
 }
 
 void MainWindow::updateEditModeEnabled() {
+    refreshOperationStatus();
     auto editor = currentEditor();
     auto b = (editor != nullptr);
     for (const auto &item : std::as_const(m_editStateWidgets)) {
@@ -4341,6 +4367,7 @@ void MainWindow::saveTableContent(QAbstractItemModel *model) {
         return;
     }
 
+    auto status = showStatus(tr("Choose an export location"));
     QString selFilter;
     auto filename = WingFileDialog::getSaveFileName(
         this, tr("Please select the file save location"), m_lastusedpath,
@@ -4349,6 +4376,7 @@ void MainWindow::saveTableContent(QAbstractItemModel *model) {
         return;
     }
 
+    status.setText(tr("Exporting..."));
     if (selFilter.startsWith(QStringLiteral("Json"))) {
         QJsonArray jsonData;
 
@@ -4375,6 +4403,7 @@ void MainWindow::saveTableContent(QAbstractItemModel *model) {
         // Write to file
         QFile file(filename);
         if (!file.open(QFile::WriteOnly | QFile::Text)) {
+            status.finish();
             WingMessageBox::critical(
                 this, tr("Error"),
                 tr("You do not have permission to access this file."));
@@ -4386,6 +4415,7 @@ void MainWindow::saveTableContent(QAbstractItemModel *model) {
     } else {
         QFile file(filename);
         if (!file.open(QFile::WriteOnly | QFile::Text)) {
+            status.finish();
             WingMessageBox::critical(
                 this, tr("Error"),
                 tr("You do not have permission to access this file."));
@@ -4609,6 +4639,7 @@ void MainWindow::loadCacheIcon() {
 }
 
 QMessageBox::StandardButton MainWindow::saveRequest() {
+    const auto status = showStatus(tr("Review unsaved changes"));
     auto ret = WingMessageBox::warning(
         this, qAppName(),
         tr("Save changes to the modified files and workspaces?"),
@@ -4726,7 +4757,7 @@ ads::CDockAreaWidget *MainWindow::editorViewArea() const {
 }
 
 void MainWindow::restoreLayout(const QByteArray &layout) {
-    showStatus(tr("Restoring layout..."));
+    const auto status = showStatus(tr("Restoring layout..."));
     updateUI();
 
     const auto &views = EditorView::instances();
@@ -4780,8 +4811,6 @@ void MainWindow::restoreLayout(const QByteArray &layout) {
             curEditor->setFocus();
         }
     }
-
-    showStatus({});
 }
 
 void MainWindow::resumeCloseAfterBackgroundStop() {
@@ -4987,6 +5016,7 @@ EditorSaveResult MainWindow::saveDocument(EditorView *editor, bool saveAs) {
     saveAs = saveAs || isNewFile;
     QString filename;
     if (saveAs) {
+        const auto status = showStatus(tr("Choose a save location"));
         const auto lastPath = isNewFile || view->isExtensionFile()
                                   ? m_lastusedpath
                                   : view->fileNameUrl().toLocalFile();

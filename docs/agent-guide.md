@@ -304,13 +304,13 @@ GUI 应用已构建或完成人工交互检查。
 
 ## 构建与验证 / Build and validation
 
-The root build requires CMake 3.20+, Qt 6.6.2+, OpenSSL, and initialized
+The root build requires CMake 3.20+, Qt 6.9.0+, OpenSSL, and initialized
 submodules. CMake selects C++20 when available and supports the explicit
 `WINGHEX_FORCE_CPP17` fallback. Dependencies and optional targets are defined
 in [`CMakeLists.txt`](../CMakeLists.txt); do not infer availability from an
 existing local build directory.
 
-根构建要求 CMake 3.20+、Qt 6.6.2+、OpenSSL 和已初始化的子模块。CMake 在可用时选择 C++20，
+根构建要求 CMake 3.20+、Qt 6.9.0+、OpenSSL 和已初始化的子模块。CMake 在可用时选择 C++20，
 并支持显式启用 `WINGHEX_FORCE_CPP17` 回退。依赖及可选目标以
 [根 CMake 配置](../CMakeLists.txt) 为准；不要依据本地已有构建目录推断其当前有效性。
 

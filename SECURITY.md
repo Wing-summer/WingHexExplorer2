@@ -2,11 +2,11 @@
 
 ## 支持版本 (Supported Versions)
 
-该项目仅支持 Qt6.6.2 及以上的版本，并且在作者维护开发期间会紧跟 Qt6 的最新更新，
+该项目仅支持 Qt6.9.0 及以上的版本，并且在作者维护开发期间会紧跟 Qt6 的最新更新，
 只要 Qt 废弃了任意版本，该版本将不会受到支持，后续相关代码将会被进行清理。如果您确实需要，
 请联系我进行付费技术支持。
 
-This project only supports Qt 6.6.2 and above. While the author maintains 
+This project only supports Qt 6.9.0 and above. While the author maintains
 and develops it, it will closely follow the latest Qt 6 updates. However, 
 if any version of Qt is deprecated, this version will not be supported, and
 the related code will be removed. If you require support, please contact me

@@ -1076,7 +1076,12 @@ static void testGeneratedBindings() {
         "local ssl_server = net.ssl_server()\n"
         "local secure_peer = ssl_server:next_pending_connection()\n"
         "if secure_peer then print(secure_peer:is_encrypted()) end\n"
-        "print(socket, address, net_written)\n");
+        "print(socket, address, net_written)\n"
+        "local date = qt.QDate.from_string(ustring('24-11-28'), 'yy-MM-dd', "
+        "2000, calendar)\n"
+        "local dateTime = qt.QDateTime.from_string(ustring('24-11-28 14:00'), "
+        "'yy-MM-dd HH:mm', 2000, calendar)\n"
+        "print(date, dateTime)\n");
     QTextDocument document(source);
     timer.restart();
     server.onOpenDocument(uri, &document);

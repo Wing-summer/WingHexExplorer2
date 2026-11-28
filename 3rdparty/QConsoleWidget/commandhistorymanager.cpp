@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -17,54 +17,70 @@
 
 #include "commandhistorymanager.h"
 
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QSaveFile>
 
+#include "class/file/fileutilities.h"
 #include "utilities.h"
 
-constexpr auto COMMAND_FILE_SIZE_LIMIT = 4 * 1024 * 1024;
+constexpr auto CommandFileSizeLimit = 4 * 1024 * 1024;
 
 QStringList CommandHistoryManager::load() {
-    QStringList ret;
-    QFile f(getHistoryPath());
-    if (f.size() > COMMAND_FILE_SIZE_LIMIT) {
+    const auto path = getHistoryPath();
+    if (path.isEmpty()) {
         return {};
     }
-    if (f.open(QFile::ReadOnly | QFile::Text)) {
-        const auto contents = f.readAll();
-        const auto document = QJsonDocument::fromJson(f.readAll());
-        if (!document.isArray()) {
+    const auto data = FileUtilities::readData(path, CommandFileSizeLimit);
+    if (!data) {
+        return {};
+    }
+    const auto document = QJsonDocument::fromJson(data.bytes);
+    if (!document.isArray()) {
+        return {};
+    }
+    QStringList entries;
+    for (auto &&entry : document.array()) {
+        if (!entry.isString()) {
             return {};
         }
-        for (const auto &entry : document.array()) {
-            if (!entry.isString()) {
-                return {};
-            }
-            ret.append(entry.toString());
-        }
+        entries.append(entry.toString());
     }
-    return ret;
+    return entries;
 }
 
-void CommandHistoryManager::save(const QStringList &strings) {
+QFileDevice::FileError CommandHistoryManager::save(const QStringList &strings) {
+    const auto path = getHistoryPath();
+    if (path.isEmpty() || !FileUtilities::ensureDirectory(
+                              FileUtilities::absoluteParentPath(path))) {
+        return QFileDevice::OpenError;
+    }
+    QFile file(path);
+    if (!file.open(QFile::WriteOnly | QFile::Truncate)) {
+        return file.error();
+    }
+    if (strings.isEmpty()) {
+        return QFileDevice::NoError;
+    }
+
     QJsonArray entries;
-    // Load feeds entries into History::add, which prepends the newest entry.
+    // Startup prepends each entry, so write the oldest entry first.
     for (auto it = strings.crbegin(); it != strings.crend(); ++it) {
         entries.append(*it);
     }
     const auto contents = QJsonDocument(entries).toJson();
-    QSaveFile f(getHistoryPath());
-    if (f.open(QFile::WriteOnly)) {
-        if (f.write(contents) != contents.size()) {
-            f.cancelWriting();
-            return;
-        }
-        f.commit();
+    if (file.write(contents) != contents.size() || !file.flush()) {
+        return file.error() == QFileDevice::NoError ? QFileDevice::WriteError
+                                                    : file.error();
     }
+    return QFileDevice::NoError;
 }
 
 QString CommandHistoryManager::getHistoryPath() {
-    QDir dir(Utilities::getAppDataPath());
-    return dir.absoluteFilePath(QStringLiteral(".command_history.lst"));
+    const auto directory = Utilities::getAppDataPath();
+    if (directory.isEmpty()) {
+        return {};
+    }
+    return FileUtilities::filePath(directory,
+                                   QStringLiteral(".command_history.lst"));
 }

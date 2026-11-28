@@ -22,11 +22,6 @@
 
 #include "class/settings/thememanager.h"
 
-Q_STATIC_ASSERT_X(
-    QT_VERSION >= QT_VERSION_CHECK(6, 4, 0),
-    "If you want to support Qt version lower than 6.4.0, You should "
-    "implement '0b' prefix integer converstion on your own!");
-
 class Calculator {
 public:
     using Value = quint64;

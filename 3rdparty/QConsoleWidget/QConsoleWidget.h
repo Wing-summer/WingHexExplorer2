@@ -19,36 +19,13 @@
 #define _QCONSOLEWIDGET_H_
 
 #include <QCompleter>
+#include <QString>
+#include <QStringList>
 
 #include "WingCodeEdit/wingcodeedit.h"
 
 class QConsoleWidget : public WingCodeEdit {
     Q_OBJECT
-
-public:
-    struct History {
-        QStringList strings;
-        int pos;
-        QString token; // Draft restored after browsing the newest entry.
-        bool active;
-        int maxSize;
-        History(void);
-        ~History(void);
-        void add(const QString &str);
-
-        const QString &currentValue() const {
-            return pos == -1 ? token : strings.at(pos);
-        }
-
-        void activate(const QString &tk = QString());
-
-        void deactivate() { active = false; }
-
-        bool isActive() const { return active; }
-
-        bool move(bool dir);
-        int indexOf(bool dir, int from) const;
-    };
 
 public:
     enum ConsoleMode { Input, Output };
@@ -70,9 +47,9 @@ public:
     ConsoleMode mode() const;
     void setMode(ConsoleMode m);
 
-    // write a formatted message to the console
-
-    static History &history();
+    static const QStringList &history();
+    static void recordHistory(const QString &command);
+    static void clearHistory();
 
     // get the current command line
     QString getCommandLine();
@@ -119,9 +96,16 @@ protected:
     virtual void insertFromMimeData(const QMimeData *source) override;
 
 protected:
-    static History m_history;
     ConsoleMode m_mode;
     int m_inpos;
+
+private:
+    void stopHistoryNavigation();
+    void restoreHistoryDraft();
+    static QStringList m_history;
+    QStringList m_historySnapshot;
+    QString m_historyDraft;
+    qsizetype m_historyIndex = -1;
 };
 
 #endif

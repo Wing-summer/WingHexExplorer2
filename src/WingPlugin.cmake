@@ -207,7 +207,7 @@ function(add_wing_plugin)
     if(ARG_TS_FILES)
         list(APPEND QT_COMPONENTS LinguistTools)
     endif()
-    find_package(Qt6 REQUIRED COMPONENTS ${QT_COMPONENTS})
+    find_package(Qt6 6.9.0 REQUIRED COMPONENTS ${QT_COMPONENTS})
 
     # --- Translation handling ---
     set(QM_FILES "")

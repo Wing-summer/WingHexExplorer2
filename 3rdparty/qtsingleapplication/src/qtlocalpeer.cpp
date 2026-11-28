@@ -40,12 +40,7 @@ QtLocalPeer::QtLocalPeer(QObject *parent, const QString &appId)
     prefix.truncate(6);
 
     QByteArray idc = m_id.toUtf8();
-    quint16 idNum =
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-        qChecksum(idc);
-#else
-        qChecksum(idc.constData(), idc.size());
-#endif
+    quint16 idNum = qChecksum(idc);
     m_socketName = QLatin1String("qtsingleapp-") + prefix + QLatin1Char('-') +
                    QString::number(idNum, 16);
 
@@ -84,7 +79,7 @@ bool QtLocalPeer::isClient() {
     }
 
     bool res = m_server->listen(m_socketName);
-#if defined(Q_OS_UNIX) && (QT_VERSION >= QT_VERSION_CHECK(4, 5, 0))
+#ifdef Q_OS_UNIX
     // ### Workaround
     if (!res && m_server->serverError() == QAbstractSocket::AddressInUseError) {
         QFile::remove(QDir::cleanPath(QDir::tempPath()) + QLatin1Char('/') +

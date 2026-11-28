@@ -53,12 +53,8 @@ void RibbonButtonGroup::addButton(QToolButton *button) {
     auto metr = QFontMetrics(font);
     auto txtlen = int(metr.horizontalAdvance(txt) + 15);
 
-#if QT_VERSION > QT_VERSION_CHECK(6, 6, 0)
     // Icon size + padding = 32 + 30
     button->setFixedWidth(qMax(32 + 30, txtlen));
-#else
-    button->setFixedWidth(qMax(32 + 15, txtlen));
-#endif
 
     m_buttons << button;
     ui->horizontalLayout->addWidget(button);

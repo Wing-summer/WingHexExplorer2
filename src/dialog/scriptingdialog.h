@@ -46,6 +46,7 @@
 #include "control/editor/scriptprojectview.h"
 #include "control/idbtreeview.h"
 #include "control/objtreewidget.h"
+#include "dialog/common/operationstatus.h"
 #include "dialog/settingdialog.h"
 #include "framelessmainwindow.h"
 #include "luau/scriptbuild.h"
@@ -144,6 +145,9 @@ private:
                                       QWidget *content,
                                       ToolButtonIndex index = TOOL_VIEWS);
 
+    Q_REQUIRED_RESULT OperationStatus showStatus(const QString &status);
+    bool saveScript(ScriptEditor *editor);
+    void reloadWithStatus(ScriptEditor *editor);
     QMessageBox::StandardButton saveRequest();
     bool saveEditors(const QString &root, bool showSuccess = false);
     bool saveEditors(const QList<QPointer<ScriptEditor>> &editors,
@@ -185,14 +189,7 @@ private:
         QMenu *menu = nullptr, const QString &description = QString()) {
         Q_ASSERT(pannel);
         auto a = new QToolButton(pannel);
-#if QT_VERSION <= QT_VERSION_CHECK(6, 6, 0)
-        if (menu) {
-            a->setText(title + QChar(' ') + QChar(char16_t(0x25BC)));
-        } else
-#endif
-        {
-            a->setText(title);
-        }
+        a->setText(title);
 
         a->setIcon(icon);
         a->setAccessibleName(title);
@@ -208,9 +205,7 @@ private:
 
         a->setMenu(menu);
         if (menu) {
-#if QT_VERSION > QT_VERSION_CHECK(6, 6, 0)
             a->setArrowType(Qt::DownArrow);
-#endif
             a->setPopupMode(QToolButton::InstantPopup);
         }
         connect(a, &QToolButton::clicked, this, slot);
@@ -362,6 +357,8 @@ private:
     const CloseBehavior m_closeBehavior;
     ads::CDockManager *m_dock = nullptr;
     QStatusBar *m_status = nullptr;
+    QLabel *m_operationStatusLabel = nullptr;
+    QString m_operationStatus;
     QProgressBar *m_buildProgress = nullptr;
     QLabel *m_buildStatus = nullptr;
     QTimer m_buildStatusTimer;

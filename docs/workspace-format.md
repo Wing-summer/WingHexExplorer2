@@ -43,8 +43,8 @@ cmake -S . -B /tmp/winghex-build -G Ninja -DWINGHEX_BUILD_WORKSPACE_MIGRATOR=ON
 cmake --build /tmp/winghex-build --target wingpro-migrate
 ```
 
-也可独立构建，只需要 Qt 6.6.2+（Core、Gui、Widgets、Concurrent）、CMake 3.20+ 和 C++17 编译器，无需完整宿主的其他子模块：
-Alternatively, build independently with Qt 6.6.2+ (Core, Gui, Widgets, Concurrent), CMake 3.20+, and a C++17 compiler, without the full host's other submodules:
+也可独立构建，只需要 Qt 6.9.0+（Core、Gui、Widgets、Concurrent）、CMake 3.20+ 和 C++17 编译器，无需完整宿主的其他子模块：
+Alternatively, build independently with Qt 6.9.0+ (Core, Gui, Widgets, Concurrent), CMake 3.20+, and a C++17 compiler, without the full host's other submodules:
 
 ```sh
 cmake -S tools/wingpro-migrate -B /tmp/wingpro-migrate-build -G Ninja -DWINGHEX_BUILD_WORKSPACE_MIGRATOR=ON

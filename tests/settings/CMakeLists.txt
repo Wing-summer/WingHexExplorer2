@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD
 )
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
-find_package(Qt6 6.6.2 REQUIRED COMPONENTS Widgets Test)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Widgets Test)
 add_executable(settings_key_tests tst_settings.cpp)
 target_include_directories(settings_key_tests PRIVATE ../../src)
 target_link_libraries(settings_key_tests PRIVATE Qt6::Widgets Qt6::Test)

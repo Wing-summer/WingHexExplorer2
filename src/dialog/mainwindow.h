@@ -52,6 +52,7 @@
 #include "control/idbtreeview.h"
 #include "control/qtableviewext.h"
 #include "control/searchabletextbrowser.h"
+#include "dialog/common/operationstatus.h"
 #include "dialog/diffdialog.h"
 #include "dialog/splashdialog.h"
 #include "framelessmainwindow.h"
@@ -162,7 +163,8 @@ private:
         const QSharedPointer<WingHex::WingEditorViewWidget::Creator> &creator);
     void registerGlobalSwitchViewLoop();
 
-    void showStatus(const QString &status);
+    Q_REQUIRED_RESULT OperationStatus showStatus(const QString &status);
+    void refreshOperationStatus(bool announce = false);
 
 private:
     EditorView *newfileGUI();
@@ -351,15 +353,7 @@ private:
         QMenu *menu = nullptr, const QString &description = QString()) {
         Q_ASSERT(pannel);
         auto a = new QToolButton(pannel);
-#if QT_VERSION <= QT_VERSION_CHECK(6, 6, 0)
-        if (menu) {
-            a->setText(title + QChar(' ') + QChar(char16_t(0x25BC)));
-        } else
-#endif
-        {
-
-            a->setText(title);
-        }
+        a->setText(title);
 
         a->setIcon(icon);
         const auto tooltip =
@@ -381,9 +375,7 @@ private:
 
         a->setMenu(menu);
         if (menu) {
-#if QT_VERSION > QT_VERSION_CHECK(6, 6, 0)
             a->setArrowType(Qt::DownArrow);
-#endif
             a->setPopupMode(QToolButton::InstantPopup);
         }
         connect(a, &QToolButton::clicked, this, slot);
@@ -521,6 +513,7 @@ private:
     ads::CDockManager *m_dock = nullptr;
     QLabel *m_editArea = nullptr;
     QLabel *m_statusLabel = nullptr;
+    QString m_operationStatus;
     QTextBrowser *m_logbrowser = nullptr;
     SearchableTextBrowser *m_txtDecode = nullptr;
     QUndoView *m_undoView = nullptr;

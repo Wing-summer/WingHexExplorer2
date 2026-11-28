@@ -9,8 +9,8 @@ cmake --build /tmp/wing-luau-lsp-build -j 2
 ctest --test-dir /tmp/wing-luau-lsp-build --output-on-failure
 ```
 
-测试使用 Qt 离屏平台；需要 Qt 6.6.2 或更高版本及 C++20 编译器。
-Tests use Qt's offscreen platform and require Qt 6.6.2 or newer and a C++20 compiler.
+测试使用 Qt 离屏平台；需要 Qt 6.9.0 或更高版本及 C++20 编译器。
+Tests use Qt's offscreen platform and require Qt 6.9.0 or newer and a C++20 compiler.
 
 ## 覆盖范围 / Coverage
 

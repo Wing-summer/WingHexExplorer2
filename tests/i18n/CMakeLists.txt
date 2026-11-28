@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(
-    Qt6 REQUIRED
+    Qt6 6.9.0 REQUIRED
     COMPONENTS Core
                Gui
                Widgets

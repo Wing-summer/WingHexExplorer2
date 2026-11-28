@@ -20,6 +20,7 @@
 
 #include <functional>
 
+#include <QEvent>
 #include <QIcon>
 #include <QList>
 #include <QPointer>
@@ -75,6 +76,9 @@ public:
 
 public slots:
     int exec();
+
+protected:
+    virtual bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     void onClickFileButton(const QModelIndex &index);

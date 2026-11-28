@@ -50,28 +50,13 @@ OtherSettingsDialog::OtherSettingsDialog(QWidget *parent)
 
     reload();
 
-    connect(ui->cbDontShowSplash,
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-            &QCheckBox::checkStateChanged,
-#else
-            &QCheckBox::stateChanged,
-#endif
-            this, &OtherSettingsDialog::optionNeedRestartChanged);
-    connect(ui->cbNativeTitile,
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-            &QCheckBox::checkStateChanged,
-#else
-            &QCheckBox::stateChanged,
-#endif
-            this, &OtherSettingsDialog::optionNeedRestartChanged);
+    connect(ui->cbDontShowSplash, &QCheckBox::checkStateChanged, this,
+            &OtherSettingsDialog::optionNeedRestartChanged);
+    connect(ui->cbNativeTitile, &QCheckBox::checkStateChanged, this,
+            &OtherSettingsDialog::optionNeedRestartChanged);
 
-    connect(ui->cbCheckWhenStartup,
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-            &QCheckBox::checkStateChanged,
-#else
-            &QCheckBox::stateChanged,
-#endif
-            this, &OtherSettingsDialog::optionNeedRestartChanged);
+    connect(ui->cbCheckWhenStartup, &QCheckBox::checkStateChanged, this,
+            &OtherSettingsDialog::optionNeedRestartChanged);
 
     auto set = &SettingManager::instance();
     connect(ui->cbDontShowSplash, &QCheckBox::toggled, set,

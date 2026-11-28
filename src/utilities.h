@@ -19,6 +19,7 @@
 #define UTILITIES_H
 
 #include <QAbstractButton>
+#include <QAccessibleAnnouncementEvent>
 #include <QApplication>
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -237,6 +238,20 @@ public:
 
 class Utilities {
 public:
+    static inline void announce(QWidget *widget, const QString &message) {
+#if QT_CONFIG(accessibility)
+        if (widget->isVisible() && !widget->window()->isMinimized() &&
+            !message.isEmpty()) {
+            QAccessibleAnnouncementEvent event(widget, message);
+            event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+            QAccessible::updateAccessibility(&event);
+        }
+#else
+        Q_UNUSED(widget);
+        Q_UNUSED(message);
+#endif
+    }
+
     static inline bool isRoot() {
 #ifdef Q_OS_WIN
         BOOL isAdmin = FALSE;

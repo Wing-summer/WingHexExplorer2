@@ -15,6 +15,7 @@ parser.add_argument("--build-dir", type=Path, required=True)
 parser.add_argument("--cursor-sync", action="store_true")
 parser.add_argument("--file-controls", action="store_true")
 parser.add_argument("--status", action="store_true")
+parser.add_argument("--operation-status", action="store_true")
 args = parser.parse_args()
 build = args.build_dir.resolve()
 root = Path(__file__).resolve().parents[2]
@@ -53,6 +54,8 @@ env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
 probe_args = [str(executable)]
 if args.status:
     probe_args.append("--status")
+if args.operation_status:
+    probe_args.append("--operation-status")
 if args.file_controls:
     probe_args.append("--file-controls")
 if args.cursor_sync:

@@ -69,14 +69,9 @@ public:
                 continue;
             }
             FunctionSig sig;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
             sig.fnName = method.nameView();
             sig.types.fill(0);
             sig.typesCount = method.parameterCount() - 1;
-#else
-            sig.fnName = method.name();
-            sig.types.resize(method.parameterCount() - 1);
-#endif
             for (int p = 1; p < method.parameterCount(); ++p) {
                 sig.types[p - 1] = method.parameterType(p);
             }

@@ -77,10 +77,8 @@ QRawFont GlyphRenderer::fontForCharacter(const QFont &font,
             families = m_scriptFamilies.constFind(script);
         }
         auto candidates = font.families();
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         candidates.append(
             QFontDatabase::applicationFallbackFontFamilies(script));
-#endif
         candidates.append(*families);
         for (const auto &family : candidates) {
             auto candidate = fonts->families.constFind(family);

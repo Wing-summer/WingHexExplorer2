@@ -5,7 +5,7 @@ project(WingUpdaterTests LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.6.2 REQUIRED COMPONENTS Core Gui Network Test)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Core Gui Network Test)
 
 add_executable(
     wingupdater_tests

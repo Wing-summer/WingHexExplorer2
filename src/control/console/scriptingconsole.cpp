@@ -87,7 +87,7 @@ void ScriptingConsole::handleReturnKey(Qt::KeyboardModifiers mod) {
 
     setEditMode(Output);
     if (m_isWaitingRead && !code.isEmpty()) {
-        m_history.add(code);
+        recordHistory(code);
     }
 
     newLine();
@@ -363,7 +363,7 @@ void ScriptingConsole::runConsoleCommand(const QString &code) {
             if (finished) {
                 const auto code = m_codes.join('\n');
                 if (!code.trimmed().isEmpty()) {
-                    m_history.add(code);
+                    recordHistory(code);
                 }
                 m_codes.clear();
                 appendCommandPrompt(false);

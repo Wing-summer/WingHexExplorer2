@@ -25,6 +25,8 @@ jobs:
       uses: jurplel/install-qt-action@v4
       with:
         version: 6.10.0
+        documentation: true
+        doc-archives: qtcore qtgui qtnetwork qtuitools qtwidgets
         host: 'linux'
         target: 'desktop'
         arch: 'linux_gcc_64'

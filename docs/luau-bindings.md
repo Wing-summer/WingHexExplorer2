@@ -65,9 +65,10 @@ Native value userdata uses `qtluau::QtValueRef<QString>` and `qtluau::QtValueRef
 
 原生值 userdata 使用上述 QtValueRef 模板，Luau 名称仍为 ustring 和 bytearray；普通字符串及容器复用框架转换接口，宿主文本边界明确使用 UTF-8。
 
-公共值类型还有 bytearray、url、char、variant、regex。Qt 采用可配置的 6.6.2 API 基准；用较新 SDK 扫描旧基准时需要匹配的 QDoc 索引，仍应使用基准 SDK 进行最终兼容验证。
+公共值类型还有 bytearray、url、char、variant、regex。Qt 采用可配置的 6.9.0 API 基准；用较新 SDK 扫描旧基准时需要匹配的 QDoc 索引，仍应使用基准 SDK 进行最终兼容验证。
+日期解析沿用接受 `ustring` 的四参数重载。绑定策略过滤映射到同一 Luau 签名的 `QStringView` 入口。
 
-Named utilities json/xml/cbor/env/crypto/toast/service are globals by default; their optional require mode uses canonical builtin paths such as `require("@b/json")`. Select Qt binding groups with `framework_bindings`. Python scans SDK declarations to generate methods, constructors, conversions, dependency classes and matching definitions. Concrete document and service callbacks remain in host forwarding configuration.
+Named utilities json/xml/cbor/env/crypto/toast/service are globals by default; their optional require mode uses canonical builtin paths such as `require("@b/json")`. Select Qt binding groups with `framework_bindings`. Python scans SDK declarations to generate methods, constructors, conversions, dependency classes and matching definitions. Concrete document and service callbacks remain in host forwarding configuration. The Qt API baseline is 6.9.0. Scanning a newer SDK requires QDoc indexes that match that SDK. The binding policy keeps the four-argument date parsers that accept `ustring` by filtering the competing `QStringView` overloads.
 
 剪贴板位于 `qt.QClipboard`，其扫描得到的实例方法通过 `QGuiApplication::clipboard()` 作为静态接口调用，例如 `qt.QClipboard.set_image(image)` 和 `qt.QClipboard.image()`；不提供独立的 clipboard 模块。`QImage` 等签名依赖由生成器递归发现。该实例提供者策略同样适用于其他 Qt 单例。
 

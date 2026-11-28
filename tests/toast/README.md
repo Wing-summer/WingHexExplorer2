@@ -1,7 +1,7 @@
 # Toast 回归测试 / Toast regression tests
 
-独立编译生产 Toast 控件，不依赖宿主或插件 SDK。需要 Qt 6.6.2+ Widgets、Test 和 CMake 3.20+。
-Builds the production Toast independently of the host and plugin SDK. Requires Qt 6.6.2+ Widgets and Test, and CMake 3.20+.
+独立编译生产 Toast 控件，不依赖宿主或插件 SDK。需要 Qt 6.9.0+ Widgets、Test 和 CMake 3.20+。
+Builds the production Toast independently of the host and plugin SDK. Requires Qt 6.9.0+ Widgets and Test, and CMake 3.20+.
 
 ```sh
 cmake -S tests/toast -B /tmp/wing-toast-build -G Ninja -DCMAKE_BUILD_TYPE=Debug

@@ -17,12 +17,12 @@ cmake --build build/theme-tests
 ctest --test-dir build/theme-tests --output-on-failure
 ```
 
-C++17 回退在另一个构建目录添加 `-DWINGHEX_FORCE_CPP17=ON`。要求 Qt 6.6.2+ 的
-Widgets、Svg、Xml 和 Test 模块；在较新 Qt 上通过不等于验证过 Qt 6.6.2。
+C++17 回退在另一个构建目录添加 `-DWINGHEX_FORCE_CPP17=ON`。要求 Qt 6.9.0+ 的
+Widgets、Svg、Xml 和 Test 模块；在较新 Qt 上通过不等于验证过 Qt 6.9.0。
 
 For the C++17 fallback, use a separate build directory and add
-`-DWINGHEX_FORCE_CPP17=ON`. Requires Qt 6.6.2+ Widgets, Svg, Xml, and Test modules.
-Passing with a newer Qt does not establish validation on Qt 6.6.2.
+`-DWINGHEX_FORCE_CPP17=ON`. Requires Qt 6.9.0+ Widgets, Svg, Xml, and Test modules.
+Passing with a newer Qt does not establish validation on Qt 6.9.0.
 
 ## 预览 / Previews
 

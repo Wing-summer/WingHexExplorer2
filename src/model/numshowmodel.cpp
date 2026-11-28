@@ -24,12 +24,7 @@ static QStringList numHeader{"byte",  "char",   "ushort", "short",   "uint32",
                              "ASCII", "UTF-8",  "UTF-16", "UTF-32"};
 
 NumShowModel::NumShowModel(QObject *parent) : QAbstractTableModel(parent) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     m_num.fill(QString(), numHeader.size());
-#else
-    m_num.reserve(numHeader.size());
-    std::fill_n(std::back_inserter(m_num), numHeader.size(), QString());
-#endif
 }
 
 void NumShowModel::setNumData(NumTableIndex index, const QString &data) {
@@ -47,11 +42,7 @@ QString NumShowModel::numData(NumTableIndex index) const {
 
 void NumShowModel::clear() {
     beginResetModel();
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     m_num.fill(QString());
-#else
-    std::fill_n(std::back_inserter(m_num), numHeader.size(), QString());
-#endif
     endResetModel();
 }
 

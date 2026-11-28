@@ -99,8 +99,8 @@
 
 ## 构建与验证 / Build and validation
 
-- 使用源码外构建，要求 CMake 3.20+、Qt 6.6.2+；依赖与选项以 `CMakeLists.txt`、`.github/workflows` 为准。复用合适的构建目录，发现本地工具路径，不提交机器专属绝对路径。
-  Build out of source with CMake 3.20+ and Qt 6.6.2+. Use `CMakeLists.txt` and `.github/workflows` as the dependency and option references. Reuse suitable build directories and discover local tools without committing machine-specific paths.
+- 使用源码外构建，要求 CMake 3.20+、Qt 6.9.0+；依赖与选项以 `CMakeLists.txt`、`.github/workflows` 为准。复用合适的构建目录，发现本地工具路径，不提交机器专属绝对路径。
+  Build out of source with CMake 3.20+ and Qt 6.9.0+. Use `CMakeLists.txt` and `.github/workflows` as the dependency and option references. Reuse suitable build directories and discover local tools without committing machine-specific paths.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug

@@ -29,6 +29,7 @@ python3 tests/diff/run_host_probe.py --build-dir build
 python3 tests/diff/run_host_probe.py --build-dir build --cursor-sync
 python3 tests/diff/run_host_probe.py --build-dir build --file-controls
 python3 tests/diff/run_host_probe.py --build-dir build --status
+python3 tests/diff/run_host_probe.py --build-dir build --operation-status
 ```
 
 探针链接真实宿主对象，使用隔离的临时设置，验证 `instances()`、clone 去重、共享文档、只读、连续滚动、应用设置页与按对象定位、布局切换、表格自适应宽度、底部搜索栏、源修改后的自动重比、非内容操作保留结果、进度条显隐和运行中关闭。生成 `/tmp/wing-diff-ui-light.png` 和 `/tmp/wing-diff-ui-dark.png`。

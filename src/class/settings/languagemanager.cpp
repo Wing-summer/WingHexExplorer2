@@ -86,11 +86,7 @@ LanguageManager::LanguageManager() {
         if (localeMap.contains(key) &&
             available.language() == requested.language() &&
             available.script() == requested.script() &&
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             available.territory() == requested.territory()) {
-#else
-            available.country() == requested.country()) {
-#endif
             LanguageData candidate;
             const QString package = langPath + QStringLiteral("/") + key +
                                     QStringLiteral("/") +
@@ -117,12 +113,7 @@ LanguageManager::LanguageManager() {
                  qUtf8Printable(configured));
     }
 
-    auto qtPath =
-#if QT_VERSION > QT_VERSION_CHECK(6, 0, 0)
-        QLibraryInfo::path(QLibraryInfo::TranslationsPath);
-#else
-        QLibraryInfo::location(QLibraryInfo::TranslationsPath);
-#endif
+    auto qtPath = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
 
     auto qtTranslator = new QTranslator(qApp);
     if (qtTranslator->load(m_defaultLocale, QStringLiteral("qtbase"),

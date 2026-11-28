@@ -1,26 +1,36 @@
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <random>
 
+#include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollBar>
+#include <QSemaphore>
 #include <QSettings>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTemporaryDir>
+#include <QTextBrowser>
 #include <QThread>
 #include <QThreadPool>
 #include <QToolButton>
@@ -33,7 +43,9 @@
 #include "control/qtableviewext.h"
 #include "control/searchbar.h"
 #include "dialog/diffdialog.h"
+#include "dialog/finddialog.h"
 #include "dialog/mainwindow.h"
+#include "dialog/saveresultdialog.h"
 #include "dialog/settingdialog.h"
 #include "model/diffresultmodel.h"
 #include "settings/diffsettingdialog.h"
@@ -95,11 +107,18 @@ static int verifyFullModeFileControls() {
     }
     MainWindow window(nullptr);
     window.show();
-    QTimer::singleShot(0, &window, [&window, leftPath] {
+    auto *status =
+        window.findChild<QLabel *>(QStringLiteral("main.operationStatus"));
+    CHECK(status);
+    QString pickerStatus;
+    QTimer::singleShot(0, &window, [&] {
+        pickerStatus = status->text();
         chooseProbeFile(&window, leftPath);
     });
     CHECK(QMetaObject::invokeMethod(&window, "on_openfile",
                                     Qt::DirectConnection));
+    CHECK(pickerStatus == QStringLiteral("Choose files to open"));
+    CHECK(status->text().isEmpty());
     CHECK(EditorView::instances().size() == 1);
     QPointer<EditorView> left = EditorView::instances().first();
     window.activateWindow();
@@ -185,6 +204,210 @@ static int verifyFullModeFileControls() {
     return 0;
 }
 
+static void pressKey(QWidget *widget, Qt::Key key,
+                     Qt::KeyboardModifiers modifiers = {}) {
+    QKeyEvent press(QEvent::KeyPress, key, modifiers);
+    QApplication::sendEvent(widget, &press);
+    QKeyEvent release(QEvent::KeyRelease, key, modifiers);
+    QApplication::sendEvent(widget, &release);
+}
+
+static QFileDialog *activeFilePicker() {
+    auto *modal = QApplication::activeModalWidget();
+    if (!modal) {
+        return nullptr;
+    }
+    if (auto *picker = qobject_cast<QFileDialog *>(modal)) {
+        return picker;
+    }
+    return modal->findChild<QFileDialog *>();
+}
+
+static int verifyOperationStatus() {
+    auto &settings = SettingManager::instance();
+    settings.setEnablePlugin(false);
+    settings.setScriptEnabled(false);
+    settings.setCheckUpdate(false);
+    settings.setUseNativeFileDialog(false);
+    MainWindow window(nullptr);
+    window.show();
+    CHECK(QMetaObject::invokeMethod(&window, "on_newfile"));
+    auto *status =
+        window.findChild<QLabel *>(QStringLiteral("main.operationStatus"));
+    CHECK(status && EditorView::instances().size() == 1);
+    const QPointer<EditorView> editor(EditorView::instances().first());
+    window.activateWindow();
+    editor->raise();
+    editor->setFocus();
+    CHECK(waitFor([&] { return editor == window.currentEditor(); }));
+    auto *hex = editor->hexEditor();
+    CHECK(hex->document()->Insert(hex->cursor(), 0, QByteArray("abcdef"), 0));
+    CHECK(!editor->isSaved());
+
+    auto *pool = QThreadPool::globalInstance();
+    const int threadCount = pool->maxThreadCount();
+    pool->setMaxThreadCount(1);
+    auto gate = std::make_shared<QSemaphore>();
+    bool gateReleased = false;
+    const auto releaseSearch = [&] {
+        if (!gateReleased) {
+            gateReleased = true;
+            gate->release();
+        }
+    };
+    const auto cleanup = qScopeGuard([&] {
+        releaseSearch();
+        pool->setMaxThreadCount(threadCount);
+    });
+    pool->start([gate] { gate->acquire(); });
+    QTimer::singleShot(0, &window, [&window] {
+        auto *find = window.findChild<FindDialog *>();
+        auto *input = find->findChild<HexLineEdit *>();
+        auto *buttons = find->findChild<QDialogButtonBox *>();
+        input->setHexText(QStringLiteral("61"));
+        buttons->button(QDialogButtonBox::Ok)->click();
+    });
+    CHECK(QMetaObject::invokeMethod(&window, "on_findfile"));
+    CHECK(editor->isFindBusy());
+    CHECK(status->text() == QStringLiteral("Finding..."));
+
+    bool pickerKeptStatus = false;
+    bool resultWasAccessible = false;
+    QTimer observer;
+    QObject::connect(&observer, &QTimer::timeout, &window, [&] {
+        if (auto *picker = activeFilePicker()) {
+            if (gateReleased) {
+                return;
+            }
+            const auto before = status->text();
+            releaseSearch();
+            const bool completed =
+                waitFor([&] { return !editor->isFindBusy(); });
+            pickerKeptStatus =
+                completed &&
+                before == QStringLiteral("Choose a save location") &&
+                status->text() == before;
+            picker->reject();
+        } else if (auto *result = qobject_cast<SaveResultDialog *>(
+                       QApplication::activeModalWidget())) {
+            auto *files = result->findChild<QListWidget *>();
+            auto *details = result->findChild<QTextBrowser *>();
+            const auto *list = QAccessible::queryAccessibleInterface(files);
+            const auto *detail = QAccessible::queryAccessibleInterface(details);
+            resultWasAccessible =
+                status->text().isEmpty() && files->count() == 1 &&
+                details->toPlainText().contains(QStringLiteral("Cancelled")) &&
+                list &&
+                list->text(QAccessible::Name) ==
+                    QStringLiteral("Files with unsuccessful saves") &&
+                detail &&
+                detail->text(QAccessible::Name) ==
+                    QStringLiteral("Save result details");
+            if (!resultWasAccessible) {
+                std::fprintf(stderr,
+                             "Save result status=%s detail=%s list name=%s "
+                             "details name=%s\n",
+                             qPrintable(status->text()),
+                             qPrintable(details->toPlainText()),
+                             qPrintable(list ? list->text(QAccessible::Name)
+                                             : QString()),
+                             qPrintable(detail ? detail->text(QAccessible::Name)
+                                               : QString()));
+            }
+            result->reject();
+        }
+    });
+    observer.start(10);
+    CHECK(QMetaObject::invokeMethod(&window, "on_saveall"));
+    observer.stop();
+    CHECK(pickerKeptStatus);
+    CHECK(resultWasAccessible);
+    CHECK(status->text().isEmpty());
+    CHECK(editor && editor->isDocumentOpen() && !editor->isSaved());
+
+    // Turn the accepted path into a directory before control returns to the
+    // real save operation. The failed write must leave the editor open.
+    QTemporaryDir destination;
+    CHECK(destination.isValid());
+    const auto blockedPath =
+        destination.filePath(QStringLiteral("blocked.bin"));
+    bool failureReported = false;
+    bool blocked = false;
+    QTimer failureObserver;
+    QObject::connect(&failureObserver, &QTimer::timeout, &window, [&] {
+        if (auto *picker = activeFilePicker()) {
+            picker->selectFile(blockedPath);
+            QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection);
+            if (!picker->isVisible()) {
+                blocked = QDir().mkpath(blockedPath);
+            } else {
+                picker->reject();
+            }
+        } else if (auto *result = qobject_cast<SaveResultDialog *>(
+                       QApplication::activeModalWidget())) {
+            failureReported =
+                result->findChild<QTextBrowser *>()->toPlainText().contains(
+                    QStringLiteral("Failed")) &&
+                status->text().isEmpty();
+            result->reject();
+        }
+    });
+    failureObserver.start(10);
+    CHECK(QMetaObject::invokeMethod(&window, "on_saveall"));
+    failureObserver.stop();
+    CHECK(blocked && failureReported);
+    CHECK(editor && editor->isDocumentOpen() && !editor->isSaved());
+
+    // Use the keyboard to attempt a per-file save, cancel its picker, then
+    // discard the same still-open item from the keyboard menu.
+    bool saveMenuOpened = false;
+    bool discardMenuOpened = false;
+    bool keptAfterCancel = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto *dialog = QApplication::activeModalWidget();
+        auto *list = dialog->findChild<QListWidget *>();
+        list->setFocus();
+        QTimer::singleShot(0, &window, [&] {
+            if (auto *menu =
+                    qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                saveMenuOpened = true;
+                menu->setActiveAction(menu->actions().first());
+                pressKey(menu, Qt::Key_Return);
+            }
+        });
+        QTimer::singleShot(50, &window, [&] {
+            if (auto *picker = activeFilePicker()) {
+                picker->reject();
+            }
+        });
+        pressKey(list, Qt::Key_F10, Qt::ShiftModifier);
+        keptAfterCancel =
+            list->count() == 1 && editor && editor->isDocumentOpen();
+        list->setFocus();
+        QTimer::singleShot(0, &window, [&] {
+            if (auto *menu =
+                    qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                discardMenuOpened = true;
+                menu->setActiveAction(menu->actions().last());
+                pressKey(menu, Qt::Key_Return);
+            }
+        });
+        pressKey(list, Qt::Key_Menu);
+        if (!discardMenuOpened) {
+            qobject_cast<QDialog *>(dialog)->reject();
+        }
+    });
+    const auto closed = window.try2CloseHexViews({editor});
+    CHECK(saveMenuOpened);
+    CHECK(keptAfterCancel);
+    CHECK(discardMenuOpened);
+    CHECK(closed);
+    CHECK(!editor || !editor->isDocumentOpen());
+    CHECK(status->text().isEmpty());
+    std::puts("OPERATION_STATUS_PASS");
+    return 0;
+}
+
 static int verifyComparisonStatus() {
     auto left = std::make_unique<EditorView>();
     auto right = std::make_unique<EditorView>();
@@ -211,6 +434,18 @@ static int verifyComparisonStatus() {
         }
     }
     CHECK(status && run && automatic && cancel && progress && model && second);
+    const auto *compare = QAccessible::queryAccessibleInterface(run);
+    auto *progressInterface = QAccessible::queryAccessibleInterface(progress);
+    CHECK(compare && compare->text(QAccessible::Name) == run->text());
+    CHECK(compare->text(QAccessible::Identifier) ==
+          QStringLiteral("diff.compare"));
+    CHECK(progressInterface &&
+          progressInterface->role() == QAccessible::ProgressBar);
+    CHECK(progressInterface->text(QAccessible::Name) ==
+          QStringLiteral("Comparison progress"));
+    CHECK(progressInterface->valueInterface() &&
+          progressInterface->valueInterface()->maximumValue() ==
+              progress->maximum());
     CHECK(status->text() == QStringLiteral("Choose left and right documents"));
     CHECK(!run->isEnabled());
     CHECK(dialog->selectEditor(left.get()));
@@ -403,6 +638,9 @@ int main(int argc, char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                        config.path());
+    if (app.arguments().contains(QStringLiteral("--operation-status"))) {
+        return verifyOperationStatus();
+    }
     if (app.arguments().contains(QStringLiteral("--status"))) {
         return verifyComparisonStatus();
     }

@@ -67,7 +67,7 @@
       ],
       "dependencies": "transitive"
     },
-    "target_version": "6.6.2",
+    "target_version": "6.9.0",
     "host_windows": [
       "QDialog",
       "QMainWindow"
@@ -106,6 +106,9 @@
     ],
     "members": [
       "QObject::moveToThread",
+      "QDate::fromString(QStringView,QStringView,int,QCalendar)",
+      "QDateTime::fromString(QStringView,QStringView,int,QCalendar)",
+      "QHttpHeaders::setDateTimeValue",
       "QFile::open(int,*)",
       "QFile::open(FILE*,*)",
       "QFile::handle",

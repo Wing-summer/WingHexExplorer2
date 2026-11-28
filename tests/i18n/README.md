@@ -1,7 +1,7 @@
 # 国际化回归测试 / Internationalization regression tests
 
-需要 Python 3.9+、CMake 3.20+、C++17 编译器及 Qt 6.6.2+ 的 Core、Gui、Widgets、UiTools 和 LinguistTools。语言加载器使用 Qt 私有 ZIP 接口，因此还需安装匹配版本的 Qt Core 私有开发头文件。
-Requires Python 3.9+, CMake 3.20+, a C++17 compiler, and Qt 6.6.2+ with Core, Gui, Widgets, UiTools, and LinguistTools. The language loader uses Qt's private ZIP interface, so matching Qt Core private development headers are also required.
+需要 Python 3.9+、CMake 3.20+、C++17 编译器及 Qt 6.9.0+ 的 Core、Gui、Widgets、UiTools 和 LinguistTools。语言加载器使用 Qt 私有 ZIP 接口，因此还需安装匹配版本的 Qt Core 私有开发头文件。
+Requires Python 3.9+, CMake 3.20+, a C++17 compiler, and Qt 6.9.0+ with Core, Gui, Widgets, UiTools, and LinguistTools. The language loader uses Qt's private ZIP interface, so matching Qt Core private development headers are also required.
 
 在仓库根目录运行：
 Run from the repository root:

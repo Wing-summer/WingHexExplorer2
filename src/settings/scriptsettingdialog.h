@@ -42,6 +42,7 @@ private:
 
     void loadData();
     void saveCategories();
+    void clearConsoleHistory();
     void updateCategoryDetails(QListWidgetItem *item);
     void updateSaveButton();
     void editSelectedProperties();

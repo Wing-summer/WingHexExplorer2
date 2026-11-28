@@ -1,7 +1,7 @@
 # 表格扩展回归测试 / Table extension regression tests
 
-直接编译生产组件与异步代理，需要 CMake 3.20+、Qt 6.6.2+ Widgets、Concurrent、Test。默认 C++20，支持 C++17。
-Builds the production component and async proxy directly. Requires CMake 3.20+ and Qt 6.6.2+ Widgets, Concurrent, and Test. Uses C++20 by default and supports C++17.
+直接编译生产组件与异步代理，需要 CMake 3.20+、Qt 6.9.0+ Widgets、Concurrent、Test。默认 C++20，支持 C++17。
+Builds the production component and async proxy directly. Requires CMake 3.20+ and Qt 6.9.0+ Widgets, Concurrent, and Test. Uses C++20 by default and supports C++17.
 
 ```sh
 cmake -S tests/qtableviewext -B /tmp/wing-table-tests -G Ninja -DCMAKE_BUILD_TYPE=Debug

@@ -1,5 +1,5 @@
 include_guard(GLOBAL)
-find_package(Qt6 6.6.2 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
 get_filename_component(WING_WORKSPACE_ROOT ".." ABSOLUTE BASE_DIR
                        "${CMAKE_CURRENT_LIST_DIR}")
 if(NOT TARGET QHexView)

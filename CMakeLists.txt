@@ -24,13 +24,13 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO TRUE)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Network Concurrent PrintSupport
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Widgets Network Concurrent PrintSupport
                                      Xml Svg LinguistTools)
 
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.10.0)
     set(QT_CREATOR_SKIP_MAINTENANCE_TOOL_PROVIDER ON)
     set(QT_NO_PRIVATE_MODULE_WARNING ON)
-    find_package(Qt6 REQUIRED GuiPrivate CorePrivate WidgetsPrivate)
+    find_package(Qt6 6.9.0 REQUIRED COMPONENTS GuiPrivate CorePrivate WidgetsPrivate)
 endif()
 
 find_package(OpenSSL REQUIRED)
@@ -85,16 +85,12 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/WINGHEX_VERSION" ${PROJECT_VERSION})
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/QT_VERSION" "6")
 
 if(WIN32)
-    find_package(Qt6 REQUIRED AxContainer)
+    find_package(Qt6 6.9.0 REQUIRED COMPONENTS AxContainer)
     add_definitions(-DNOMINMAX)
 endif()
 
 if(LINUX)
-    find_package(Qt6 REQUIRED DBus)
-endif()
-
-if(Qt6_VERSION VERSION_LESS 6.6.2)
-    message(FATAL_ERROR "Minimum supported Qt6 version is 6.6.2!")
+    find_package(Qt6 6.9.0 REQUIRED COMPONENTS DBus)
 endif()
 
 if(MSVC)
@@ -187,6 +183,7 @@ set(DIALOG_SRC
     src/dialog/colorpickerdialog.ui
     src/dialog/common/languageselectdialog.cpp
     src/dialog/common/languageselectdialog.h
+    src/dialog/common/operationstatus.h
     src/dialog/common/wingfiledialog.cpp
     src/dialog/common/wingfiledialog.h
     src/dialog/common/winginputdialog.cpp
@@ -676,7 +673,7 @@ add_custom_target(
 
 if(WIN32)
     set(app_icon_resource_windows "${CMAKE_CURRENT_SOURCE_DIR}/favicon.rc")
-    find_package(Qt6 REQUIRED COMPONENTS Core)
+    find_package(Qt6 6.9.0 REQUIRED COMPONENTS Core)
 
     qt_add_executable(WingHexExplorer2 MANUAL_FINALIZATION ${PROJECT_SOURCES}
                       ${app_icon_resource_windows})
@@ -691,13 +688,11 @@ if(WINGHEX_ENABLE_STARTUP_PROFILE)
         WingHexExplorer2 PRIVATE WINGHEX_ENABLE_STARTUP_PROFILE)
 endif()
 
-if(Qt6_VERSION VERSION_GREATER_EQUAL 6.7.0)
-    target_compile_definitions(
-        WingHexExplorer2
-        PRIVATE QT_NO_CONTEXTLESS_CONNECT
-                QT_NO_NARROWING_CONVERSIONS_IN_CONNECT
-                QT_RESTRICTED_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
-endif()
+target_compile_definitions(
+    WingHexExplorer2
+    PRIVATE QT_NO_CONTEXTLESS_CONNECT
+            QT_NO_NARROWING_CONVERSIONS_IN_CONNECT
+            QT_RESTRICTED_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
 
 target_link_libraries(
     ${CMAKE_PROJECT_NAME}

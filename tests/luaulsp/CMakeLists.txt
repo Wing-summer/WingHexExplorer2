@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Core Gui)
 
 get_filename_component(WING_SOURCE_ROOT "../.." ABSOLUTE)
 set(LUAU_BUILD_CLI
@@ -91,7 +91,10 @@ if(WING_GENERATED_BINDINGS_DIR)
 endif()
 
 # Bundle metadata is shared by script repository discovery.
-find_package(Qt6 REQUIRED COMPONENTS Gui CorePrivate Network)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Gui Network)
+if(NOT TARGET Qt6::CorePrivate)
+    find_package(Qt6 6.9.0 REQUIRED COMPONENTS CorePrivate)
+endif()
 find_package(OpenSSL REQUIRED)
 target_sources(wing_luau_lsp_tests PRIVATE
     "${WING_SOURCE_ROOT}/src/luau/plugin/scriptpluginpackage.cpp"
@@ -105,7 +108,7 @@ target_link_libraries(wing_luau_lsp_tests PRIVATE ${bundle_libraries} qmicroz)
 
 option(WING_LUAU_LSP_EDITOR_TESTS "Build editor completion interaction tests" OFF)
 if(WING_LUAU_LSP_EDITOR_TESTS)
-    find_package(Qt6 REQUIRED COMPONENTS Widgets PrintSupport Test)
+    find_package(Qt6 6.9.0 REQUIRED COMPONENTS Widgets PrintSupport Test)
     add_subdirectory("${WING_SOURCE_ROOT}/3rdparty/WingCodeEdit" WingCodeEdit EXCLUDE_FROM_ALL)
     get_target_property(editor_lsp_sources wing_luau_lsp_tests SOURCES)
     list(REMOVE_ITEM editor_lsp_sources tst_luaulanguageserver.cpp)

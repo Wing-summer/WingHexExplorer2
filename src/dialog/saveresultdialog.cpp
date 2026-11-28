@@ -42,6 +42,8 @@ void SaveResultDialog::Batch::add(Entry entry) {
 SaveResultDialog::SaveResultDialog(const Batch &batch, QWidget *parent)
     : QDialog(parent), ui(new Ui::SaveResultDialog), m_entries(batch.pending) {
     ui->setupUi(this);
+    ui->files->setAccessibleName(tr("Files with unsuccessful saves"));
+    ui->details->setAccessibleName(tr("Save result details"));
     const auto cancelled = std::count_if(
         m_entries.cbegin(), m_entries.cend(), [](const Entry &entry) {
             return entry.result.status == EditorSaveResult::Status::Cancelled;

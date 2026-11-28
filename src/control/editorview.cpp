@@ -204,7 +204,6 @@ EditorView::EditorView(QWidget *parent)
                 continue;
             }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
             WingHex::FunctionSig msig;
             msig.fnName = m.nameView();
             msig.types.fill(0);
@@ -215,16 +214,6 @@ EditorView::EditorView(QWidget *parent)
                 auto mt = m.parameterType(i);
                 msig.types[i - 1] = mt;
             }
-#else
-            WingHex::FunctionSig msig;
-            msig.fnName = m.name();
-            msig.types.reserve(total - 1);
-
-            for (int i = 1; i < total; ++i) {
-                auto mt = m.parameterType(i);
-                msig.types.append(mt);
-            }
-#endif
 
             m_api._fnTable.insert(msig, m);
         }

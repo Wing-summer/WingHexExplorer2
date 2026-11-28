@@ -20,8 +20,10 @@
 
 #include <utility>
 
+#include <QKeyEvent>
 #include <QMenu>
 #include <QPushButton>
+#include <QScopeGuard>
 
 #include "class/settings/thememanager.h"
 #include "control/delegate/mutisavebuttondelegate.h"
@@ -49,6 +51,10 @@ MutiSaveDialog::MutiSaveDialog(QList<Entry> entries, QWidget *parent)
     connect(delegate, &MutiSaveButtonDelegate::sigOnButtonClicked, this,
             &MutiSaveDialog::onClickFileButton);
     ui->listWidget->setItemDelegate(delegate);
+    ui->listWidget->setAccessibleName(tr("Files with unsaved changes"));
+    ui->listWidget->setAccessibleDescription(
+        tr("Press Shift+F10 for save and discard actions"));
+    ui->listWidget->installEventFilter(this);
 
     for (const auto &entry : std::as_const(m_entries)) {
         const auto details = entry.details();
@@ -57,6 +63,7 @@ MutiSaveDialog::MutiSaveDialog(QList<Entry> entries, QWidget *parent)
         item->setToolTip(details.tooltip);
     }
 
+    ui->listWidget->setCurrentRow(0);
     Utilities::moveToCenter(m_dialog);
 }
 
@@ -68,15 +75,36 @@ MutiSaveDialog::~MutiSaveDialog() {
 
 int MutiSaveDialog::exec() { return m_dialog->exec(); }
 
+bool MutiSaveDialog::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == ui->listWidget && event->type() == QEvent::KeyPress) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        const auto modifiers = key->modifiers();
+        if ((key->key() == Qt::Key_Menu && modifiers == Qt::NoModifier) ||
+            (key->key() == Qt::Key_F10 && modifiers == Qt::ShiftModifier)) {
+            if (!key->isAutoRepeat()) {
+                onClickFileButton(ui->listWidget->currentIndex());
+            }
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 void MutiSaveDialog::onClickFileButton(const QModelIndex &index) {
-    QMenu menu;
+    if (!index.isValid()) {
+        return;
+    }
+    ui->listWidget->scrollTo(index);
+    QMenu menu(this);
     auto &theme = ThemeManager::instance();
     auto *save = menu.addAction(
         theme.standardIcon(ThemeManager::StandardIcon::Saved), tr("Save"));
     auto *discard = menu.addAction(
         theme.standardIcon(ThemeManager::StandardIcon::Unsaved), tr("Discard"));
     const auto row = index.row();
-    const auto *selected = menu.exec(QCursor::pos());
+    const auto position = ui->listWidget->visualRect(index).bottomLeft();
+    const auto *selected =
+        menu.exec(ui->listWidget->viewport()->mapToGlobal(position));
     if (selected == save) {
         saveRow(row);
     } else if (selected == discard) {
@@ -87,6 +115,10 @@ void MutiSaveDialog::onClickFileButton(const QModelIndex &index) {
 bool MutiSaveDialog::saveRow(int row) {
     const auto &entry = m_entries.at(row);
     const auto details = entry.details();
+    const auto prompt = ui->label->text();
+    ui->label->setText(tr("Saving..."));
+    const auto restorePrompt =
+        qScopeGuard([this, &prompt] { ui->label->setText(prompt); });
     const auto result = entry.save();
     if (result) {
         removeRow(row);

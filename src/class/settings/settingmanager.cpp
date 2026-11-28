@@ -101,9 +101,6 @@ Q_GLOBAL_STATIC_WITH_ARGS(QString, DIFF_SYNC_CURSOR, ("diff.syncCursor"))
 SettingManager::SettingManager() {
     m_defaultFont = qApp->font();
     qRegisterMetaType<RecentFileManager::RecentInfo>();
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    qRegisterMetaTypeStreamOperators<RecentFileManager::RecentInfo>();
-#endif
     load();
 }
 

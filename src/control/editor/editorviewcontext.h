@@ -29,7 +29,7 @@ public:
 
     // HexEditorPalette interface
 public:
-    virtual QUrl docFileName() const override; // TODO
+    virtual QUrl docFileName() const override;
     virtual QFontMetricsF fontMetrics() const override;
     virtual QColor headerColor() const override;
     virtual QColor addressColor() const override;

@@ -80,5 +80,5 @@ target_compile_definitions(
                     QHEXVIEW_METADATA_LIMIT=800 QHEXVIEW_COMMENT_LIMIT=100)
 
 target_link_libraries(
-    QHexView PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Gui
-                     Qt${QT_VERSION_MAJOR}::Concurrent)
+    QHexView PRIVATE Qt6::Widgets Qt6::Gui
+                     Qt6::Concurrent)

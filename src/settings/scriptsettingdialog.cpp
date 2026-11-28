@@ -18,11 +18,16 @@
 #include "scriptsettingdialog.h"
 #include "ui_scriptsettingdialog.h"
 
+#include <QFileDevice>
 #include <QListWidgetItem>
 #include <QSignalBlocker>
 
+#include "QConsoleWidget/QConsoleWidget.h"
+#include "QConsoleWidget/commandhistorymanager.h"
+
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
+#include "dialog/common/wingmessagebox.h"
 #include "luau/runtime/scriptmanager.h"
 #include "scriptrepositorypropertiesdialog.h"
 #include "utilities.h"
@@ -86,6 +91,8 @@ ScriptSettingDialog::ScriptSettingDialog(QWidget *parent)
             &ScriptSettingDialog::updateCategoryDetails);
     connect(ui->editProperties, &QPushButton::clicked, this,
             &ScriptSettingDialog::editSelectedProperties);
+    connect(ui->clearInputHistory, &QPushButton::clicked, this,
+            &ScriptSettingDialog::clearConsoleHistory);
     createCategoryMenu();
 }
 
@@ -182,6 +189,30 @@ void ScriptSettingDialog::saveCategories() {
     settings.setSysHideCats(hiddenSystem);
     updateSaveButton();
     Q_EMIT optionNeedRestartChanged();
+}
+
+void ScriptSettingDialog::clearConsoleHistory() {
+    const auto title = tr("Clear history");
+    if (WingMessageBox::question(
+            this, title,
+            tr("Clear shared history in the main and script consoles?"),
+            QMessageBox::Yes | QMessageBox::Cancel,
+            QMessageBox::Cancel) != QMessageBox::Yes) {
+        return;
+    }
+
+    const auto error = CommandHistoryManager::save({});
+    if (error != QFileDevice::NoError) {
+        const auto reason = error == QFileDevice::PermissionsError
+                                ? tr("Permission denied.")
+                                : tr("Could not open the history file.");
+        WingMessageBox::critical(this, title,
+                                 tr("Could not clear history. %1").arg(reason));
+        return;
+    }
+
+    QConsoleWidget::clearHistory();
+    WingMessageBox::information(this, title, tr("History cleared."));
 }
 
 void ScriptSettingDialog::createCategoryMenu() {

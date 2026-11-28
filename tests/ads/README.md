@@ -1,10 +1,10 @@
 # ADS 布局恢复 / ADS layout restoration
 
-独立测试使用仓库中的 ADS 生产代码，需要 CMake 3.20+、Qt 6.6.2+ 的 Widgets、Test
+独立测试使用仓库中的 ADS 生产代码，需要 CMake 3.20+、Qt 6.9.0+ 的 Widgets、Test
 模块和 C++17 编译器；不依赖完整宿主或脚本绑定。支持使用 `CMAKE_CXX_STANDARD=20`
 验证 C++20，测试目标及 ADS 库均采用所选标准。
 The standalone suite builds the repository's production ADS code with CMake 3.20+,
-Qt 6.6.2+ Widgets and Test, and C++17. It does not require the host or script
+Qt 6.9.0+ Widgets and Test, and C++17. It does not require the host or script
 bindings. Set `CMAKE_CXX_STANDARD=20` to compile both the suite and ADS as C++20.
 
 ```sh

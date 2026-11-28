@@ -17,6 +17,8 @@
 
 #include "QConsoleWidget.h"
 
+#include <utility>
+
 #include <QAbstractItemView>
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
@@ -26,6 +28,7 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QScrollBar>
 #include <QStringListModel>
 #include <QTextBlock>
@@ -66,7 +69,7 @@ void QConsoleWidget::setMode(ConsoleMode m) {
     }
 
     if (m == Output) {
-        m_history.deactivate();
+        stopHistoryNavigation();
         m_mode = Output;
     }
 }
@@ -89,7 +92,7 @@ void QConsoleWidget::paste() {
     const QMimeData *const clipboard = QApplication::clipboard()->mimeData();
     const QString text = clipboard->text();
     if (!text.isNull()) {
-        m_history.deactivate();
+        stopHistoryNavigation();
         textCursor.insertText(text);
         setTextCursor(textCursor);
     }
@@ -110,7 +113,7 @@ void QConsoleWidget::handleReturnKey(Qt::KeyboardModifiers mod) {
 
     // Update the history
     if (!code.isEmpty()) {
-        m_history.add(code);
+        recordHistory(code);
     }
 
     Q_EMIT sigOnConsoleCommand(code);
@@ -166,31 +169,35 @@ void QConsoleWidget::handleHistoryKey(QKeyEvent *event) {
         return;
     }
 
-    if (!m_history.isActive()) {
+    if (m_historyIndex < 0) {
         if (!up) {
             return;
         }
-        auto code = currentCommandLine();
-        code.replace(QChar::ParagraphSeparator, QChar::LineFeed);
-        m_history.activate(code);
+        if (m_history.isEmpty()) {
+            QApplication::beep();
+            return;
+        }
+        m_historySnapshot = m_history;
+        m_historyDraft = currentCommandLine();
+        m_historyDraft.replace(QChar::ParagraphSeparator, QChar::LineFeed);
     }
-    if (m_history.move(up)) {
-        replaceCommandLine(m_history.currentValue());
-        cursor = textCursor();
-        if (up) {
-            cursor.setPosition(m_inpos);
-        } else {
-            cursor.movePosition(QTextCursor::End);
-        }
-        setTextCursor(cursor);
-        if (m_history.pos == -1) {
-            m_history.deactivate();
-        }
-    } else {
-        if (m_history.pos == -1) {
-            m_history.deactivate();
-        }
+
+    const auto next = m_historyIndex + (up ? 1 : -1);
+    if (next == m_historySnapshot.size()) {
         QApplication::beep();
+        return;
+    }
+    if (next < 0) {
+        restoreHistoryDraft();
+        return;
+    }
+
+    m_historyIndex = next;
+    replaceCommandLine(m_historySnapshot.at(m_historyIndex));
+    if (up) {
+        cursor = textCursor();
+        cursor.setPosition(m_inpos);
+        setTextCursor(cursor);
     }
 }
 
@@ -239,7 +246,7 @@ void QConsoleWidget::keyPressEvent(QKeyEvent *e) {
             // Allow cut only if the selection is limited to the interactive
             // area
             if (selectionInEditZone) {
-                m_history.deactivate();
+                stopHistoryNavigation();
                 cut();
             }
             e->accept();
@@ -254,7 +261,7 @@ void QConsoleWidget::keyPressEvent(QKeyEvent *e) {
             return;
         case Qt::Key_Backspace:
             e->accept();
-            m_history.deactivate();
+            stopHistoryNavigation();
             replaceCommandLine(QString());
             return;
         }
@@ -267,8 +274,8 @@ void QConsoleWidget::keyPressEvent(QKeyEvent *e) {
         key == Qt::Key_Right || key == Qt::Key_Home || key == Qt::Key_End ||
         key == Qt::Key_PageUp || key == Qt::Key_PageDown ||
         key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt;
-    if (m_history.isActive() && !navigationKey) {
-        m_history.deactivate();
+    if (!navigationKey) {
+        stopHistoryNavigation();
     }
 
     // Force the cursor back to the interactive area
@@ -551,51 +558,52 @@ int QConsoleWidget::write(const QString &message) {
     }
 }
 
-QConsoleWidget::History &QConsoleWidget::history() { return m_history; }
+QStringList QConsoleWidget::m_history;
 
-/////////////////// QConsoleWidget::History /////////////////////
+const QStringList &QConsoleWidget::history() { return m_history; }
 
-QConsoleWidget::History QConsoleWidget::m_history;
-
-QConsoleWidget::History::History(void) : pos(0), active(false), maxSize(100) {}
-
-QConsoleWidget::History::~History(void) {}
-
-void QConsoleWidget::History::add(const QString &str) {
-    active = false;
-    auto idx = strings.indexOf(str);
-    if (idx >= 0) {
-        strings.move(idx, 0);
+void QConsoleWidget::recordHistory(const QString &command) {
+    constexpr qsizetype HistoryLimit = 100;
+    const auto index = m_history.indexOf(command);
+    if (index >= 0) {
+        m_history.move(index, 0);
         return;
     }
-    if (strings.size() == maxSize) {
-        strings.pop_back();
+    if (m_history.size() == HistoryLimit) {
+        m_history.pop_back();
     }
-    strings.push_front(str);
+    m_history.prepend(command);
 }
 
-void QConsoleWidget::History::activate(const QString &tk) {
-    active = true;
-    token = tk;
-    pos = -1;
-}
+void QConsoleWidget::clearHistory() {
+    m_history.clear();
 
-bool QConsoleWidget::History::move(bool dir) {
-    if (active) {
-        int next = indexOf(dir, pos);
-        if (pos != next) {
-            pos = next;
-            return true;
-        } else {
-            return false;
+    QList<QPointer<QConsoleWidget>> browsing;
+    for (auto *widget : QApplication::allWidgets()) {
+        auto *console = qobject_cast<QConsoleWidget *>(widget);
+        if (console && console->m_historyIndex >= 0) {
+            browsing.append(console);
         }
-    } else {
-        return false;
+    }
+    for (const auto &console : std::as_const(browsing)) {
+        if (console && console->m_historyIndex >= 0) {
+            console->restoreHistoryDraft();
+        }
     }
 }
 
-int QConsoleWidget::History::indexOf(bool dir, int from) const {
-    return qBound(-1, from + (dir ? 1 : -1), int(strings.size()) - 1);
+void QConsoleWidget::stopHistoryNavigation() {
+    if (m_historyIndex >= 0) {
+        m_historyIndex = -1;
+        m_historySnapshot.clear();
+        m_historyDraft.clear();
+    }
+}
+
+void QConsoleWidget::restoreHistoryDraft() {
+    const auto draft = std::move(m_historyDraft);
+    stopHistoryNavigation();
+    replaceCommandLine(draft);
 }
 
 void QConsoleWidget::mousePressEvent(QMouseEvent *event) {
@@ -611,7 +619,7 @@ void QConsoleWidget::mousePressEvent(QMouseEvent *event) {
 
 void QConsoleWidget::insertFromMimeData(const QMimeData *source) {
     if (mode() == Input && canPaste()) {
-        m_history.deactivate();
+        stopHistoryNavigation();
         WingCodeEdit::insertFromMimeData(source);
     }
 }

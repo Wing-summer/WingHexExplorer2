@@ -8,7 +8,7 @@ else()
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
-find_package(Qt6 6.6.2 REQUIRED COMPONENTS Widgets Test)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Widgets Test)
 get_filename_component(WING_SOURCE_ROOT "../.." ABSOLUTE)
 add_executable(
     wing_toast_tests tst_toast.cpp "${WING_SOURCE_ROOT}/src/control/toast.cpp"

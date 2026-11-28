@@ -128,7 +128,6 @@ PluginSystem::PluginSystem() : QObject() {
                 continue;
             }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
             WingHex::FunctionSig msig;
             msig.fnName = m.nameView();
             msig.types.fill(0);
@@ -139,16 +138,6 @@ PluginSystem::PluginSystem() : QObject() {
                 auto mt = m.parameterType(i);
                 msig.types[i - 1] = mt;
             }
-#else
-            WingHex::FunctionSig msig;
-            msig.fnName = m.name();
-            msig.types.reserve(total - 1);
-
-            for (int i = 1; i < total; ++i) {
-                auto mt = m.parameterType(i);
-                msig.types.append(mt);
-            }
-#endif
             m_api._fnTable.insert(msig, m);
         }
     }
@@ -634,11 +623,7 @@ bool PluginSystem::invokeServiceImpl(const QObject *sender, const QString &puid,
             continue;
         }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
         if (met.nameView() == method) {
-#else
-        if (met.name() == method) {
-#endif
             bool err = false;
             for (int i = 1; i < paramCount; ++i) {
                 if (metaTypes[i]->typeId == QMetaType::UnknownType) {

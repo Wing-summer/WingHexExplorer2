@@ -47,7 +47,6 @@ struct MemoryTree {
 
 class MemoryIterator final : public QAbstractFileEngineIterator {
 public:
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     MemoryIterator(const QString &path, QDirListing::IteratorFlags filters,
                    const QStringList &names, std::weak_ptr<MemoryTree> tree,
                    QStringList children)
@@ -62,24 +61,7 @@ public:
         m_fileInfo = QFileInfo();
         return true;
     }
-#else
-    MemoryIterator(QDir::Filters filters, const QStringList &names,
-                   std::weak_ptr<MemoryTree> tree, QStringList children)
-        : QAbstractFileEngineIterator(filters, names), m_tree(std::move(tree)),
-          m_children(std::move(children)) {}
 
-    bool hasNext() const override {
-        return !m_tree.expired() && m_index + 1 < m_children.size();
-    }
-
-    QString next() override {
-        if (!hasNext()) {
-            return {};
-        }
-        ++m_index;
-        return currentFilePath();
-    }
-#endif
     QString currentFileName() const override {
         return m_tree.expired() || m_index < 0 ? QString()
                                                : m_children.value(m_index);
@@ -210,19 +192,14 @@ public:
         m_position += count;
         return count;
     }
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+
     IteratorUniquePtr beginEntryList(const QString &path,
                                      QDirListing::IteratorFlags filters,
                                      const QStringList &names) override {
         return std::make_unique<MemoryIterator>(path, filters, names, m_tree,
                                                 children());
     }
-#else
-    Iterator *beginEntryList(QDir::Filters filters,
-                             const QStringList &names) override {
-        return new MemoryIterator(filters, names, m_tree, children());
-    }
-#endif
+
 private:
     QStringList children() const {
         const auto tree = m_tree.lock();
@@ -253,12 +230,9 @@ public:
         QWriteLocker lock(&m_lock);
         m_trees.remove(root);
     }
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+
     std::unique_ptr<QAbstractFileEngine>
     create(const QString &name) const override {
-#else
-    QAbstractFileEngine *create(const QString &name) const override {
-#endif
         auto prefix = QString::fromUtf8(Prefix);
         if (!name.startsWith(prefix)) {
             return {};
@@ -268,12 +242,8 @@ public:
         const auto root = slash < 0 ? path : path.first(slash);
         const auto relative = slash < 0 ? QString() : path.sliced(slash + 1);
         QReadLocker lock(&m_lock);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         return std::make_unique<MemoryEngine>(path, m_trees.value(root),
                                               relative);
-#else
-        return new MemoryEngine(path, m_trees.value(root), relative);
-#endif
     }
 
 private:

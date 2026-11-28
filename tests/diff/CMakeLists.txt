@@ -6,7 +6,7 @@ if(WINGHEX_FORCE_CPP17)
     set(CMAKE_CXX_STANDARD 17)
 endif()
 set(CMAKE_AUTOMOC ON)
-find_package(Qt6 REQUIRED COMPONENTS Widgets Concurrent Test)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Widgets Concurrent Test)
 get_filename_component(WING_ROOT "../.." ABSOLUTE)
 add_subdirectory("${WING_ROOT}/3rdparty/QHexView" QHexView)
 add_executable(

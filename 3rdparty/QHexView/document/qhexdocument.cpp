@@ -104,24 +104,14 @@ void QHexDocument::insertBookMarkAdjust(qsizetype offset, qsizetype length) {
         return;
     }
 
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    auto rmbegin = m_bookmarks.lowerBound(offset);
-#else
     auto rmbegin = std::as_const(m_bookmarks).lowerBound(offset);
-#endif
     auto addbegin = m_bookmarks.upperBound(offset);
 
     for (auto p = addbegin; p != m_bookmarks.end(); ++p) {
         bms.insert(p.key() + length, p.value());
     }
 
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    for (auto it = rmbegin; it != m_bookmarks.end();) {
-        it = m_bookmarks.erase(it);
-    }
-#else
     m_bookmarks.erase(rmbegin, m_bookmarks.cend());
-#endif
 
     m_bookmarks.insert(bms);
 }

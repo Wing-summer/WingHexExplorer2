@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>450</width>
-    <height>400</height>
+    <height>427</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -40,10 +40,7 @@
      <property name="title">
       <string>Control</string>
      </property>
-     <layout class="QVBoxLayout" name="verticalLayout_2">
-      <property name="spacing">
-       <number>8</number>
-      </property>
+     <layout class="QGridLayout" name="controlLayout" columnstretch="1,1">
       <property name="leftMargin">
        <number>10</number>
       </property>
@@ -56,31 +53,38 @@
       <property name="bottomMargin">
        <number>10</number>
       </property>
-      <item>
+      <item row="0" column="0">
        <widget class="QCheckBox" name="cbEnable">
         <property name="text">
          <string>Enable</string>
         </property>
        </widget>
       </item>
-      <item>
+      <item row="0" column="1">
        <widget class="QCheckBox" name="cbAllowUsrScript">
         <property name="text">
-         <string>Allow user scripts when running as root</string>
+         <string>Allow user scripts as root</string>
         </property>
        </widget>
       </item>
-      <item>
+      <item row="1" column="0">
        <widget class="QCheckBox" name="cbFileWrite">
         <property name="text">
-         <string>Allow scripts to overwrite files</string>
+         <string>Allow file overwrites</string>
         </property>
        </widget>
       </item>
-      <item>
+      <item row="1" column="1">
        <widget class="QCheckBox" name="cbFileSysWrite">
         <property name="text">
-         <string>Allow scripts to delete files and directories</string>
+         <string>Allow file and folder deletion</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0" colspan="2">
+       <widget class="QPushButton" name="clearInputHistory">
+        <property name="text">
+         <string>Clear history</string>
         </property>
        </widget>
       </item>
@@ -109,8 +113,12 @@
           </item>
           <item>
            <widget class="QPushButton" name="editProperties">
-            <property name="enabled"><bool>false</bool></property>
-            <property name="text"><string>Edit properties</string></property>
+            <property name="enabled">
+             <bool>false</bool>
+            </property>
+            <property name="text">
+             <string>Edit properties</string>
+            </property>
            </widget>
           </item>
           <item>

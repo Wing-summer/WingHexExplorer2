@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(WINGHEX_BUILD_WORKSPACE_MIGRATOR
        "Build the legacy JSON workspace migration tool" OFF
 )
-find_package(Qt6 6.6.2 REQUIRED COMPONENTS Test)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Test)
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/WorkspaceCodec.cmake")
 if(WINGHEX_BUILD_WORKSPACE_MIGRATOR)
     add_subdirectory("../../tools/wingpro-migrate" migrator)

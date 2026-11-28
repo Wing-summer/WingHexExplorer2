@@ -1,7 +1,7 @@
 # Luau 缩进回归测试 / Luau indentation regression tests
 
-需要 CMake 3.20+、Qt 6.6.2+ Widgets、PrintSupport 和 Test，以及已初始化的 WingCodeEdit、syntax-highlighting 和 Luau 子模块。独立构建，直接链接仓库中的缩进策略及控件，不构建完整应用，也不下载依赖。
-Requires CMake 3.20+, Qt 6.6.2+ Widgets, PrintSupport, and Test, and initialized WingCodeEdit, syntax-highlighting, and Luau submodules. This standalone suite links the production indentation policy and widgets without building the full application or downloading dependencies.
+需要 CMake 3.20+、Qt 6.9.0+ Widgets、PrintSupport 和 Test，以及已初始化的 WingCodeEdit、syntax-highlighting 和 Luau 子模块。独立构建，直接链接仓库中的缩进策略及控件，不构建完整应用，也不下载依赖。
+Requires CMake 3.20+, Qt 6.9.0+ Widgets, PrintSupport, and Test, and initialized WingCodeEdit, syntax-highlighting, and Luau submodules. This standalone suite links the production indentation policy and widgets without building the full application or downloading dependencies.
 
 从仓库根目录运行；CTest 自动使用 offscreen 平台，无需桌面会话。
 Run from the repository root; CTest selects the offscreen platform without a desktop session.

@@ -1,7 +1,7 @@
 # 工作区回归测试 / Workspace regression tests
 
-直接构建生产编解码与迁移解析代码，并使用 Qt Test 验证，无需完整应用子模块。需要 CMake 3.20+、Qt 6.6.2+（Core、Gui、Widgets、Concurrent、Test）。默认 C++17，可通过 `CMAKE_CXX_STANDARD=20` 验证 C++20。
-Tests build the production codec and legacy parser directly without the full application's submodules. Requires CMake 3.20+ and Qt 6.6.2+ (Core, Gui, Widgets, Concurrent, Test). C++17 is the default; use `CMAKE_CXX_STANDARD=20` to exercise C++20.
+直接构建生产编解码与迁移解析代码，并使用 Qt Test 验证，无需完整应用子模块。需要 CMake 3.20+、Qt 6.9.0+（Core、Gui、Widgets、Concurrent、Test）。默认 C++17，可通过 `CMAKE_CXX_STANDARD=20` 验证 C++20。
+Tests build the production codec and legacy parser directly without the full application's submodules. Requires CMake 3.20+ and Qt 6.9.0+ (Core, Gui, Widgets, Concurrent, Test). C++17 is the default; use `CMAKE_CXX_STANDARD=20` to exercise C++20.
 
 ```sh
 cmake -S tests/workspace -B /tmp/wing-workspace-tests -G Ninja -DWINGHEX_BUILD_WORKSPACE_MIGRATOR=ON

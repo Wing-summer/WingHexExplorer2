@@ -1,9 +1,9 @@
 # 配置键测试 / Settings key tests
 
 独立验证 `src/settings/settings.h` 的配置键重载及读写宏，需要 CMake 3.20+、
-Qt 6.6.2+ Widgets/Test 和 C++17；不需要完整宿主或依赖子模块。
+Qt 6.9.0+ Widgets/Test 和 C++17；不需要完整宿主或依赖子模块。
 Standalone checks for settings-key overloads and read/write macros in
-`src/settings/settings.h`. Requires CMake 3.20+, Qt 6.6.2+ Widgets/Test and
+`src/settings/settings.h`. Requires CMake 3.20+, Qt 6.9.0+ Widgets/Test and
 C++17, without the full host or submodules.
 
 ```sh

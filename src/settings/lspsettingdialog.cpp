@@ -53,35 +53,20 @@ LspSettingDialog::LspSettingDialog(QWidget *parent)
                     auto qs = ui->cbQuoteStyle->itemData(index).toInt();
                     ScriptSettings::instance().setFmtStrQuoteStyle(qs);
                 });
-        connect(ui->cbUseTabStop,
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-                &QCheckBox::checkStateChanged,
-#else
-                    &QCheckBox::stateChanged,
-#endif
-                s, [](Qt::CheckState state) {
+        connect(ui->cbUseTabStop, &QCheckBox::checkStateChanged, s,
+                [](Qt::CheckState state) {
                     ScriptSettings::instance().setFmtUseTabIndent(
                         state != Qt::Unchecked);
                 });
 
-        connect(ui->cbKeepNewLineGap,
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-                &QCheckBox::checkStateChanged,
-#else
-                &QCheckBox::stateChanged,
-#endif
-                s, [](Qt::CheckState state) {
+        connect(ui->cbKeepNewLineGap, &QCheckBox::checkStateChanged, s,
+                [](Qt::CheckState state) {
                     ScriptSettings::instance().setFmtKeepNewLineGap(
                         state != Qt::Unchecked);
                 });
 
-        connect(ui->cbAutoFmt,
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-                &QCheckBox::checkStateChanged,
-#else
-                        &QCheckBox::stateChanged,
-#endif
-                s, [](Qt::CheckState state) {
+        connect(ui->cbAutoFmt, &QCheckBox::checkStateChanged, s,
+                [](Qt::CheckState state) {
                     ScriptSettings::instance().setAutofmt(state !=
                                                           Qt::Unchecked);
                 });

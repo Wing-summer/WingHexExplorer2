@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 find_package(
-    Qt6 REQUIRED
+    Qt6 6.9.0 REQUIRED
     COMPONENTS Widgets
                Gui
                Concurrent

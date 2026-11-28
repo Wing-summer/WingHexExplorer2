@@ -228,7 +228,7 @@
        <item>
         <widget class="QLabel" name="label_6">
          <property name="text">
-          <string notr="true">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Wing-summer&quot;&gt;&lt;span style=&quot; font-weight:700; text-decoration: underline; color:#61afef;&quot;&gt;寂静的羽夏 (wingsummer)&lt;/span&gt;&lt;/a&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+          <string notr="true">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Wing-summer&quot;&gt;&lt;span style=&quot;font-weight:700;text-decoration:underline;color:#61afef;&quot;&gt;寂静的羽夏 (wingsummer)&lt;/span&gt;&lt;/a&gt;&lt;/p&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/Wing-summer&quot;&gt;&lt;span style=&quot;text-decoration:underline;color:#61afef;&quot;&gt;Github&lt;/span&gt;&lt;/a&gt; - &lt;a href=&quot;https://gitee.com/wingsummer&quot;&gt;&lt;span style=&quot;text-decoration:underline;color:#61afef;&quot;&gt;Gitee&lt;/span&gt;&lt;/a&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
          </property>
          <property name="alignment">
           <set>Qt::AlignmentFlag::AlignCenter</set>
