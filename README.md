@@ -20,7 +20,7 @@
 
 <p align="center">
 <img alt="WingHexExplorer2" src="images/application.svg" />
-<p align="center">羽云十六进制浏览器</p>
+<p align="center">羽云十六进制浏览器2</p>
 </p>
 
 <p align="center">
@@ -113,7 +113,7 @@
 
 <p align="center">
 <img alt="效果图" src="screenshot.png">
-<p align="center">羽云十六进制浏览器</p>
+<p align="center">羽云十六进制浏览器2</p>
 </p>
 
 ## 捐助
@@ -140,9 +140,9 @@
 
 ## WIKI
 
-&emsp;&emsp;如果想学习羽云十六进制编辑器的使用以及如何开发该软件的插件，请到 [该链接](https://wing-summer.github.io/WingHexExplorer2/docs/zh/credits.html) ，同时也欢迎大家指出 Wiki 的错误以及贡献优质内容。
+&emsp;&emsp;如果想学习羽云十六进制浏览器2的使用以及如何开发该软件的插件，请到 [该链接](https://wing-summer.github.io/WingHexExplorer2/docs/zh/credits.html) ，同时也欢迎大家指出 Wiki 的错误以及贡献优质内容。
 
 ## 插件库
 
 - [WingAsm](https://github.com/Wing-summer/WingAsm) : 一个提供汇编和反汇编的插件，作者 **寂静的羽夏** ，协议 **APGL-v3.0** 。
-- [WingHexNote](https://github.com/Wing-summer/WingHexNote) : 一个羽云十六进制编辑器2的笔记插件，作者 **寂静的羽夏** ，协议 **APGL-v3.0** 。
+- [WingHexNote](https://github.com/Wing-summer/WingHexNote) : 一个羽云十六进制浏览器2的笔记插件，作者 **寂静的羽夏** ，协议 **APGL-v3.0** 。

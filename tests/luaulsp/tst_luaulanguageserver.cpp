@@ -25,6 +25,7 @@
 #include <QEvent>
 #include <QEventLoop>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -100,6 +101,20 @@ static bool hasCompletion(const QVector<lsp::CompletionItem> &items,
         }
     }
     return false;
+}
+
+static std::optional<lsp::Range> definitionLink(LuauLanguageServer &server,
+                                                const lsp::DocumentUri &uri,
+                                                lsp::Position position) {
+    QFutureWatcher<std::optional<lsp::Range>> watcher;
+    QEventLoop eventLoop;
+    QObject::connect(&watcher, &QFutureWatcherBase::finished, &eventLoop,
+                     &QEventLoop::quit);
+    watcher.setFuture(server.requestDefinitionLink({uri, position}));
+    if (!watcher.isFinished()) {
+        eventLoop.exec();
+    }
+    return watcher.result();
 }
 
 static void testColonCompletion() {
@@ -181,6 +196,13 @@ static void testLanguageFeatures() {
         {uri, positionOf(source, "twice(2)", 1)}, nullptr);
     require(!definition.empty() && definition.front().range.start.line == 3,
             "function definition lookup failed");
+    const auto link =
+        definitionLink(server, uri, positionOf(source, "twice(2)", 1));
+    require(link && *link == lsp::Range{positionOf(source, "twice(2)"),
+                                        positionOf(source, "twice(2)", 5)},
+            "definition link did not underline the reference token");
+    require(!definitionLink(server, uri, positionOf(source, "twice(2)", 5)),
+            "definition link included call punctuation");
     const auto typeDefinition = server.gotoTypeDefinition(
         {uri, positionOf(source, "point.x", 1)}, nullptr);
     require(typeDefinition && typeDefinition->range.start.line == 1,
@@ -214,6 +236,259 @@ static void testLanguageFeatures() {
     server.onCloseDocument(uri);
     require(diagnostics.isEmpty(),
             "closing the document did not clear diagnostics");
+}
+
+static void testConstHoverAndArrayTokens() {
+    LuauLanguageServer server;
+    server.initialize({});
+    QTemporaryDir directory;
+    require(directory.isValid(), "temporary directory unavailable");
+    const auto uri = QUrl::fromLocalFile(directory.filePath("main.luau"));
+    const QString source = QStringLiteral("const limit: number = 10\n"
+                                          "print(limit)\n"
+                                          "type Array = {string}\n"
+                                          "type Map = {[number]: string}\n");
+    QTextDocument document(source);
+    server.onOpenDocument(uri, &document);
+
+    for (const auto position : {positionOf(source, "const limit", 7),
+                                positionOf(source, "print(limit)", 7)}) {
+        const auto hover = server.hover({uri, position}, nullptr);
+        require(hover && hover->contents.value.contains("const limit: number"),
+                "hover did not identify a const local");
+    }
+
+    const auto tokens = server.semanticTokens({uri}, nullptr);
+    const auto arrayTypeTokens = std::count_if(
+        tokens.cbegin(), tokens.cend(), [](const SemanticToken &token) {
+            return token.start.line == 2 && token.start.column >= 13;
+        });
+    require(arrayTypeTokens == 1, "array has an extra synthetic indexer token");
+    const auto explicitIndexer = std::find_if(
+        tokens.cbegin(), tokens.cend(), [](const SemanticToken &token) {
+            return token.start == Luau::Position{3, 13} &&
+                   token.end == Luau::Position{3, 19};
+        });
+    require(explicitIndexer != tokens.cend(), "explicit indexer token missing");
+    server.onCloseDocument(uri);
+}
+
+static void testCallableSignatureHelp() {
+    LuauLanguageServer server;
+    server.initialize({});
+    QTemporaryDir directory;
+    require(directory.isValid(), "temporary directory unavailable");
+    const auto uri = QUrl::fromLocalFile(directory.filePath("main.luau"));
+    const QString source = QStringLiteral(
+        "local callable = setmetatable({}, {\n"
+        "    __call = function(receiver: any, count: number, text: string)\n"
+        "        return text\n"
+        "    end,\n"
+        "})\n"
+        "print(callable(1, 'test'))\n"
+        "local overloaded = setmetatable({}, {\n"
+        "    __call = (function(receiver: any, value: any) return value end)\n"
+        "        :: (((receiver: any, value: number) -> number)\n"
+        "            & ((receiver: any, value: string) -> string)),\n"
+        "})\n"
+        "print(overloaded('test'))\n");
+    QTextDocument document(source);
+    server.onOpenDocument(uri, &document);
+    const auto help = server.signatureHelp(
+        {uri, positionOf(source, "1, 'test'", 4)}, nullptr);
+    require(help && help->signatures.size() == 1, "callable signature missing");
+    const auto &signature = help->signatures.front();
+    require(signature.label.contains("callable(count: number, text: string)") &&
+                signature.parameters.size() == 2 &&
+                help->activeParameter == 1 && signature.activeParameter == 1,
+            "callable signature exposes the receiver or highlights the wrong "
+            "parameter");
+    const auto overloadHelp = server.signatureHelp(
+        {uri, positionOf(source, "overloaded('test')", 13)}, nullptr);
+    require(overloadHelp && overloadHelp->signatures.size() == 2 &&
+                overloadHelp->activeSignature == 1 &&
+                overloadHelp->signatures[1].label.contains("value: string"),
+            "callable overload matching lost the implicit receiver");
+    server.onCloseDocument(uri);
+}
+
+static void testLocalRename() {
+    QTemporaryDir directory;
+    const auto path = directory.filePath("local.luau");
+    const auto source =
+        QStringLiteral("local n = 1\n"
+                       "local function inner()\n"
+                       "    local n = 2\n"
+                       "    return n\n"
+                       "end\n"
+                       "local closure = function() return n end\n"
+                       "print('中文', n, inner, closure)\n");
+    LuauLanguageServer server;
+    server.initialize({});
+    LuauLanguageServer::RenameParams params{path,
+                                            positionOf(source, "local n", 6),
+                                            QStringLiteral("expected"),
+                                            {},
+                                            {},
+                                            {{path, source}}};
+    auto result = server.rename(params);
+    using Error = LuauLanguageServer::RenameError;
+    require(
+        result.error == Error::None && result.files.size() == 1,
+        qPrintable(
+            QStringLiteral("local rename failed (%1)").arg(int(result.error))));
+    const auto &edits = result.files.constFind(path)->edits;
+    require(edits.size() == 3 &&
+                edits.back().range.start == positionOf(source, "n, inner", 0),
+            "local rename edited a shadowed binding or lost UTF-16 positions");
+    params.newName = {};
+    const auto prepare = server.rename(params);
+    require(prepare.error == Error::None &&
+                prepare.symbolName == QLatin1String("n") &&
+                prepare.files.value(path).hasSameOccurrences(
+                    result.files.value(path)),
+            "preparing rename did not return the occurrences without a "
+            "replacement");
+
+    params.newName = QStringLiteral("print");
+    require(server.rename(params).error == Error::Conflict,
+            "local rename allowed global capture");
+    params.newName = QStringLiteral("end");
+    require(server.rename(params).error == Error::InvalidName,
+            "local rename accepted a reserved word");
+}
+
+static void writeRenameFixture(const QString &path, const QString &text) {
+    QFile file(path);
+    const auto bytes = text.toUtf8();
+    require(file.open(QIODevice::WriteOnly) &&
+                file.write(bytes) == bytes.size(),
+            "cannot write rename fixture");
+}
+
+static void testProjectRename() {
+    QTemporaryDir directory;
+    QTemporaryDir external;
+    require(directory.isValid() && external.isValid(),
+            "temporary directory unavailable");
+    const auto root = directory.path();
+    const auto modulePath = directory.filePath("module.luau");
+    const auto mainPath = directory.filePath("main.luau");
+    const auto testPath = directory.filePath("test.luau");
+    const auto externalPath = external.filePath("library.luau");
+    const auto module =
+        QStringLiteral("export type Item = { value: number }\n"
+                       "local M = { count = 1, other = 2 }\n"
+                       "function M:update(newValue: number): number\n"
+                       "    return self.count + newValue\n"
+                       "end\n"
+                       "return M\n");
+    const auto main = QStringLiteral(
+        "local first = require('./module')\n"
+        "local second = require('./module')\n"
+        "local a: first.Item = { value = 1 }\n"
+        "local b: second.Item = a\n"
+        "print('中文', first.count, second['count'], first:update(b.value))\n");
+    const auto tests =
+        QStringLiteral("local fixture = require('./module')\n"
+                       "local item: fixture.Item = { value = 2 }\n"
+                       "return fixture.count + fixture:update(item.value)\n");
+    writeRenameFixture(modulePath, module);
+    writeRenameFixture(mainPath, main);
+    writeRenameFixture(testPath, tests);
+    writeRenameFixture(externalPath, QStringLiteral("return { count = 4 }\n"));
+
+    LuauLanguageServer server;
+    LuauLanguageServer::InitializationOptions options;
+    options.builtinModuleFiles.insert(QStringLiteral("outside"), externalPath);
+    server.initialize(options);
+    server.setProjectRoot(root);
+    using Error = LuauLanguageServer::RenameError;
+    LuauLanguageServer::RenameParams params{mainPath,
+                                            positionOf(main, "first.count", 6),
+                                            QStringLiteral("total"),
+                                            root,
+                                            {},
+                                            {}};
+    auto standalone = params;
+    standalone.projectRoot.clear();
+    standalone.newName = {};
+    const auto unavailable = server.rename(standalone);
+    require(unavailable.error == Error::Unresolved &&
+                unavailable.files.isEmpty(),
+            "standalone rename returned edits for an unresolved symbol");
+
+    auto result = server.rename(params);
+    require(result.error == Error::None && result.files.size() == 3,
+            qPrintable(QStringLiteral("project member rename failed (%1): %2")
+                           .arg(int(result.error))
+                           .arg(result.path)));
+    require(result.files.value(mainPath).edits.size() == 2 &&
+                result.files.value(modulePath).edits.size() == 2 &&
+                result.files.value(testPath).edits.size() == 1,
+            qPrintable(QStringLiteral("unexpected member edits: %1 %2 %3")
+                           .arg(result.files.value(mainPath).edits.size())
+                           .arg(result.files.value(modulePath).edits.size())
+                           .arg(result.files.value(testPath).edits.size())));
+
+    params.path = modulePath;
+    params.position = positionOf(module, "M:update", 2);
+    params.newName = QStringLiteral("refresh");
+    result = server.rename(params);
+    require(result.error == Error::None && result.files.size() == 3,
+            qPrintable(QStringLiteral("method rename failed (%1): %2")
+                           .arg(int(result.error))
+                           .arg(result.path)));
+
+    params.path = mainPath;
+    params.position = positionOf(main, "second.Item", 7);
+    params.newName = QStringLiteral("Record");
+    result = server.rename(params);
+    require(result.error == Error::None && result.files.size() == 3 &&
+                result.files.value(mainPath).edits.size() == 2,
+            qPrintable(QStringLiteral("exported type rename failed (%1): %2")
+                           .arg(int(result.error))
+                           .arg(result.path)));
+
+    params.position = positionOf(main, "second.Item", 2);
+    params.newName = QStringLiteral("moduleAlias");
+    result = server.rename(params);
+    require(result.error == Error::None && result.files.size() == 1 &&
+                result.files.value(mainPath).edits.size() == 3,
+            "renaming a local import alias missed its type reference");
+
+    params.position = positionOf(main, "first.count", 6);
+    params.newName = QStringLiteral("other");
+    require(server.rename(params).error == Error::Conflict,
+            "project rename accepted an existing member");
+
+    params.newName = QStringLiteral("total");
+    params.openSources.insert(
+        testPath,
+        tests.left(tests.lastIndexOf(QStringLiteral("return "))) +
+            QStringLiteral("local key = 'count'\nprint(fixture[key])\n"));
+    require(server.rename(params).error == Error::DynamicReference,
+            "project rename ignored a dynamic index in an unsaved buffer");
+
+    const auto fromOutside =
+        QStringLiteral("local outside = require('@b/outside')\n"
+                       "return outside.count\n");
+    params.openSources.insert(mainPath, fromOutside);
+    params.position = positionOf(fromOutside, "outside.count", 8);
+    result = server.rename(params);
+    require(result.error == Error::OutsideScope && result.files.isEmpty(),
+            "rename included a built-in dependency");
+    params.path = externalPath;
+    require(server.rename(params).error == Error::OutsideScope,
+            "rename accepted an external starting path");
+#ifndef Q_OS_WIN
+    const auto link = directory.filePath("link.luau");
+    require(QFile::link(externalPath, link),
+            "cannot create rename symlink fixture");
+    params.path = link;
+    require(server.rename(params).error == Error::OutsideScope,
+            "rename accepted a symlink to an external source");
+#endif
 }
 
 static void testQueuedDocumentReopen() {
@@ -661,6 +936,14 @@ static void testRequiredModuleUpdates() {
         {mainUri, positionOf(source, "mod.count", 5)}, nullptr);
     require(!definition.empty() && definition.front().uri == moduleUri,
             "cross-module definition lookup failed");
+    const auto requirePosition = positionOf(source, "./module", 3);
+    const auto required =
+        server.gotoDefinition({mainUri, requirePosition}, nullptr);
+    require(required.size() == 1 && required.front().uri == moduleUri &&
+                required.front().range.start == lsp::Position{0, 0},
+            "require path did not navigate to the module");
+    require(definitionLink(server, mainUri, requirePosition).has_value(),
+            "require path did not expose a Ctrl-hover link");
 
     server.onOpenDocument(moduleUri, &moduleDocument);
     moduleDocument.setPlainText(
@@ -677,8 +960,8 @@ static void testRequiredModuleUpdates() {
 static void testRequirePathCompletion() {
     QTemporaryDir directory;
     require(directory.isValid(), "temporary directory unavailable");
-    const QDir root(directory.path());
-    require(root.mkpath("folder"), "cannot create require subdirectory");
+    QDir root(directory.path());
+    require(root.mkpath("folder.suffix"), "cannot create require subdirectory");
 
     QFile moduleFile(root.filePath("module.luau"));
     require(moduleFile.open(QIODevice::WriteOnly),
@@ -686,7 +969,7 @@ static void testRequirePathCompletion() {
     moduleFile.write("return {}\n");
     moduleFile.close();
 
-    QFile nestedFile(root.filePath("folder/child.luau"));
+    QFile nestedFile(root.filePath("folder.suffix/child.luau"));
     require(nestedFile.open(QIODevice::WriteOnly),
             "cannot create nested require module");
     nestedFile.write("return {}\n");
@@ -695,7 +978,8 @@ static void testRequirePathCompletion() {
     const auto uri = QUrl::fromLocalFile(root.filePath("main.luau"));
     const QString source =
         QStringLiteral("local loaded = require(\"./mod\")\n"
-                       "local nested = require(\"./folder/ch\")\n");
+                       "local folder = require(\"./fol\")\n"
+                       "local nested = require(\"./folder.suffix/ch\")\n");
     QTextDocument document(source);
     LuauLanguageServer server;
     server.initialize({});
@@ -715,13 +999,30 @@ static void testRequirePathCompletion() {
             "relative require path completion failed");
 
     const auto nestedItems = server.completion(
-        {uri,
-         positionOf(source, "./folder/ch",
-                    int(QStringLiteral("./folder/ch").size())),
-         std::nullopt},
+        {uri, positionOf(source, "./folder.suffix/ch", 18), std::nullopt},
         nullptr);
     require(hasCompletion(nestedItems, "child"),
             "nested require path completion failed");
+
+    const lsp::CompletionParams folderParams{
+        uri, positionOf(source, "./fol", 5), std::nullopt};
+    const auto folderItems = server.completion(folderParams, nullptr);
+    const auto folderItem =
+        std::find_if(folderItems.cbegin(), folderItems.cend(),
+                     [](const lsp::CompletionItem &item) {
+                         return item.label == QLatin1String("folder.suffix");
+                     });
+    require(folderItem != folderItems.cend() && folderItem->textEdit &&
+                folderItem->textEdit->newText ==
+                    QLatin1String("./folder.suffix"),
+            "require completion truncated a dotted directory name");
+
+    require(root.rename("folder.suffix", "folder.renamed"),
+            "cannot rename require directory");
+    const auto renamedItems = server.completion(folderParams, nullptr);
+    require(hasCompletion(renamedItems, "folder.renamed") &&
+                !hasCompletion(renamedItems, "folder.suffix"),
+            "require completion reused candidates after a directory rename");
     server.onCloseDocument(uri);
 }
 
@@ -1536,6 +1837,9 @@ int main(int argc, char **argv) {
         }
         if (scenario.isEmpty() || scenario == QLatin1String("features")) {
             testLanguageFeatures();
+            testLocalRename();
+            testConstHoverAndArrayTokens();
+            testCallableSignatureHelp();
             testColonCompletion();
             testQueuedDocumentReopen();
             testUnicodeCoordinates();
@@ -1549,6 +1853,7 @@ int main(int argc, char **argv) {
             testPluginDefinitionFailures();
         }
         if (scenario.isEmpty() || scenario == QLatin1String("modules")) {
+            testProjectRename();
             testRepositoryConfigurations();
             testRequiredModuleUpdates();
             testRequirePathCompletion();

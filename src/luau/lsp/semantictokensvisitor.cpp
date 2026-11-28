@@ -88,11 +88,13 @@ SemanticTokensVisitor::SemanticTokensVisitor(
     : module(module), builtinGlobals(builtinGlobals) {}
 
 bool SemanticTokensVisitor::visit(Luau::AstTypeTable *table) {
-    // If the indexer location is the same as a result type, the indexer was
-    // synthetically added
-    if (table->indexer && table->indexer->indexType->location ==
-                              table->indexer->resultType->location) {
-        syntheticTypes.emplace(table->indexer->indexType);
+    if (table->indexer) {
+        auto *indexType = table->indexer->indexType;
+        const auto &location = indexType->location;
+        // The implicit number index in { T } has a zero-width location.
+        if (location.begin == location.end) {
+            syntheticTypes.emplace(indexType);
+        }
     }
     return true;
 }

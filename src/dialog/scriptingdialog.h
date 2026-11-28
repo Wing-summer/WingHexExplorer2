@@ -49,6 +49,7 @@
 #include "dialog/common/operationstatus.h"
 #include "dialog/settingdialog.h"
 #include "framelessmainwindow.h"
+#include "luau/lsp/luaulanguageserver.h"
 #include "luau/scriptbuild.h"
 #include "model/dbgcallstackmodel.h"
 #include "model/idbwatchmodel.h"
@@ -246,6 +247,18 @@ private:
     QPixmap markFromPath(ThemeManager::StandardIcon icon);
 
     void registerEditorView(ScriptEditor *editor);
+    void renameSymbol(ScriptEditor *editor, const QTextCursor &cursor);
+    QMap<QString, QString> renameEditorSnapshots() const;
+    void reviewSymbolRename(LuauLanguageServer::RenameParams params,
+                            const LuauLanguageServer::RenameResult &result);
+    void applySymbolRename(const LuauLanguageServer::RenameParams &params,
+                           const LuauLanguageServer::RenameResult &result);
+    void showRenameError(LuauLanguageServer::RenameError error,
+                         const QString &path = {});
+    bool
+    matchesRenameProject(const LuauLanguageServer::RenameParams &params) const;
+    bool matchesRenameSnapshots(
+        const LuauLanguageServer::RenameResult &result) const;
     ads::CDockAreaWidget *editorViewArea() const;
 
     void updateEditModeEnabled();
@@ -363,6 +376,7 @@ private:
     QLabel *m_buildStatus = nullptr;
     QTimer m_buildStatusTimer;
     QFutureWatcher<ScriptBuildResult> m_buildWatcher;
+    bool m_renameInProgress = false;
     QString m_buildOutput;
     ScriptEditor *m_curEditor = nullptr;
     QList<QMetaObject::Connection> m_curConnections;

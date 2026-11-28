@@ -28,6 +28,7 @@
 
 #include "Qt-Advanced-Docking-System/src/DockWidget.h"
 
+#include "class/util/requestgeneration.h"
 #include "codeedit.h"
 #include "editorsaveresult.h"
 #include "lspeditorinterface.h"
@@ -59,6 +60,7 @@ public:
     QPoint scrollViewValue() const;
 
     void setCursorPos(const QPair<qsizetype, qsizetype> &p);
+    QTextCursor cursorForRange(const lsp::Range &range) const;
     QPair<qsizetype, qsizetype> cursorPosValue() const;
     bool reloadLater() const;
     void setReloadLater(bool newReloadLater);
@@ -88,6 +90,7 @@ signals:
     void sigOnToggleMark(int line);
     void sigOnReloadNeeded();
     void sigOnNavigateToLocation(const QString &path, int line, int character);
+    void sigOnRenameRequested(const QTextCursor &cursor);
 
 public slots:
     void setReadOnly(bool b);
@@ -105,7 +108,8 @@ private:
     void processTitle();
     void configureLanguage();
     void updateTextSyntax();
-    void navigateToDefinition(bool typeDefinition);
+    void navigateToDefinition(const QTextCursor &cursor, bool typeDefinition);
+    void updateDefinitionHover(const QTextCursor &cursor);
     void closeAnalysisDocument();
     void updateFilePath(const QString &path);
     bool acceptsAnalysis(const lsp::DocumentUri &uri, quint64 revision) const;
@@ -123,6 +127,8 @@ private:
     bool m_reloadLater = false;
 
     QFileSystemWatcher m_watcher;
+    RequestGeneration m_navigationRequests;
+    RequestGeneration m_definitionHoverRequests;
 };
 
 #endif // SCRIPTEDITOR_H

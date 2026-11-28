@@ -17,11 +17,15 @@
 
 #include "codeedit.h"
 
+#include <utility>
+
 #include <QAbstractItemView>
+#include <QAction>
 #include <QIcon>
 #include <QMenu>
 #include <QMetaEnum>
 #include <QModelIndex>
+#include <QPainter>
 #include <QScrollBar>
 #include <QShortcut>
 
@@ -36,11 +40,35 @@
 #include "searchreplacewidget.h"
 #include "wingcompleter.h"
 
-CodeEdit::CodeEdit(QWidget *parent) : WingCodeEdit(parent) {
+CodeEdit::CodeEdit(QWidget *parent)
+    : WingCodeEdit(parent), m_luauActions(this) {
     connect(this->document(), &QTextDocument::modificationChanged, this,
             &CodeEdit::sigOnContentModified);
     addEditorBasicShortcut();
     addMoveLineShortcut();
+    m_luauActions.addAction(
+        addAction(tr("Go to definition"), Qt::Key_F12, this, [this] {
+            Q_EMIT sigOnNavigationRequested(actionCursor(), false);
+        }));
+    m_luauActions.addAction(addAction(
+        tr("Go to type definition"), Qt::SHIFT | Qt::Key_F12, this,
+        [this] { Q_EMIT sigOnNavigationRequested(actionCursor(), true); }));
+    m_luauActions.addAction(
+        addAction(tr("Rename symbol"), Qt::Key_F2, this,
+                  [this] { Q_EMIT sigOnRenameRequested(actionCursor()); }));
+    for (auto *action : m_luauActions.actions()) {
+        action->setShortcutContext(Qt::WidgetShortcut);
+    }
+    setLuauActionsEnabled(false);
+    viewport()->setMouseTracking(true);
+    m_definitionHoverTimer.setSingleShot(true);
+    m_definitionHoverTimer.setInterval(65);
+    connect(&m_definitionHoverTimer, &QTimer::timeout, this,
+            [this] { Q_EMIT sigOnDefinitionHoverChanged(m_definitionHover); });
+    connect(document(), &QTextDocument::contentsChanged, this, [this] {
+        clearDefinitionHover();
+        setRenameHighlights({});
+    });
 
     connect(&ScriptSettings::instance(),
             &ScriptSettings::sigOnEditorSettingsUpdate, this,
@@ -225,8 +253,6 @@ void CodeEdit::toggleComment() {
     }
 }
 
-SearchReplaceWidget *CodeEdit::searchWidget() const { return m_searchWidget; }
-
 void CodeEdit::setContentModified(bool b) { Q_EMIT sigOnContentModified(b); }
 
 void CodeEdit::resizeEvent(QResizeEvent *event) {
@@ -250,6 +276,10 @@ void CodeEdit::resizeEvent(QResizeEvent *event) {
 }
 
 void CodeEdit::keyPressEvent(QKeyEvent *event) {
+    if (event->key() == Qt::Key_Control && !event->isAutoRepeat() &&
+        viewport()->underMouse()) {
+        updateDefinitionHover(viewport()->mapFromGlobal(QCursor::pos()));
+    }
     bool unHandled = true;
     if (event->matches(QKeySequence::Find)) {
         showSearchReplaceBar(true, false);
@@ -317,6 +347,9 @@ void CodeEdit::keyPressEvent(QKeyEvent *event) {
 
 void CodeEdit::contextMenuEvent(QContextMenuEvent *event) {
     QMenu menu(this);
+    if (event->reason() == QContextMenuEvent::Mouse) {
+        m_contextActionCursor = cursorForPosition(event->pos());
+    }
 
     auto &theme = ThemeManager::instance();
     menu.addAction(theme.standardIcon(ThemeManager::StandardIcon::Copy),
@@ -340,12 +373,10 @@ void CodeEdit::contextMenuEvent(QContextMenuEvent *event) {
         theme.standardIcon(ThemeManager::StandardIcon::GoTo), tr("Go to"),
         QKeySequences::instance().keySequence(QKeySequences::Key::GOTO), this,
         [this]() { showGotoBar(true); });
-    menu.addSeparator();
-    menu.addAction(tr("Go to definition"), QKeySequence(Qt::Key_F12), this,
-                   [this]() { sigOnNavigationRequested(false); });
-    menu.addAction(tr("Go to type definition"),
-                   QKeySequence(Qt::SHIFT | Qt::Key_F12), this,
-                   [this]() { sigOnNavigationRequested(true); });
+    if (m_luauActions.isEnabled()) {
+        menu.addSeparator();
+        menu.addActions(m_luauActions.actions());
+    }
     menu.addSeparator();
 
     menu.addAction(tr("Toggle comment"),
@@ -362,18 +393,174 @@ void CodeEdit::contextMenuEvent(QContextMenuEvent *event) {
     menu.addAction(tr("Fold all"), this, [this]() { foldAll(); });
 
     menu.exec(event->globalPos());
+    m_contextActionCursor = {};
 }
 
-void CodeEdit::mousePressEvent(QMouseEvent *e) {
+void CodeEdit::mousePressEvent(QMouseEvent *event) {
     if (isHelpTooltipVisible()) {
         hideHelpTooltip();
     }
-    WingCodeEdit::mousePressEvent(e);
+    if (m_luauActions.isEnabled() && event->button() == Qt::LeftButton &&
+        event->modifiers() == Qt::ControlModifier) {
+        const auto cursor = definitionCursorAt(event->position().toPoint());
+        if (!cursor.isNull()) {
+            setFocus(Qt::MouseFocusReason);
+            Q_EMIT sigOnNavigationRequested(cursor, false);
+            event->accept();
+            return;
+        }
+    }
+    WingCodeEdit::mousePressEvent(event);
 }
 
-void CodeEdit::wheelEvent(QWheelEvent *e) {
+void CodeEdit::setLuauActionsEnabled(bool enabled) {
+    m_luauActions.setEnabled(enabled);
+    if (!enabled) {
+        clearDefinitionHover();
+    }
+}
+
+bool CodeEdit::event(QEvent *event) {
+    if (event->type() == QEvent::FocusOut) {
+        clearDefinitionHover();
+    } else if (event->type() == QEvent::KeyRelease) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Control && !key->isAutoRepeat()) {
+            clearDefinitionHover();
+        }
+    }
+    return WingCodeEdit::event(event);
+}
+
+bool CodeEdit::viewportEvent(QEvent *event) {
+    if (event->type() == QEvent::Leave) {
+        clearDefinitionHover();
+    }
+    const auto handled = WingCodeEdit::viewportEvent(event);
+    if (event->type() == QEvent::MouseMove) {
+        const auto *mouse = static_cast<QMouseEvent *>(event);
+        if (mouse->modifiers() == Qt::ControlModifier &&
+            mouse->buttons() == Qt::NoButton) {
+            updateDefinitionHover(mouse->position().toPoint());
+        } else {
+            clearDefinitionHover();
+        }
+    }
+    return handled;
+}
+
+QTextCursor CodeEdit::definitionCursorAt(const QPoint &point) const {
+    auto cursor = cursorForPosition(point);
+    const auto caret = cursorRect(cursor);
+    if (point.y() < caret.top() || point.y() > caret.bottom()) {
+        return {};
+    }
+    if (point.x() < caret.left() && cursor.positionInBlock() > 0) {
+        cursor.movePosition(QTextCursor::PreviousCharacter);
+    }
+    auto next = cursor;
+    if (cursor.atBlockEnd() || !next.movePosition(QTextCursor::NextCharacter)) {
+        return {};
+    }
+    const auto start = cursorRect(cursor);
+    const auto end = cursorRect(next);
+    if (point.x() < start.left() || point.x() > end.right()) {
+        return {};
+    }
+    return cursor;
+}
+
+void CodeEdit::updateDefinitionHover(const QPoint &point) {
+    if (!m_luauActions.isEnabled()) {
+        return;
+    }
+    const auto cursor = definitionCursorAt(point);
+    if (cursor.isNull()) {
+        clearDefinitionHover();
+        return;
+    }
+    if (cursor == m_definitionHover ||
+        (!m_definitionLink.isNull() &&
+         cursor.position() >= m_definitionLink.selectionStart() &&
+         cursor.position() < m_definitionLink.selectionEnd())) {
+        return;
+    }
+    clearDefinitionHover();
+    m_definitionHover = cursor;
+    m_definitionHoverTimer.start();
+}
+
+void CodeEdit::clearDefinitionHover() {
+    if (!m_definitionHover.isNull()) {
+        m_definitionHover = {};
+        m_definitionHoverTimer.stop();
+        Q_EMIT sigOnDefinitionHoverChanged({});
+    }
+    setDefinitionLink({});
+}
+
+void CodeEdit::setSemanticSelections(
+    QList<QTextEdit::ExtraSelection> selections) {
+    m_semanticSelections = std::move(selections);
+    refreshLuauSelections();
+}
+
+void CodeEdit::setDefinitionLink(const QTextCursor &cursor) {
+    if (cursor == m_definitionLink) {
+        return;
+    }
+    m_definitionLink = cursor;
+    if (cursor.isNull()) {
+        viewport()->setCursor(Qt::IBeamCursor);
+    } else {
+        viewport()->setCursor(Qt::PointingHandCursor);
+    }
+    refreshLuauSelections();
+}
+
+void CodeEdit::refreshLuauSelections() {
+    auto selections = m_semanticSelections;
+    if (!m_definitionLink.isNull()) {
+        QTextCharFormat format;
+        format.setFontUnderline(true);
+        selections.append({m_definitionLink, format});
+    }
+    setExtraSelections(selections);
+}
+
+void CodeEdit::setRenameHighlights(QList<QTextCursor> cursors) {
+    m_renameHighlights = std::move(cursors);
+    viewport()->update();
+}
+
+void CodeEdit::paintEvent(QPaintEvent *event) {
+    WingCodeEdit::paintEvent(event);
+    if (m_renameHighlights.isEmpty()) {
+        return;
+    }
+    QPainter painter(viewport());
+    painter.setPen(palette().color(QPalette::Active, QPalette::Highlight));
+    for (auto cursor : std::as_const(m_renameHighlights)) {
+        const auto end = cursor.selectionEnd();
+        cursor.setPosition(cursor.selectionStart());
+        const auto from = cursorRect(cursor);
+        cursor.setPosition(end);
+        const auto to = cursorRect(cursor);
+        if (from.top() == to.top()) {
+            painter.drawRect(from.united(to).adjusted(-1, 0, 0, -1));
+        }
+    }
+}
+
+QTextCursor CodeEdit::actionCursor() const {
+    return m_contextActionCursor.isNull() ? textCursor()
+                                          : m_contextActionCursor;
+}
+
+void CodeEdit::wheelEvent(QWheelEvent *event) {
+    clearDefinitionHover();
     if (isHelpTooltipVisible()) {
         hideHelpTooltip();
     }
-    WingCodeEdit::wheelEvent(e);
+    WingCodeEdit::wheelEvent(event);
 }

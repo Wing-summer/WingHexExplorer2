@@ -30,6 +30,7 @@ add_executable(
     wing_luau_lsp_tests
     tst_luaulanguageserver.cpp
     ${WING_SOURCE_ROOT}/src/luau/lsp/luaulanguageserver.cpp
+    ${WING_SOURCE_ROOT}/src/luau/lsp/luaurename.cpp
     ${WING_SOURCE_ROOT}/src/luau/lsp/luausymbols.cpp
     ${WING_SOURCE_ROOT}/src/luau/lsp/luaulanguageserver.h
     ${WING_SOURCE_ROOT}/src/luau/lsp/lsp.h

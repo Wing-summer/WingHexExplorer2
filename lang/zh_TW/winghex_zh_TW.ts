@@ -12,7 +12,7 @@
     <message>
         <location line="-54"/>
         <source>WingHexExplorer</source>
-        <translation>羽雲十六進制編輯器</translation>
+        <translation>羽雲十六進制瀏覽器2</translation>
     </message>
     <message>
         <location line="+18"/>
@@ -248,7 +248,7 @@
 <context>
     <name>CodeEdit</name>
     <message>
-        <location filename="../../src/control/editor/codeedit.cpp" line="+323"/>
+        <location filename="../../src/control/editor/codeedit.cpp" line="+356"/>
         <source>Copy</source>
         <translation>複製</translation>
     </message>
@@ -278,17 +278,22 @@
         <translation>跳轉</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="-323"/>
         <source>Go to definition</source>
         <translation>跳轉至定義</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+4"/>
         <source>Go to type definition</source>
         <translation>跳轉至型別定義</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+3"/>
+        <source>Rename symbol</source>
+        <translation>重新命名符號</translation>
+    </message>
+    <message>
+        <location line="+325"/>
         <source>Toggle comment</source>
         <translation>注釋/取消注釋</translation>
     </message>
@@ -1709,7 +1714,7 @@
 <context>
     <name>LuauLanguageServer</name>
     <message numerus="yes">
-        <location filename="../../src/luau/lsp/luausymbols.cpp" line="+147"/>
+        <location filename="../../src/luau/lsp/luausymbols.cpp" line="+148"/>
         <source> (+%n overload(s))</source>
         <translation>
             <numerusform> （另有 %n 個多載）</numerusform>
@@ -1743,7 +1748,7 @@
         <location filename="../../src/dialog/mainwindow.ui" line="+14"/>
         <location filename="../../src/dialog/mainwindow.cpp" line="+3379"/>
         <source>WingHexExplorer</source>
-        <translation>羽雲十六進制編輯器</translation>
+        <translation>羽雲十六進制瀏覽器2</translation>
     </message>
     <message>
         <location filename="../../src/dialog/mainwindow.cpp" line="-3743"/>
@@ -4295,6 +4300,34 @@ Details: %1</source>
     </message>
 </context>
 <context>
+    <name>RenameSymbolDialog</name>
+    <message>
+        <location filename="../../src/dialog/renamesymboldialog.ui" line="+6"/>
+        <source>Rename symbol</source>
+        <translation>重新命名符號</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>New name</source>
+        <translation>新名稱</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>File</source>
+        <translation>檔</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Occurrences</source>
+        <translation>出現次數</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/renamesymboldialog.cpp" line="+61"/>
+        <source>Rename</source>
+        <translation>重新命名</translation>
+    </message>
+</context>
+<context>
     <name>SaveResultDialog</name>
     <message>
         <location filename="../../src/dialog/saveresultdialog.ui" line="+14"/>
@@ -4573,7 +4606,7 @@ Details: %1</source>
 <context>
     <name>ScriptEditor</name>
     <message>
-        <location filename="../../src/control/editor/scripteditor.cpp" line="+240"/>
+        <location filename="../../src/control/editor/scripteditor.cpp" line="+283"/>
         <source>Unsupported file format.</source>
         <translation>不支援此檔案格式。</translation>
     </message>
@@ -5121,23 +5154,23 @@ Active tasks: %3</source>
     <message>
         <location filename="../../src/control/console/scriptingconsolebase.cpp" line="+163"/>
         <source>Scripting console for WingHexExplorer</source>
-        <translation>羽雲十六進制編輯器腳本控制臺</translation>
+        <translation>羽雲十六進制瀏覽器2腳本控制臺</translation>
     </message>
 </context>
 <context>
     <name>ScriptingDialog</name>
     <message>
-        <location filename="../../src/dialog/scriptingdialog.cpp" line="+2175"/>
+        <location filename="../../src/dialog/scriptingdialog.cpp" line="+2469"/>
         <source>All files (*)</source>
         <translation>所有檔案 (*)</translation>
     </message>
     <message>
-        <location line="-912"/>
+        <location line="-1187"/>
         <source>Script editor</source>
         <translation>腳本編輯器</translation>
     </message>
     <message>
-        <location line="-957"/>
+        <location line="-970"/>
         <source>File</source>
         <translation>檔</translation>
     </message>
@@ -5170,12 +5203,12 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1580"/>
+        <location line="+1868"/>
         <source>New</source>
         <translation>新建</translation>
     </message>
     <message>
-        <location line="-1576"/>
+        <location line="-1864"/>
         <source>Open</source>
         <translation>打開檔</translation>
     </message>
@@ -5186,12 +5219,12 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1518"/>
+        <location line="+1806"/>
         <source>Reload</source>
         <translation>重新加載</translation>
     </message>
     <message>
-        <location line="-1515"/>
+        <location line="-1803"/>
         <source>Exit</source>
         <translation>退出</translation>
     </message>
@@ -5234,7 +5267,7 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+1645"/>
+        <location line="+1933"/>
         <location line="+10"/>
         <location line="+33"/>
         <location line="+8"/>
@@ -5242,31 +5275,31 @@ Active tasks: %3</source>
         <translation>新建專案</translation>
     </message>
     <message>
-        <location line="-1694"/>
-        <location line="+1044"/>
-        <location line="+575"/>
+        <location line="-1982"/>
+        <location line="+1057"/>
+        <location line="+850"/>
         <source>Open project</source>
         <translation>開啟專案</translation>
     </message>
     <message>
-        <location line="-1617"/>
+        <location line="-1905"/>
         <source>Recent projects</source>
         <translation>最近的專案</translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+1109"/>
+        <location line="+1397"/>
         <source>Close project</source>
         <translation>關閉專案</translation>
     </message>
     <message>
-        <location line="-1106"/>
-        <location line="+1699"/>
+        <location line="-1394"/>
+        <location line="+1987"/>
         <source>Project properties</source>
         <translation>專案屬性</translation>
     </message>
     <message>
-        <location line="-1668"/>
+        <location line="-1956"/>
         <source>Undo</source>
         <translation>撤銷</translation>
     </message>
@@ -5394,26 +5427,61 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+147"/>
-        <location line="+1095"/>
+        <location line="+1383"/>
         <location line="+67"/>
         <location line="+665"/>
         <source>Saving...</source>
         <translation>正在儲存...</translation>
     </message>
     <message>
-        <location line="-1822"/>
-        <location line="+441"/>
+        <location line="-2110"/>
+        <location line="+729"/>
         <location line="+107"/>
         <source>Review unsaved changes</source>
         <translation>請處理未儲存的變更</translation>
     </message>
     <message>
-        <location line="-180"/>
+        <location line="-455"/>
         <source>Opening project...</source>
         <translation>正在開啟專案...</translation>
     </message>
     <message>
-        <location line="+130"/>
+        <location line="+88"/>
+        <source>Enter a valid Luau identifier</source>
+        <translation>請輸入有效的 Luau 識別字</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The symbol is outside the editable source scope</source>
+        <translation>此符號不在可編輯的原始檔範圍內</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The symbol could not be resolved safely</source>
+        <translation>無法安全解析此符號</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The rename would change which symbol a reference resolves to or conflict with an existing name</source>
+        <translation>重新命名會改變參照指向的符號，或與現有名稱衝突</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The symbol may be used through a dynamic table index</source>
+        <translation>此符號可能透過動態表格索引存取</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>A source file or the project changed. Run Rename Symbol again to refresh the preview.</source>
+        <translation>原始檔或專案已變更。請重新執行「重新命名符號」以更新預覽。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The language server could not complete the rename</source>
+        <translation>語言伺服器無法完成重新命名</translation>
+    </message>
+    <message>
+        <location line="+297"/>
         <source>Opening...</source>
         <translation>正在開啟...</translation>
     </message>
@@ -5469,7 +5537,7 @@ Active tasks: %3</source>
         <translation>無法儲存目前指令碼。</translation>
     </message>
     <message>
-        <location line="-1599"/>
+        <location line="-1887"/>
         <source>Variables</source>
         <translation>變數</translation>
     </message>
@@ -5562,7 +5630,7 @@ Active tasks: %3</source>
     <message>
         <location line="+22"/>
         <location filename="../../src/dialog/scriptingdialog.cpp" line="+115"/>
-        <location line="+545"/>
+        <location line="+833"/>
         <location line="+415"/>
         <location line="+143"/>
         <location line="+46"/>
@@ -5580,17 +5648,17 @@ Active tasks: %3</source>
 %1</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptingdialog.cpp" line="-1852"/>
+        <location filename="../../src/dialog/scriptingdialog.cpp" line="-2140"/>
         <source>Too many files are open.</source>
         <translation>打開的檔過多，無法繼續操作！</translation>
     </message>
     <message>
-        <location line="+148"/>
+        <location line="+161"/>
         <source>Could not save the script. Close anyway?</source>
         <translation>腳本保存失敗，你仍確認關閉嗎？</translation>
     </message>
     <message>
-        <location line="+388"/>
+        <location line="+663"/>
         <source>This file is already open</source>
         <translation>檔已被打開</translation>
     </message>
@@ -5682,12 +5750,12 @@ Active tasks: %3</source>
         <translation>腳本運行繁忙</translation>
     </message>
     <message>
-        <location line="-1474"/>
+        <location line="-1749"/>
         <source>Debugging...</source>
         <translation>調試中...</translation>
     </message>
     <message>
-        <location line="-870"/>
+        <location line="-883"/>
         <source>Run</source>
         <translation>執行</translation>
     </message>
@@ -5698,18 +5766,18 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+389"/>
-        <location line="+271"/>
+        <location line="+284"/>
         <location line="+1"/>
         <source>Project files</source>
         <translation>專案檔案</translation>
     </message>
     <message>
-        <location line="-104"/>
+        <location line="-117"/>
         <source>%1: source changed during debugging. Restart to use the latest version.</source>
         <translation>%1：偵錯期間原始檔已修改。請重新開始偵錯以使用最新版本。</translation>
     </message>
     <message>
-        <location line="+111"/>
+        <location line="+124"/>
         <source>Project entry: %1</source>
         <translation>專案入口：%1</translation>
     </message>
@@ -5719,7 +5787,7 @@ Active tasks: %3</source>
         <translation>運行中...</translation>
     </message>
     <message>
-        <location line="+102"/>
+        <location line="+377"/>
         <source>Save changes to project files?</source>
         <translation>儲存專案檔案中的變更？</translation>
     </message>
@@ -5796,14 +5864,14 @@ Active tasks: %3</source>
         <translation>編輯視圖不在同一區域，恢復佈局會破壞現有的同時可見編輯視圖的佈局，恢復後會合並，確認繼續？</translation>
     </message>
     <message>
-        <location line="-1339"/>
-        <location line="+436"/>
+        <location line="-1614"/>
+        <location line="+711"/>
         <location line="+1122"/>
         <source>A script is still running. Exit anyway?</source>
         <translation>腳本仍在運行，你確定要退出嗎？</translation>
     </message>
     <message>
-        <location line="-1644"/>
+        <location line="-1932"/>
         <source>Save changes to the modified scripts?</source>
         <translation>你嘗試關閉程式，但仍存在未保存的腳本檔，你確定保存這些更改嗎？</translation>
     </message>

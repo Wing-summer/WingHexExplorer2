@@ -222,6 +222,9 @@ set(DIALOG_SRC
     src/dialog/mutisavedialog.cpp
     src/dialog/mutisavedialog.h
     src/dialog/mutisavedialog.ui
+    src/dialog/renamesymboldialog.cpp
+    src/dialog/renamesymboldialog.h
+    src/dialog/renamesymboldialog.ui
     src/dialog/saveresultdialog.cpp
     src/dialog/saveresultdialog.h
     src/dialog/saveresultdialog.ui
@@ -427,6 +430,7 @@ set(LUAU_LS
     src/luau/lsp/findnodetype.cpp
     src/luau/lsp/findnodetype.h
     src/luau/lsp/luaulanguageserver.cpp
+    src/luau/lsp/luaurename.cpp
     src/luau/lsp/luausymbols.cpp
     src/luau/lsp/luaulanguageserver.h
     src/luau/lsp/semantictokensvisitor.cpp

@@ -20,13 +20,16 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 
-#include <QFileInfo>
+#include <QByteArray>
 #include <QFuture>
 #include <QHash>
+#include <QMap>
 #include <QMutex>
 #include <QSet>
 #include <QStringList>
@@ -75,7 +78,6 @@ public:
 
 public:
     void onOpenDocument(const lsp::DocumentUri &uri, QTextDocument *document);
-    void onSaveDocument(const lsp::DocumentUri &uri);
     void onCloseDocument(const lsp::DocumentUri &uri);
     void onUpdateDocument(const lsp::DocumentUri &uri, QTextDocument *document);
     void postDocumentAnalysis(const lsp::DocumentUri &uri, QString source,
@@ -125,8 +127,53 @@ public:
     std::optional<lsp::Location>
     gotoTypeDefinition(const lsp::TypeDefinitionParams &params,
                        const LSPCancellationToken &cancellationToken);
+    QFuture<lsp::DefinitionResult>
+    requestDefinition(lsp::DefinitionParams params, bool typeDefinition);
+    QFuture<std::optional<lsp::Range>>
+    requestDefinitionLink(lsp::DefinitionParams params);
 
 public:
+    enum class RenameError {
+        Unavailable,
+        None,
+        InvalidName,
+        OutsideScope,
+        Unresolved,
+        Conflict,
+        DynamicReference,
+        SourceChanged
+    };
+
+    struct RenameParams {
+        QString path;
+        lsp::Position position;
+        // A null name requests the current symbol and its editable occurrences.
+        QString newName;
+        QString projectRoot;
+        QStringList resources;
+        QMap<QString, QString> openSources;
+    };
+
+    struct RenameFile {
+        QString source;
+        QByteArray diskDigest;
+        QVector<lsp::TextEdit> edits;
+
+        bool hasSameOccurrences(const RenameFile &other) const;
+    };
+
+    struct RenameResult {
+        RenameError error = RenameError::Unavailable;
+        QString path;
+        QMap<QString, RenameFile> files;
+        QMap<QString, QByteArray> inputs;
+        QString symbolName;
+    };
+
+public:
+    RenameResult rename(const RenameParams &params);
+    QFuture<RenameResult> requestRename(RenameParams params);
+
     void initialize(const InitializationOptions &options);
     void setDevelopmentDefinitions(
         const QStringList &files,
@@ -203,8 +250,6 @@ private:
                               LuauLsp::TypeDisplayOptions &options,
                               QSet<Luau::TypeId> &ancestors, int depth = 32);
 
-    void clearConfigCache();
-
 private:
     struct TextSnapshot {
         inline TextSnapshot() = default;
@@ -248,7 +293,6 @@ private:
 
 private:
     Luau::Frontend m_frontend;
-    Luau::TypeCheckLimits m_limits;
     Luau::Config m_defaultConfig;
 
     QHash<QString, QString> m_builtinModuleFiles;
@@ -271,12 +315,10 @@ private:
     std::optional<QList<Symbol>> m_builtinRoots;
     QString m_projectRoot;
     QStringList m_readAllowedCfgRoots;
-    QStringList m_scriptStoreRoots;
     std::unique_ptr<LuauModuleResolver> m_requireResolver;
+    LuauModuleResolver::Options m_requireOptions;
     /// A registered definitions file passed by the client
     std::unordered_map<std::string, QString> m_definitionsFiles;
-    /// A registered documentation file passed by the client
-    QStringList m_documentationFiles;
     /// Parsed documentation database
     Luau::DocumentationDatabase m_documentation{};
     /// Whether this workspace folder has completed an initial set up process.
@@ -308,6 +350,13 @@ private:
 
 private:
     std::unordered_map<Luau::ModuleName, ManagedDocument> m_managedFiles;
+
+    struct RenameReadView {
+        const QMap<QString, QString> &openSources;
+        QMap<QString, std::optional<QString>> dependencies;
+    };
+
+    RenameReadView *m_renameReadView = nullptr;
     QMutex m_pendingDocumentsMutex;
     LSPCancellationToken m_activeAnalysis;
     QHash<lsp::DocumentUri, PendingDocument> m_pendingDocuments;
@@ -323,7 +372,7 @@ private:
     /// and changes require a language server restart
     bool m_appliedFirstTimeConfiguration = false;
 
-    // FileResolver interface
+    // Luau resolver interfaces
 private:
     virtual std::optional<Luau::SourceCode>
     readSource(const Luau::ModuleName &name) override;
@@ -379,7 +428,6 @@ private:
     /// Get all moonwave-style documentation comments
     /// Performs transformations so that the comments are normalised to lines
     /// inside of it (i.e., trimming whitespace, removing comment start/end)
-    void extracted(QStringList &lines, int &indentation);
     QStringList getComments(const Luau::ModuleName &moduleName,
                             const Luau::Location &node);
 
@@ -403,7 +451,6 @@ private:
                                const Luau::AstNode *node,
                                const Luau::ScopePtr scope);
 
-private:
     enum class DefinitionOrigin { Host, Plugin };
 
     void registerTypes();
@@ -416,17 +463,10 @@ private:
                          const Luau::TypeCheckLimits &limits);
 
     Luau::LoadDefinitionFileResult
-    registerDefinitions(Luau::Frontend &frontend, Luau::GlobalTypes &globals,
-                        const std::string &packageName,
-                        const std::string &definitions);
-    Luau::LoadDefinitionFileResult
     loadDefinitionFile(const std::string &packageName,
                        const std::string &source);
 
     const Luau::ModulePtr getModule(const Luau::ModuleName &moduleName) const;
-
-    Luau::SourceCode::Type
-    sourceCodeTypeFromPath(const std::string &path) const;
 
     const Luau::Config &
     readConfigRec(const QString &path,
@@ -437,9 +477,6 @@ private:
         const std::function<std::optional<std::string>(const std::string &)>
             &parse) const;
 
-    void clearDiagnosticsForFile(const lsp::DocumentUri &uri) const;
-
-private:
     bool isIgnoredFile(const Luau::ModuleName &moduleName) const;
     bool isDefinitionFile(const Luau::ModuleName &moduleName) const;
 };

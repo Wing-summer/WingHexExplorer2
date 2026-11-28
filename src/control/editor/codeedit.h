@@ -18,6 +18,9 @@
 #ifndef CODEEDIT_H
 #define CODEEDIT_H
 
+#include <QActionGroup>
+#include <QTimer>
+
 #include "control/gotolinewidget.h"
 #include "wingcodeedit.h"
 
@@ -29,44 +32,56 @@ class CodeEdit : public WingCodeEdit {
 public:
     explicit CodeEdit(QWidget *parent = nullptr);
 
-public:
     void showSearchReplaceBar(bool show, bool replace);
     void showGotoBar(bool show);
-
-    SearchReplaceWidget *searchWidget() const;
-
-public:
     void setContentModified(bool b);
 
-    void gotoLine(int line);
+    void setLuauActionsEnabled(bool enabled);
+    void setSemanticSelections(QList<QTextEdit::ExtraSelection> selections);
+    void setDefinitionLink(const QTextCursor &cursor);
+    void setRenameHighlights(QList<QTextCursor> cursors);
 
 signals:
     void sigOnContentModified(bool b);
-    void sigOnNavigationRequested(bool typeDefinition);
+    void sigOnNavigationRequested(const QTextCursor &cursor,
+                                  bool typeDefinition);
+    void sigOnDefinitionHoverChanged(const QTextCursor &cursor);
+    void sigOnRenameRequested(const QTextCursor &cursor);
 
 protected slots:
     virtual void onCompletion(const QModelIndex &index) override;
 
-private:
-    void addEditorBasicShortcut();
-    void addMoveLineShortcut();
-
-    // QWidget interface
 protected:
+    virtual bool event(QEvent *event) override;
+    virtual bool viewportEvent(QEvent *event) override;
     virtual void resizeEvent(QResizeEvent *event) override;
     virtual void keyPressEvent(QKeyEvent *event) override;
     virtual void contextMenuEvent(QContextMenuEvent *event) override;
+    virtual void mousePressEvent(QMouseEvent *event) override;
+    virtual void paintEvent(QPaintEvent *event) override;
+    virtual void wheelEvent(QWheelEvent *event) override;
 
-    virtual void mousePressEvent(QMouseEvent *e) override;
-    virtual void wheelEvent(QWheelEvent *e) override;
-
-private slots:
+private:
+    void addEditorBasicShortcut();
+    void addMoveLineShortcut();
+    QTextCursor actionCursor() const;
+    void updateDefinitionHover(const QPoint &point);
+    void clearDefinitionHover();
+    QTextCursor definitionCursorAt(const QPoint &point) const;
+    void refreshLuauSelections();
     void applyEditorSetStyle();
     void toggleComment();
 
 private:
     SearchReplaceWidget *m_searchWidget;
     GotoLineWidget *m_gotoWidget;
+    QActionGroup m_luauActions;
+    QTimer m_definitionHoverTimer;
+    QTextCursor m_definitionHover;
+    QTextCursor m_definitionLink;
+    QTextCursor m_contextActionCursor;
+    QList<QTextCursor> m_renameHighlights;
+    QList<QTextEdit::ExtraSelection> m_semanticSelections;
 };
 
 #endif // CODEEDIT_H

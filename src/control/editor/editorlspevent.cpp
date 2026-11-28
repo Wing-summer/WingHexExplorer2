@@ -161,8 +161,9 @@ QTextCharFormat semanticTokenFormat(const KSyntaxHighlighting::Theme &theme,
 
 } // namespace
 
-void EditorLspEvent::applySemanticTokens(WingCodeEdit *editor,
-                                         const QVector<SemanticToken> &tokens) {
+QList<QTextEdit::ExtraSelection>
+EditorLspEvent::semanticSelections(WingCodeEdit *editor,
+                                   const QVector<SemanticToken> &tokens) {
     Q_ASSERT(editor);
     auto *document = editor->document();
     const auto maxPosition = document->characterCount() - 1;
@@ -187,5 +188,5 @@ void EditorLspEvent::applySemanticTokens(WingCodeEdit *editor,
         selections.append(
             {cursor, semanticTokenFormat(theme, token.tokenType)});
     }
-    editor->setExtraSelections(selections);
+    return selections;
 }

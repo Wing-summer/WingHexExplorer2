@@ -32,8 +32,9 @@ public:
     static bool processEvent(QEvent *event, LspEditorInterace *editor,
                              WingCodeEdit *widget);
 
-    static void applySemanticTokens(WingCodeEdit *editor,
-                                    const QVector<SemanticToken> &tokens);
+    static QList<QTextEdit::ExtraSelection>
+    semanticSelections(WingCodeEdit *editor,
+                       const QVector<SemanticToken> &tokens);
     static WingCodeEdit::SeverityLevel
     severityLevel(lsp::DiagnosticSeverity severity);
 

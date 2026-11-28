@@ -294,7 +294,7 @@
     <message>
         <location filename="../testplugin.cpp" line="156"/>
         <source>A Test Plugin for WingHexExplorer2.</source>
-        <translation>一个用来测试羽云十六进制编辑器2的插件</translation>
+        <translation>一个用来测试羽云十六进制浏览器2的插件</translation>
     </message>
 </context>
 <context>

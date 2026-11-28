@@ -24,20 +24,24 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QDesktopServices>
-#include <QHeaderView>
+#include <QDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListView>
 #include <QPainter>
 #include <QPicture>
 #include <QProgressBar>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTimer>
 #include <QToolTip>
 #include <QTreeView>
+#include <QVBoxLayout>
 #include <QtConcurrentRun>
 
 #include "QWingRibbon/ribbontabcontent.h"
@@ -68,10 +72,12 @@
 #include "dialog/saveresultdialog.h"
 #include "dialog/scriptpackagedialog.h"
 #include "luau/lsp/luaulanguageserver.h"
+#include "luau/runtime/scriptchunk.h"
 #include "luau/runtime/scriptmachine.h"
 #include "luau/runtime/scriptsettings.h"
 #include "model/idbtreemodel.h"
 #include "model/idbwatchmodel.h"
+#include "renamesymboldialog.h"
 #include "scriptprojectdialog.h"
 #include "utilities.h"
 
@@ -1073,10 +1079,23 @@ void ScriptingDialog::registerEditorView(ScriptEditor *editor) {
 
     connect(editor, &ScriptEditor::sigOnNavigateToLocation, this,
             [this](const QString &path, int line, int character) {
-                auto *target = openScriptFile(path, false);
+                auto *target = activateScriptFile(path);
                 if (target) {
-                    editorGotoPos(target, line + 1, character);
+                    auto *code = target->editor();
+                    const auto block =
+                        code->document()->findBlockByNumber(line);
+                    if (block.isValid() && character >= 0 &&
+                        character < block.length()) {
+                        QTextCursor cursor(block);
+                        cursor.setPosition(block.position() + character);
+                        code->setTextCursor(cursor);
+                        code->ensureCursorVisible();
+                    }
                 }
+            });
+    connect(editor, &ScriptEditor::sigOnRenameRequested, this,
+            [this, editor](const QTextCursor &cursor) {
+                renameSymbol(editor, cursor);
             });
 
     connect(editor, &ScriptEditor::sigOnReloadNeeded, this, [editor, this]() {
@@ -1409,6 +1428,281 @@ bool ScriptingDialog::openProject(const QString &path) {
     activateScriptFile(m_projectView->entryPath());
     m_lastusedpath = Utilities::getAbsoluteDirPath(opened.path);
     return true;
+}
+
+QMap<QString, QString> ScriptingDialog::renameEditorSnapshots() const {
+    QMap<QString, QString> snapshots;
+    for (const auto *editor : ScriptEditor::instances()) {
+        if (editor->isDocumentOpen() && editor->isScriptMode()) {
+            snapshots.insert(FileUtilities::normalizedPath(editor->fileName()),
+                             editor->editor()->toPlainText());
+        }
+    }
+    return snapshots;
+}
+
+bool ScriptingDialog::matchesRenameProject(
+    const LuauLanguageServer::RenameParams &params) const {
+    const auto &project = m_projectView->project();
+    return params.projectRoot == project.root &&
+           params.resources == project.resources;
+}
+
+bool ScriptingDialog::matchesRenameSnapshots(
+    const LuauLanguageServer::RenameResult &result) const {
+    const auto snapshots = renameEditorSnapshots();
+    for (auto it = snapshots.cbegin(); it != snapshots.cend(); ++it) {
+        const auto original = result.inputs.constFind(it.key());
+        if (original != result.inputs.cend() &&
+            original.value() !=
+                QCryptographicHash::hash(it.value().toUtf8(),
+                                         QCryptographicHash::Sha256)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void ScriptingDialog::renameSymbol(ScriptEditor *editor,
+                                   const QTextCursor &cursor) {
+    if (m_renameInProgress || !editor || !editor->isScriptMode() ||
+        editor->editor()->isReadOnly() || cursor.isNull()) {
+        return;
+    }
+    m_renameInProgress = true;
+    const auto position = lsp::Position{uint(cursor.blockNumber()),
+                                        uint(cursor.positionInBlock())};
+    const auto path = FileUtilities::normalizedPath(editor->fileName());
+    const auto &project = m_projectView->project();
+    const LuauLanguageServer::RenameParams params{
+        path,         position,          {},
+        project.root, project.resources, renameEditorSnapshots()};
+    using Watcher = QFutureWatcher<LuauLanguageServer::RenameResult>;
+    auto *watcher = new Watcher(this);
+    connect(watcher, &Watcher::finished, this, [this, watcher, params] {
+        watcher->deleteLater();
+        reviewSymbolRename(params, watcher->result());
+    });
+    watcher->setFuture(LuauLanguageServer::instance().requestRename(params));
+}
+
+void ScriptingDialog::showRenameError(LuauLanguageServer::RenameError error,
+                                      const QString &path) {
+    using Error = LuauLanguageServer::RenameError;
+    QString message;
+    switch (error) {
+    case Error::None:
+        return;
+    case Error::InvalidName:
+        message = tr("Enter a valid Luau identifier");
+        break;
+    case Error::OutsideScope:
+        message = tr("The symbol is outside the editable source scope");
+        break;
+    case Error::Unresolved:
+        message = tr("The symbol could not be resolved safely");
+        return;
+    case Error::Conflict:
+        message = tr("The rename would change which symbol a reference "
+                     "resolves to or conflict with an existing name");
+        break;
+    case Error::DynamicReference:
+        message = tr("The symbol may be used through a dynamic table index");
+        break;
+    case Error::SourceChanged:
+        message = tr("A source file or the project changed. Run Rename Symbol "
+                     "again to refresh the preview.");
+        break;
+    case Error::Unavailable:
+        message = tr("The language server could not complete the rename");
+        break;
+    }
+    if (!path.isEmpty()) {
+        message += QLatin1Char('\n') + QDir::toNativeSeparators(path);
+    }
+    Toast::toast(this,
+                 ThemeManager::instance().standardPixmap(
+                     ThemeManager::StandardIcon::Luau),
+                 message);
+}
+
+void ScriptingDialog::reviewSymbolRename(
+    LuauLanguageServer::RenameParams params,
+    const LuauLanguageServer::RenameResult &result) {
+    using Error = LuauLanguageServer::RenameError;
+    if (result.error != Error::None || result.files.isEmpty()) {
+        m_renameInProgress = false;
+        showRenameError(result.error, result.path);
+        return;
+    }
+    if (!matchesRenameProject(params) || !matchesRenameSnapshots(result)) {
+        m_renameInProgress = false;
+        showRenameError(Error::SourceChanged);
+        return;
+    }
+
+    QList<RenameSymbolDialog::FileEntry> files;
+    files.reserve(result.files.size());
+    for (auto it = result.files.cbegin(); it != result.files.cend(); ++it) {
+        files.append({it.key(), it->edits.size()});
+    }
+    RenameSymbolDialog dialog(result.symbolName, params.projectRoot, files,
+                              this);
+
+    QList<QPointer<ScriptEditor>> highlighted;
+    for (auto *editor : ScriptEditor::instances()) {
+        if (!editor->isDocumentOpen() || !editor->isScriptMode()) {
+            continue;
+        }
+        const auto path = FileUtilities::normalizedPath(editor->fileName());
+        const auto file = result.files.constFind(path);
+        if (file == result.files.cend() ||
+            editor->editor()->toPlainText() != file->source) {
+            continue;
+        }
+        QList<QTextCursor> cursors;
+        cursors.reserve(file->edits.size());
+        for (const auto &edit : file->edits) {
+            auto cursor = editor->cursorForRange(edit.range);
+            if (!cursor.isNull()) {
+                cursors.append(cursor);
+            }
+        }
+        editor->editor()->setRenameHighlights(std::move(cursors));
+        highlighted.append(editor);
+    }
+    const auto decision = dialog.exec();
+    const auto newName = dialog.newName();
+    for (const auto &editor : std::as_const(highlighted)) {
+        if (editor) {
+            editor->editor()->setRenameHighlights({});
+        }
+    }
+    if (decision != QDialog::Accepted || newName.isEmpty() ||
+        newName == result.symbolName) {
+        m_renameInProgress = false;
+        return;
+    }
+    if (!matchesRenameProject(params) || !matchesRenameSnapshots(result)) {
+        m_renameInProgress = false;
+        showRenameError(Error::SourceChanged);
+        return;
+    }
+
+    params.newName = newName;
+    params.openSources = renameEditorSnapshots();
+    using Watcher = QFutureWatcher<LuauLanguageServer::RenameResult>;
+    auto *watcher = new Watcher(this);
+    connect(watcher, &Watcher::finished, this, [this, watcher, params, result] {
+        watcher->deleteLater();
+        m_renameInProgress = false;
+        const auto refreshed = watcher->result();
+        if (refreshed.error != Error::None) {
+            showRenameError(refreshed.error, refreshed.path);
+            return;
+        }
+        if (refreshed.symbolName != result.symbolName ||
+            refreshed.inputs != result.inputs ||
+            refreshed.files.size() != result.files.size()) {
+            showRenameError(Error::SourceChanged);
+            return;
+        }
+        for (auto it = result.files.cbegin(); it != result.files.cend(); ++it) {
+            const auto file = refreshed.files.constFind(it.key());
+            if (file == refreshed.files.cend() ||
+                !file->hasSameOccurrences(it.value())) {
+                showRenameError(Error::SourceChanged, it.key());
+                return;
+            }
+        }
+        applySymbolRename(params, refreshed);
+    });
+    watcher->setFuture(LuauLanguageServer::instance().requestRename(params));
+}
+
+void ScriptingDialog::applySymbolRename(
+    const LuauLanguageServer::RenameParams &params,
+    const LuauLanguageServer::RenameResult &result) {
+    using Error = LuauLanguageServer::RenameError;
+    QMap<QString, QPointer<ScriptEditor>> editors;
+    for (auto it = result.files.cbegin(); it != result.files.cend(); ++it) {
+        const auto &path = it.key();
+        if (!matchesRenameProject(params) ||
+            FileUtilities::normalizedPath(path) != path ||
+            (!params.projectRoot.isEmpty() &&
+             !FileUtilities::containsPath(params.projectRoot, path)) ||
+            m_projectView->isResource(path) || !QFileInfo(path).isWritable()) {
+            showRenameError(Error::SourceChanged, path);
+            return;
+        }
+        ScriptEditor *target = nullptr;
+        for (auto *candidate : ScriptEditor::instances()) {
+            if (candidate->isDocumentOpen() &&
+                FileUtilities::normalizedPath(candidate->fileName()) == path) {
+                if (target) {
+                    showRenameError(Error::SourceChanged, path);
+                    return;
+                }
+                target = candidate;
+            }
+        }
+        if (!target) {
+            target = openScriptFile(path, false);
+        }
+        if (!target) {
+            return;
+        }
+        editors.insert(path, target);
+    }
+
+    // File opening can enter the event loop. Build every cursor before
+    // changing any document and compare the actual buffers once more.
+    if (!matchesRenameProject(params) || !matchesRenameSnapshots(result)) {
+        showRenameError(Error::SourceChanged);
+        return;
+    }
+    QList<QList<QTextCursor>> replacements;
+    for (auto it = result.files.cbegin(); it != result.files.cend(); ++it) {
+        const auto &path = it.key();
+        const auto target = editors.value(path);
+        if (!target || !target->isScriptMode() || target->reloadLater() ||
+            target->editor()->isReadOnly() ||
+            FileUtilities::normalizedPath(target->fileName()) != path ||
+            FileUtilities::normalizedPath(path) != path ||
+            !QFileInfo(path).isWritable() ||
+            target->editor()->toPlainText() != it->source) {
+            showRenameError(Error::SourceChanged, path);
+            return;
+        }
+        const auto disk =
+            FileUtilities::readData(path, DefaultScriptFileSizeLimit);
+        if (!disk ||
+            QCryptographicHash::hash(disk.bytes, QCryptographicHash::Sha256) !=
+                it->diskDigest) {
+            showRenameError(Error::SourceChanged, path);
+            return;
+        }
+        QList<QTextCursor> cursors;
+        for (auto edit = it->edits.crbegin(); edit != it->edits.crend();
+             ++edit) {
+            auto cursor = target->cursorForRange(edit->range);
+            if (!cursor.hasSelection()) {
+                showRenameError(Error::SourceChanged, path);
+                return;
+            }
+            cursors.append(cursor);
+        }
+        replacements.append(std::move(cursors));
+    }
+    for (auto &cursors : replacements) {
+        auto transaction = cursors.front();
+        transaction.beginEditBlock();
+        for (auto &cursor : cursors) {
+            cursor.insertText(params.newName);
+        }
+        transaction.endEditBlock();
+    }
+    activateScriptFile(params.path);
 }
 
 bool ScriptingDialog::openDocument(const QString &path) {

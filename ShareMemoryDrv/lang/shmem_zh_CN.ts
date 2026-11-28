@@ -11,7 +11,7 @@
     <message>
         <location filename="../sharememorydrv.cpp" line="40"/>
         <source>Open shared memory in WingHexExplorer2.</source>
-        <translation>在羽云十六进制编辑器2中打开共享内存。</translation>
+        <translation>在羽云十六进制浏览器2中打开共享内存。</translation>
     </message>
     <message>
         <location filename="../sharememorydrv.cpp" line="60"/>
