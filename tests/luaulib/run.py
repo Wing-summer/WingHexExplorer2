@@ -50,7 +50,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='wing-stdlib-') as directory:
         script = Path(directory) / 'test.luau'
         modules = Path(directory) / 'modules'
-        generate(ROOT / 'luaulib', modules, ROOT / 'WingPlugin/wingplugin_global.h')
+        generate(ROOT / 'luaulib', modules)
         script.write_text(bundle(ROOT / 'tests/luaulib/core.luau', modules))
         subprocess.run([args.luau, str(script)], check=True)
 

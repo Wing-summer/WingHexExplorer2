@@ -69,6 +69,7 @@ public:
         QStringList pluginDefinitionFiles;
         QString userModuleRoot;
         QString systemModuleRoot;
+        QStringList systemModuleNames;
         WingScriptBind::ScriptSymbolCatalog pluginSymbols;
     };
 
@@ -434,7 +435,7 @@ private:
     void initializeSymbolCatalog();
     void
     updatePluginSymbols(const WingScriptBind::ScriptSymbolCatalog &plugins);
-    void initializeSystemSymbols(const QString &root);
+    void initializeSystemSymbols(const QStringList &names);
     void configureTypeDisplay(LuauLsp::TypeDisplayOptions &options) const;
     void formatSymbolDeclaration(Symbol &symbol, Luau::TypeId type,
                                  LuauLsp::TypeDisplayOptions options);

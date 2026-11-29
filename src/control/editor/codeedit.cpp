@@ -56,7 +56,7 @@ CodeEdit::CodeEdit(QWidget *parent)
     m_luauActions.addAction(
         addAction(tr("Rename symbol"), Qt::Key_F2, this,
                   [this] { Q_EMIT sigOnRenameRequested(actionCursor()); }));
-    for (auto *action : m_luauActions.actions()) {
+    for (auto &&action : m_luauActions.actions()) {
         action->setShortcutContext(Qt::WidgetShortcut);
     }
     setLuauActionsEnabled(false);
@@ -189,6 +189,9 @@ void CodeEdit::applyEditorSetStyle() {
                 KSyntaxHighlighting::Repository::DarkTheme));
             break;
         case ThemeManager::Theme::System:
+            // should not go there
+            Q_ASSERT(false);
+            Q_FALLTHROUGH();
         case ThemeManager::Theme::Light:
             this->setTheme(syntaxRepo().defaultTheme(
                 KSyntaxHighlighting::Repository::LightTheme));

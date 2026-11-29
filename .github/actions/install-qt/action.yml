@@ -1,0 +1,40 @@
+name: Install WingHex Qt SDK
+description: Install a native Qt SDK and its matching QDoc indexes
+inputs:
+  version:
+    description: Qt SDK version
+    required: true
+  arch:
+    description: Qt repository architecture
+    required: true
+  host:
+    description: Override the repository host for ARM64 runners
+    default: ''
+  modules:
+    description: Qt add-on modules for aqt
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v5
+      if: inputs.arch == 'win64_msvc2022_64'
+      with:
+        path: ${{ runner.temp }}/winghex-qt
+        key: winghex-qt-win64-msvc2022-${{ inputs.version }}-v1
+    # aqt 3.3.0 cannot read the split Windows x64 metadata used by Qt 6.11+.
+    - shell: pwsh
+      if: inputs.arch == 'win64_msvc2022_64'
+      env:
+        QT_VERSION: ${{ inputs.version }}
+      run: python packaging/qt_sdk.py windows-x64 "$env:RUNNER_TEMP/winghex-qt" "$env:QT_VERSION"
+    - uses: jurplel/install-qt-action@v4
+      if: inputs.arch != 'win64_msvc2022_64'
+      with:
+        version: ${{ inputs.version }}
+        arch: ${{ inputs.arch }}
+        host: ${{ inputs.host }}
+        modules: ${{ inputs.modules }}
+        setup-python: false
+        cache: true
+    - shell: bash
+      run: python packaging/qt_sdk.py docs

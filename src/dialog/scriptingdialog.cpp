@@ -56,6 +56,7 @@
 #include "class/file/recenthistory.h"
 #include "class/plugin/pluginsystem.h"
 #include "class/settings/languagemanager.h"
+#include "class/settings/messagecolors.h"
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
 #include "class/util/qkeysequences.h"
@@ -172,6 +173,8 @@ ScriptingDialog::ScriptingDialog(SettingDialog *setdlg,
     auto &theme = ThemeManager::instance();
     connect(&theme, &ThemeManager::sigOnThemeChanged, this,
             &ScriptingDialog::registerMark);
+    connect(&theme, &ThemeManager::sigOnThemeChanged, this,
+            [this]() { updateRunDebugMode(); });
 
     updateEditModeEnabled();
 
@@ -1373,15 +1376,12 @@ void ScriptingDialog::updateRunDebugMode(bool disable) {
     m_tbtneditors[ToolButtonIndex::DBG_STEPOUT_ACTION]->setEnabled(dbgop);
 
     if (isRun) {
-        if (isDbg) {
-            m_statusLabel->setText(QStringLiteral("<font color=\"gold\">") +
-                                   tr("Debugging...") +
-                                   QStringLiteral("</font>"));
-        } else {
-            m_statusLabel->setText(QStringLiteral("<font color=\"green\">") +
-                                   tr("Running...") +
-                                   QStringLiteral("</font>"));
-        }
+        const auto role = isDbg ? MessageColors::Role::Warning
+                                : MessageColors::Role::Information;
+        m_statusLabel->setStyleSheet(
+            QStringLiteral("color: %1;")
+                .arg(MessageColors::foreground(role).name()));
+        m_statusLabel->setText(isDbg ? tr("Debugging...") : tr("Running..."));
     } else {
         m_statusLabel->setText({});
     }

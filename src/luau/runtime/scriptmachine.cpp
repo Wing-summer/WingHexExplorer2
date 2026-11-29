@@ -336,6 +336,9 @@ void ScriptMachine::finishScriptRegistration() {
     opts.scriptStoreRoots = ropts.scriptStoreRoots;
     opts.userModuleRoot = ropts.userRoot;
     opts.systemModuleRoot = ropts.systemRoot;
+    opts.systemModuleNames = {
+#include "system_module_names.inc"
+    };
     opts.definitionsFiles = ScriptMachineBindings::definitions();
     opts.pluginDefinitionFiles = m_bindings->definitionFiles();
     opts.builtinModuleFiles = builtinModuleDefinitionFiles();

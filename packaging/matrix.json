@@ -1,0 +1,11 @@
+[
+  {"id":"windows-x86_64","runner":"windows-2022","platform":"Windows","arch":"x86_64","qt":"win64_msvc2022_64","targets":["inno"]},
+  {"id":"windows-arm64","runner":"windows-11-arm","platform":"Windows","arch":"aarch64","qt":"win64_msvc2022_arm64","targets":["inno"]},
+  {"id":"linux-x86_64","runner":"ubuntu-24.04","platform":"Linux","arch":"x86_64","qt":"linux_gcc_64","targets":["appimage","deb","rpm","archive","makeself","arch","flatpak","aur","aur-git","script"]},
+  {"id":"linux-arm64","runner":"ubuntu-24.04-arm","platform":"Linux","arch":"aarch64","qt":"linux_gcc_arm64","targets":["appimage","deb","rpm","archive","makeself","arch","flatpak"]},
+  {"id":"linux-riscv64","runner":"ubuntu-24.04","platform":"Linux","arch":"riscv64","system":"riscv64","release":false,"targets":["deb","rpm","archive","makeself","arch"]},
+  {"id":"macos-arm64","runner":"ubuntu-24.04","platform":"Darwin","arch":"aarch64","qt":"linux_gcc_64","targets":["macos","archive","makeself"]},
+  {"id":"macos-x86_64","runner":"ubuntu-24.04","platform":"Darwin","arch":"x86_64","qt":"linux_gcc_64","targets":["macos","archive","makeself"]},
+  {"id":"macos-universal2","runner":"ubuntu-24.04","platform":"Darwin","arch":"universal2","qt":"linux_gcc_64","targets":["macos","archive","makeself"]},
+  {"id":"freebsd-x86_64","runner":"ubuntu-24.04","platform":"FreeBSD","arch":"x86_64","system":"freebsd","targets":["archive"]}
+]

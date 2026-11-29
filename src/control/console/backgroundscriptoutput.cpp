@@ -35,6 +35,7 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 
+#include "class/settings/messagecolors.h"
 #include "class/settings/thememanager.h"
 #include "dialog/common/wingmessagebox.h"
 #include "dialog/framelessdialogbase.h"
@@ -157,6 +158,11 @@ BackgroundScriptOutput::BackgroundScriptOutput(QWidget *parent)
     toolbar->addWidget(m_status);
     toolbar->addSeparator();
     auto &theme = ThemeManager::instance();
+    connect(&theme, &ThemeManager::sigOnThemeChanged, this, [this]() {
+        for (const auto &page : std::as_const(m_pages)) {
+            MessageColors::updateDocument(page->output->document());
+        }
+    });
     m_clear = toolbar->addAction(
         theme.standardIcon(ThemeManager::StandardIcon::Delete), tr("Clear"),
         this, &BackgroundScriptOutput::clearCurrent);
@@ -446,10 +452,10 @@ void BackgroundScriptOutput::appendOutput(
         cursor.insertBlock();
     }
     if (type == ScriptMachine::MessageType::Error) {
-        format.setForeground(Qt::red);
+        format = MessageColors::format(MessageColors::Role::Error);
         text.prepend(tr("[Error]"));
     } else if (type == ScriptMachine::MessageType::Warn) {
-        format.setForeground(QColorConstants::Svg::gold);
+        format = MessageColors::format(MessageColors::Role::Warning);
         text.prepend(tr("[Warn]"));
     } else if (type != ScriptMachine::MessageType::Print) {
         text.prepend(tr("[Info]"));

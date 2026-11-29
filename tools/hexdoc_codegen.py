@@ -122,7 +122,7 @@ def generate_hexdoc_catalog(
         raise ValueError("hexdoc requires the generated symbol catalog")
     directory = output / "definitions"
     catalog_path = directory / catalog_name
-    catalog: JsonObject = json.loads(catalog_path.read_text())
+    catalog: JsonObject = json.loads(catalog_path.read_text(encoding="utf-8"))
     files = DefinitionFiles()
     emit_symbol_catalog(
         {"Document": declaration}, {"hexdoc": "{ new: () -> Document }"},

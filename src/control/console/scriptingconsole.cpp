@@ -335,6 +335,9 @@ void ScriptingConsole::applyScriptSettings() {
                 KSyntaxHighlighting::Repository::DarkTheme));
             break;
         case ThemeManager::Theme::System:
+            // should not go there
+            Q_ASSERT(false);
+            Q_FALLTHROUGH();
         case ThemeManager::Theme::Light:
             setTheme(syntaxRepo().defaultTheme(
                 KSyntaxHighlighting::Repository::LightTheme));

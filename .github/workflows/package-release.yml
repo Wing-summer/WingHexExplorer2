@@ -1,0 +1,205 @@
+name: Package tagged release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: winghex-release-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  WINGSETUP_REF: ${{ vars.WINGSETUP_REF || 'main' }}
+
+jobs:
+  matrix:
+    runs-on: ubuntu-24.04
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate tag and select release targets
+        id: plan
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          PYTHONPATH=packaging python -c 'import os,release;release.version(os.environ["TAG"])'
+          echo "jobs=$(python packaging/release.py matrix)" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: matrix
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.matrix.outputs.jobs) }}
+    env:
+      BUILD_ID: ${{ matrix.id }}
+      TAG: ${{ github.ref_name }}
+      TARGET_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Wing-summer/WingSetup
+          ref: ${{ env.WINGSETUP_REF }}
+          path: build/WingSetup
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        if: matrix.system == 'native' || matrix.system == 'macos-cross'
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/install-qt
+        if: matrix.qt != ''
+        with:
+          version: '6.12.1'
+          host: ${{ matrix.qt == 'linux_gcc_arm64' && 'linux_arm64' || matrix.qt == 'win64_msvc2022_arm64' && 'windows_arm64' || '' }}
+          arch: ${{ matrix.qt }}
+          modules: ${{ matrix.platform == 'Windows' && 'qtactiveqt' || '' }}
+      - name: Prepare Windows packaging tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSVC_ARCH: ${{ matrix.arch == 'aarch64' && 'arm64' || 'x64' }}
+        run: |
+          ./packaging/windows-dependencies.ps1 -Architecture $env:MSVC_ARCH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python build/WingSetup/ci/prepare.py native
+      - name: Prepare Linux packaging tools
+        if: runner.os == 'Linux' && matrix.system == 'native'
+        run: packaging/provision.sh linux "$TARGET_ARCH" "$BUILD_ID"
+      - name: Prepare Linux ARM64 binding generator
+        if: matrix.id == 'linux-arm64'
+        run: |
+          echo "LD_LIBRARY_PATH=/usr/lib/llvm-20/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          LD_LIBRARY_PATH="/usr/lib/llvm-20/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            python packaging/release.py prepare-system-codegen --clang-version 20.1.2
+      - name: Prepare macOS packaging tools
+        if: matrix.system == 'macos-cross'
+        env:
+          MACOS_SDK_URL: ${{ vars.MACOS_SDK_URL }}
+          MACOS_SDK_SHA256: ${{ vars.MACOS_SDK_SHA256 }}
+        run: |
+          git -C build/WingSetup rev-parse HEAD
+          bash build/WingSetup/ci/macos-tools.sh build/macos-inputs package
+          bash packaging/macos-dependencies.sh build/macos-inputs
+      - name: Build and package on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install ./build/WingSetup
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python packaging/release.py package $env:BUILD_ID $env:TAG
+      - name: Build and package on Linux
+        if: matrix.system == 'native' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          python -m pip install ./build/WingSetup
+          python packaging/release.py package "$BUILD_ID" "$TAG"
+      - name: Build and package all macOS architectures
+        if: matrix.system == 'macos-cross'
+        shell: bash
+        env:
+          WINGHEX_BUILD_JOBS: '3'
+        run: |
+          python -m pip install ./build/WingSetup
+          python packaging/macos_cross.py "$TAG" --release \
+            --sdk "$MACOS_SDK_ROOT" --qt-host "$QT_ROOT_DIR" --qt-target "$WINGHEX_DARWIN_QT" \
+            --openssl "$WINGHEX_DARWIN_OPENSSL_SOURCE" --availability-source "$WINGHEX_DARWIN_AVAILABILITY_SOURCE"
+      - name: Restore RISC-V compiler cache
+        if: matrix.system == 'riscv64'
+        uses: actions/cache/restore@v5
+        with:
+          path: build/riscv64-ccache
+          key: riscv64-ubuntu26-ccache-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: riscv64-ubuntu26-ccache-v1-
+      - name: Build and package in a RISC-V guest
+        if: matrix.system == 'riscv64'
+        timeout-minutes: 315
+        env:
+          WINGHEX_BUILD_JOBS: '4'
+        run: bash packaging/riscv64-ci.sh host
+      - name: Save RISC-V compiler cache
+        if: always() && matrix.system == 'riscv64' && hashFiles('build/riscv64-ccache/**') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: build/riscv64-ccache
+          key: riscv64-ubuntu26-ccache-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build and package in a FreeBSD VM
+        if: matrix.system == 'freebsd'
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '14.3'
+          arch: x86_64
+          envs: BUILD_ID TAG GITHUB_SHA GITHUB_ACTIONS
+          prepare: pkg install -y git python312 py312-pip cmake ninja llvm21 qt6-base qt6-svg qt6-tools qt6-translations qt6-wayland openssl patchelf
+          run: |
+            set -e
+            export PATH="/usr/local/llvm21/bin:/usr/local/lib/qt6/bin:$PATH"
+            export LD_LIBRARY_PATH="/usr/local/llvm21/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            python3.12 -m venv build/packaging-env
+            build/packaging-env/bin/python -m pip install ./build/WingSetup
+            build/packaging-env/bin/python packaging/release.py prepare-system-codegen
+            build/packaging-env/bin/python packaging/qt_sdk.py docs
+            build/packaging-env/bin/python packaging/release.py package "$BUILD_ID" "$TAG"
+      - uses: actions/upload-artifact@v6
+        if: matrix.system != 'macos-cross'
+        with:
+          name: packages-${{ matrix.id }}
+          path: build/packaging/${{ matrix.id }}/receipt/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: matrix.system == 'macos-cross' && !cancelled()
+        with:
+          name: packages-macos
+          path: build/packaging/macos-*/receipt/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v6
+        if: matrix.id == 'linux-x86_64'
+        with:
+          name: installation-recipes
+          path: build/packaging/${{ matrix.id }}/recipes/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: packaging-logs-${{ matrix.id }}
+          path: |
+            build/packaging/${{ matrix.id }}*/stage/*/*.log
+            build/packaging/${{ matrix.id }}*/build/configure.log
+            build/packaging/${{ matrix.id }}*/build/build.log
+            build/packaging/${{ matrix.id }}*/build/CMakeFiles/CMakeConfigureLog.yaml
+            build/packaging/${{ matrix.id }}*/openssl.log
+
+  draft:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: packages-*
+          path: incoming
+      - name: Verify exact release matrix and checksums
+        run: |
+          python packaging/release.py collect incoming attachments "$TAG" "$GITHUB_SHA"
+          (cd attachments && sha256sum --check SHA256SUMS.txt)
+      - name: Create or resume the GitHub draft
+        shell: bash
+        run: packaging/github-draft.sh attachments "$TAG"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-release-attachments
+          path: attachments/
+          if-no-files-found: error

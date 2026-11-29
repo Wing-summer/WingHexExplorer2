@@ -26,7 +26,6 @@
 <p align="center">
 <img alt="作者" src="authorband.svg" />
 <img alt="协议" src="licenseband.svg" />
-<a href="https://deepwiki.com/Wing-summer/WingHexExplorer2"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
 </p>
 
 - 开源不易，给个 Star 或者 [捐助](#捐助) 吧
@@ -141,8 +140,3 @@
 ## WIKI
 
 &emsp;&emsp;如果想学习羽云十六进制浏览器2的使用以及如何开发该软件的插件，请到 [该链接](https://wing-summer.github.io/WingHexExplorer2/docs/zh/credits.html) ，同时也欢迎大家指出 Wiki 的错误以及贡献优质内容。
-
-## 插件库
-
-- [WingAsm](https://github.com/Wing-summer/WingAsm) : 一个提供汇编和反汇编的插件，作者 **寂静的羽夏** ，协议 **APGL-v3.0** 。
-- [WingHexNote](https://github.com/Wing-summer/WingHexNote) : 一个羽云十六进制浏览器2的笔记插件，作者 **寂静的羽夏** ，协议 **APGL-v3.0** 。

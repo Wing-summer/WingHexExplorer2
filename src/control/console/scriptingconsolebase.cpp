@@ -25,10 +25,13 @@
 #include <KSyntaxHighlighting/Repository>
 #include <KSyntaxHighlighting/Theme>
 
+#include "class/settings/messagecolors.h"
+#include "class/settings/thememanager.h"
+
 ScriptingConsoleBase::ScriptingConsoleBase(QWidget *parent)
     : QConsoleWidget(parent) {
-    m_warnCharFmt.setForeground(QColorConstants::Svg::gold);
-    m_errCharFmt.setForeground(Qt::red);
+    connect(&ThemeManager::instance(), &ThemeManager::sigOnThemeChanged, this,
+            [this]() { consoleHighligher()->rehighlight(); });
     setHighlighter(new WingConsoleHighligher);
     setSyntax(syntaxRepo().definitionForName("Luau"));
 
@@ -133,9 +136,10 @@ void ScriptingConsoleBase::stdErrLine(QString str,
     auto total = nlen - olen + 1;
     auto doc = this->document();
     auto h = consoleHighligher();
+    const auto format = MessageColors::format(MessageColors::Role::Error);
     for (int i = 0; i < total; ++i) {
         auto blk = doc->findBlockByNumber(id + i);
-        h->setBlockAsTextWithFormat(blk, m_errCharFmt, info);
+        h->setBlockAsTextWithFormat(blk, format, info);
     }
 }
 
@@ -151,9 +155,10 @@ void ScriptingConsoleBase::stdWarnLine(QString str,
     auto total = nlen - olen + 1;
     auto doc = this->document();
     auto h = consoleHighligher();
+    const auto format = MessageColors::format(MessageColors::Role::Warning);
     for (int i = 0; i < total; ++i) {
         auto blk = doc->findBlockByNumber(id + i);
-        h->setBlockAsTextWithFormat(blk, m_warnCharFmt, info);
+        h->setBlockAsTextWithFormat(blk, format, info);
     }
 }
 

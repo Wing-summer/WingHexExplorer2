@@ -1,0 +1,44 @@
+# Maintainer: WingSummer <wing-summer@qq.com>
+pkgname=@NAME@
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='YuYun hex explorer'
+arch=(x86_64 aarch64 riscv64)
+url=https://github.com/Wing-summer/WingHexExplorer2
+license=(AGPL-3.0-only)
+depends=(qt6-base qt6-svg qt6-wayland qt6-translations openssl libffi)
+makedepends=(git cmake ninja gcc clang python qt6-tools)
+source=("WingHexExplorer2::git+${url}.git@REF@")
+sha256sums=(SKIP)
+
+prepare() {
+    cd "$srcdir/WingHexExplorer2"
+    git -c 'url.https://github.com/.insteadOf=git@github.com:' submodule update --init --recursive
+}
+
+build() {
+    cmake -S "$srcdir/WingHexExplorer2" -B "$srcdir/build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$srcdir/build"
+}
+
+package() {
+    local prefix="$pkgdir/usr/lib/winghexexplorer2"
+    for component in WingHexPayload LuauModules LuauDefinitions; do
+        cmake --install "$srcdir/build" --prefix "$prefix" --component "$component"
+    done
+    local bin="$pkgdir/usr/bin/WingHexExplorer2"
+    install -d "$(dirname "$bin")"
+    cat > "$bin" <<'LAUNCHER'
+#!/bin/sh
+export LD_LIBRARY_PATH=/usr/lib/winghexexplorer2/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+exec /usr/lib/winghexexplorer2/WingHexExplorer2 "$@"
+LAUNCHER
+    chmod 755 "$bin"
+    local sources="$srcdir/WingHexExplorer2"
+    install -Dm644 "$sources/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    for document in README.md README_en.md authorband.svg licenseband.svg screenshot.png Donate.jpg CONTRIBUTING.md CODE_OF_CONDUCT.md; do
+        install -Dm644 "$sources/$document" "$pkgdir/usr/share/doc/$pkgname/$document"
+    done
+    install -Dm644 "$sources/images/application.svg" "$pkgdir/usr/share/doc/$pkgname/images/application.svg"
+}

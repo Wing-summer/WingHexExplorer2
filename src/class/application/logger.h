@@ -40,6 +40,7 @@ public:
         LEVEL_LAST = q5TRACE,
         LEVEL_END = LEVEL_LAST + 1
     };
+    Q_ENUM(Level)
 
 public:
     static Logger &instance();
@@ -51,7 +52,7 @@ public:
     static Level defaultLevel();
 
 signals:
-    void sigOnLogMessage(const QString &message);
+    void sigOnLogMessage(const QString &message, Logger::Level level = q4DEBUG);
 
 public slots:
     static void newLine();
@@ -65,11 +66,6 @@ public slots:
     static void logPrint(const QString &message);
 
     void setLogLevel(Logger::Level level);
-
-    static QString packInfoStr(QString msg);
-    static QString packDebugStr(QString msg);
-    static QString packErrorStr(QString msg);
-    static QString packWarnStr(QString msg);
 
 private:
     explicit Logger(QObject *parent = nullptr);

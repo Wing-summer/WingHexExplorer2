@@ -25,7 +25,7 @@ class CodegenTests(unittest.TestCase):
             self.assertEqual(first, {name: (output / name).read_bytes() for name in second})
             api = json.loads((ROOT / 'luaulib/api.json').read_text())
             self.assertEqual(
-                json.loads((output / '.luau-modules.json').read_text()),
+                codegen.public_module_names(api),
                 sorted(name.removesuffix('/init') for name, entry in api.items()
                        if not entry.get('builtin')))
             for module, entry in api.items():
@@ -56,15 +56,21 @@ class CodegenTests(unittest.TestCase):
     def test_deployment_removes_only_unchanged_owned_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            deploy = root / 'bundle' / 'Contents' / 'MacOS' / 'luaulib'
+            deploy.mkdir(parents=True)
             for name in ('old.luau', 'modified.luau', 'new.luau', 'user.luau'):
-                (root / name).write_text('return true\n')
-            codegen.record_managed(root, {'old.luau', 'modified.luau'})
-            (root / 'modified.luau').write_text('return "user edited"\n')
-            codegen.record_managed(root, {'new.luau'})
-            self.assertFalse((root / 'old.luau').exists())
-            self.assertTrue((root / 'modified.luau').exists())
-            self.assertTrue((root / 'user.luau').exists())
-            self.assertTrue((root / 'new.luau').exists())
+                (deploy / name).write_text('return true\n')
+            legacy_inventory = deploy / '.wing-luaulib.json'
+            codegen.record_managed(deploy, {'old.luau', 'modified.luau'}, legacy_inventory)
+            (deploy / 'modified.luau').write_text('return "user edited"\n')
+            inventory = root / 'deployment.json'
+            codegen.record_managed(deploy, {'new.luau'}, inventory)
+            self.assertFalse(legacy_inventory.exists())
+            self.assertTrue(inventory.is_file())
+            self.assertFalse((deploy / 'old.luau').exists())
+            self.assertTrue((deploy / 'modified.luau').exists())
+            self.assertTrue((deploy / 'user.luau').exists())
+            self.assertTrue((deploy / 'new.luau').exists())
 
 
 if __name__ == '__main__':

@@ -26,7 +26,6 @@
 <p align="center">
 <img alt="Author" src="authorband.svg" />
 <img alt="License" src="licenseband.svg" />
-<a href="https://deepwiki.com/Wing-summer/WingHexExplorer2"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
 </p>
 
 - Not easy to open source, please Star or [Donate](#donate)
@@ -142,8 +141,3 @@ Of course, there are other repositories as mirror for Chinese users (which will 
 ## WIKI
 
 &emsp;&emsp;If you want to learn how to use or how to develop plug-ins for the software, please go to [this link](https://wing-summer.github.io/WingHexExplorer2/docs/zh/credits.html) (Chinese only). At the same time, you are also welcome to point out errors in the Wiki and contribute high-quality content.
-
-## Plugins
-
-- [WingAsm](https://github.com/Wing-summer/WingAsm) : A plugin that provides assembly and disassembly features. Author: **wingsummer**. License: **APGL-v3.0**.
-- [WingHexNote](https://github.com/Wing-summer/WingAsm) : A note plugin for WingHexExplorer2. Author: **wingsummer**. License: **APGL-v3.0**.

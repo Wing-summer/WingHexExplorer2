@@ -22,15 +22,15 @@
 #include <QWidget>
 
 struct HostOsInfo {
-#ifdef Q_OS_MAC
-    static constexpr bool isMacHost() { return true; }
+#ifdef Q_OS_MACOS
+    static inline constexpr bool isMacHost() { return true; }
 #else
-    static constexpr bool isMacHost() { return false; }
+    static inline constexpr bool isMacHost() { return false; }
 #endif
 #ifdef Q_OS_WIN
-    static constexpr bool isWindowsHost() { return true; }
+    static inline constexpr bool isWindowsHost() { return true; }
 #else
-    static constexpr bool isWindowsHost() { return false; }
+    static inline constexpr bool isWindowsHost() { return false; }
 #endif
 };
 

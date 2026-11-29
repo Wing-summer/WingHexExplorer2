@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -28,8 +29,6 @@
 #include "Luau/ToString.h"
 #include "Luau/TypePack.h"
 #include "Luau/TypeUtils.h"
-
-#include "qtluau/module_catalog.hpp"
 
 #include "luaulanguageserver.h"
 #include "typehelpers.h"
@@ -386,8 +385,7 @@ void LuauLanguageServer::updatePluginSymbols(
     }
 }
 
-void LuauLanguageServer::initializeSystemSymbols(const QString &root) {
-    const auto names = qtluau::publicModuleNames(root);
+void LuauLanguageServer::initializeSystemSymbols(const QStringList &names) {
     QSet<QString> catalogImports;
     for (const auto &symbol : std::as_const(m_catalogRoots)) {
         if (!symbol.importPath.isEmpty()) {
