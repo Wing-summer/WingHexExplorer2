@@ -104,209 +104,140 @@ if(MSVC)
 endif()
 
 if(WINGHEX_USE_FRAMELESS)
-    option(QWINDOWKIT_BUILD_STATIC "Build static libraries" TRUE)
-    option(QWINDOWKIT_INSTALL "Install library" OFF)
-    add_subdirectory(3rdparty/qwindowkit)
+    include(cmake/QWindowKit.cmake)
     add_compile_definitions(WINGHEX_USE_FRAMELESS)
 endif()
 
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
-set(ADS_VERSION 4.5.0)
+# WingCodeEdit and QtADS share this cache option.
 option(BUILD_EXAMPLES "Build the examples" FALSE)
-option(BUILD_STATIC "Build the static library" TRUE)
 
-add_subdirectory(3rdparty/cpptrace)
+include(cmake/Cpptrace.cmake)
 add_subdirectory(3rdparty/QHexView)
 
 if(WINGHEX_BUILD_WORKSPACE_MIGRATOR)
     add_subdirectory(tools/wingpro-migrate)
 endif()
+
 add_subdirectory(3rdparty/WingCodeEdit)
-
-set(LUABRIDGE_TESTING OFF)
-set(LUABRIDGE_COVERAGE OFF)
-set(LUABRIDGE_BENCHMARKS OFF)
-add_subdirectory(3rdparty/LuaBridge3)
-target_compile_definitions(
-    LuaBridge INTERFACE LUABRIDGE_STRICT_STACK_CONVERSIONS=1
-                        LUABRIDGE_RAISE_UNREGISTERED_CLASS_USAGE=1)
-
-add_subdirectory(3rdparty/Qt-Advanced-Docking-System)
-
-# these settings commted out because cffi-luau will add luau subdirectory automatically
-# set(LUAU_BUILD_CLI OFF)
-# set(LUAU_BUILD_TESTS OFF)
-# set(LUAU_BUILD_WEB OFF)
-set(LUAU_WERROR OFF)
-set(LUAU_STATIC_CRT OFF)
-# set(LUAU_EXTERN_C OFF)
-set(LUAU_BUILD_SHARED OFF)
-# add_subdirectory(3rdparty/luau) # will added by cffi-luau
+include(cmake/LuaBridge3.cmake)
+include(cmake/QtADS.cmake)
 add_subdirectory(3rdparty/qtsingleapplication)
+include(cmake/CffiLuau.cmake)
 
-set(CFFI_BUILD_TESTS OFF)
-set(CFFI_USE_SYSTEM_LIBFFI OFF)
-set(CFFI_LIBFFI_GIT_REPOSITORY
-    "https://github.com/Wing-summer/ffi"
-    CACHE INTERNAL "Git URL of the CMake-buildable libffi fork to fetch" FORCE)
-add_subdirectory(3rdparty/cffi-luau)
-
-target_compile_definitions(libffi PRIVATE NO_JAVA_RAW_API)
+# Services (src/class)
+set(APPLICATION_SOURCES
+    src/class/application/applicationclock.cpp
+    src/class/application/applicationclock.h
+    src/class/application/applicationmode.cpp
+    src/class/application/applicationmode.h
+    src/class/application/appmanager.cpp
+    src/class/application/appmanager.h
+    src/class/application/crashhandler.cpp
+    src/class/application/crashhandler.h
+    src/class/application/headlessrunner.cpp
+    src/class/application/headlessrunner.h
+    src/class/application/inspectqtloghelper.cpp
+    src/class/application/inspectqtloghelper.h
+    src/class/application/logger.cpp
+    src/class/application/logger.h
+    src/class/application/scriptenvironment.cpp
+    src/class/application/scriptenvironment.h
+    src/class/application/scriptrpcconnection.cpp
+    src/class/application/scriptrpcconnection.h
+    src/class/application/scriptrpcerror.h
+    src/class/application/scriptservice.cpp
+    src/class/application/scriptservice.h
+    src/class/application/scriptservicetray.cpp
+    src/class/application/scriptservicetray.h
+    src/class/application/standalonemodes.cpp
+    src/class/application/standalonemodes.h
+    src/class/application/startupfeedback.h
+    src/class/application/startuptrace.h
+    src/class/application/terminalservices.h
+    src/class/application/uiservices.cpp
+    src/class/application/uiservices.h
+    src/class/application/wingupdater.cpp
+    src/class/application/wingupdater.h)
 
 if(WIN32)
-    set(TERMINAL_PLATFORM_SOURCES
-        src/class/application/terminalservices_windows.cpp)
+    list(APPEND APPLICATION_SOURCES
+         src/class/application/terminalservices_windows.cpp)
 else()
-    set(TERMINAL_PLATFORM_SOURCES
-        src/class/application/terminalservices_posix.cpp)
+    list(APPEND APPLICATION_SOURCES
+         src/class/application/terminalservices_posix.cpp)
 endif()
 
-set(RIBBON_SRC
-    3rdparty/QWingRibbon/ribbon.cpp
-    3rdparty/QWingRibbon/ribbon.h
-    3rdparty/QWingRibbon/ribbonbuttongroup.cpp
-    3rdparty/QWingRibbon/ribbonbuttongroup.h
-    3rdparty/QWingRibbon/ribbonbuttongroup.ui
-    3rdparty/QWingRibbon/ribbontabcontent.cpp
-    3rdparty/QWingRibbon/ribbontabcontent.h
-    3rdparty/QWingRibbon/ribbontabcontent.ui)
+if(WINGHEX_ENABLE_STARTUP_PROFILE)
+    list(APPEND APPLICATION_SOURCES src/class/application/startuptrace.cpp)
+endif()
 
-set(QCONSOLEWIDGET_SRC
-    3rdparty/QConsoleWidget/commandhistorymanager.cpp
-    3rdparty/QConsoleWidget/commandhistorymanager.h
-    3rdparty/QConsoleWidget/QConsoleWidget.cpp
-    3rdparty/QConsoleWidget/QConsoleWidget.h)
+set(BINARY_DIFF_SOURCES
+    src/class/diff/binarydiff.cpp
+    src/class/diff/binarydiff.h
+    src/class/diff/diffconstants.h
+    src/class/diff/diffsource.cpp
+    src/class/diff/diffsource.h)
 
-set(DIALOG_SRC
-    src/dialog/aboutsoftwaredialog.cpp
-    src/dialog/aboutsoftwaredialog.h
-    src/dialog/aboutsoftwaredialog.ui
-    src/dialog/checksumdialog.cpp
-    src/dialog/checksumdialog.h
-    src/dialog/colorpickerdialog.cpp
-    src/dialog/colorpickerdialog.h
-    src/dialog/colorpickerdialog.ui
-    src/dialog/common/languageselectdialog.cpp
-    src/dialog/common/languageselectdialog.h
-    src/dialog/common/operationstatus.h
-    src/dialog/common/wingfiledialog.cpp
-    src/dialog/common/wingfiledialog.h
-    src/dialog/common/winginputdialog.cpp
-    src/dialog/common/winginputdialog.h
-    src/dialog/common/wingmessagebox.cpp
-    src/dialog/common/wingmessagebox.h
-    src/dialog/crashreport.cpp
-    src/dialog/crashreport.h
-    src/dialog/crashreport.ui
-    src/dialog/diffdialog.cpp
-    src/dialog/diffdialog.h
-    src/dialog/encodingdialog.cpp
-    src/dialog/encodingdialog.h
-    src/dialog/fileinfodialog.cpp
-    src/dialog/fileinfodialog.h
-    src/dialog/finddialog.cpp
-    src/dialog/finddialog.h
-    src/dialog/framelessdialogbase.cpp
-    src/dialog/framelessdialogbase.h
-    src/dialog/framelessmainwindow.cpp
-    src/dialog/framelessmainwindow.h
-    src/dialog/historydeldialog.cpp
-    src/dialog/historydeldialog.h
-    src/dialog/historydeldialog.ui
-    src/dialog/layoutdeldialog.cpp
-    src/dialog/layoutdeldialog.h
-    src/dialog/layoutdeldialog.ui
-    src/control/console/backgroundscriptoutput.cpp
-    src/control/console/backgroundscriptoutput.h
-    src/dialog/mainwindow.cpp
-    src/dialog/mainwindow.h
-    src/dialog/metadialog.cpp
-    src/dialog/metadialog.h
-    src/dialog/metaheaderdialog.cpp
-    src/dialog/metaheaderdialog.h
-    src/dialog/mutisavedialog.cpp
-    src/dialog/mutisavedialog.h
-    src/dialog/mutisavedialog.ui
-    src/dialog/renamesymboldialog.cpp
-    src/dialog/renamesymboldialog.h
-    src/dialog/renamesymboldialog.ui
-    src/dialog/saveresultdialog.cpp
-    src/dialog/saveresultdialog.h
-    src/dialog/saveresultdialog.ui
-    src/dialog/updateavailabledialog.cpp
-    src/dialog/updateavailabledialog.h
-    src/dialog/updateavailabledialog.ui
-    src/dialog/scriptprojectwidgets.cpp
-    src/dialog/scriptprojectwidgets.h
-    src/dialog/scriptprojectwidgets.ui
-    src/dialog/scriptprojectdialog.cpp
-    src/dialog/scriptprojectdialog.h
-    src/dialog/scriptprojectdialog.ui
-    src/dialog/scriptpackagedialog.cpp
-    src/dialog/scriptpackagedialog.h
-    src/dialog/scriptpackagedialog.ui
-    src/dialog/scriptingdialog.cpp
-    src/dialog/scriptingdialog.h
-    src/dialog/settingdialog.cpp
-    src/dialog/settingdialog.h
-    src/dialog/settingdialog.ui
-    src/dialog/splashdialog.cpp
-    src/dialog/splashdialog.h
-    src/dialog/splashdialog.ui)
+set(FILE_SERVICE_SOURCES
+    src/class/file/documentloader.cpp
+    src/class/file/documentloader.h
+    src/class/file/fileaccesscheck.cpp
+    src/class/file/fileaccesscheck.h
+    src/class/file/fileutilities.cpp
+    src/class/file/fileutilities.h
+    src/class/file/memoryfilesystem.cpp
+    src/class/file/memoryfilesystem.h
+    src/class/file/recentfilemanager.cpp
+    src/class/file/recentfilemanager.h
+    src/class/file/recenthistory.cpp
+    src/class/file/recenthistory.h
+    src/class/file/showinshell.cpp
+    src/class/file/showinshell.h
+    src/class/file/workspaceformat.h
+    src/class/file/workspacemanager.cpp
+    src/class/file/workspacemanager.h)
 
-set(CONTROL_SRC
-    src/control/common/compositeiconengine.cpp
-    src/control/common/compositeiconengine.h
-    src/control/common/eventfilter.h
-    src/control/console/consolehighlighanim.cpp
-    src/control/console/consolehighlighanim.h
-    src/control/console/scriptingconsole.cpp
-    src/control/console/scriptingconsole.h
-    src/control/console/scriptingconsolebase.cpp
-    src/control/console/scriptingconsolebase.h
-    src/control/console/wingconsolehighligher.cpp
-    src/control/console/wingconsolehighligher.h
-    src/control/delegate/mutisavebuttondelegate.cpp
-    src/control/delegate/mutisavebuttondelegate.h
-    src/control/delegate/binarytextitemdelegate.cpp
-    src/control/delegate/binarytextitemdelegate.h
-    src/control/delegate/richtextitemdelegate.cpp
-    src/control/delegate/richtextitemdelegate.h
-    src/control/delegate/wrappingitemdelegate.cpp
-    src/control/delegate/wrappingitemdelegate.h
-    src/control/docking/dockcomponentsfactory.cpp
-    src/control/docking/dockcomponentsfactory.h
-    src/control/docking/dockwidgettab.cpp
-    src/control/docking/dockwidgettab.h
-    src/control/editor/codeedit.cpp
-    src/control/editor/codeedit.h
-    src/control/editor/codeeditcontrolwidget.cpp
-    src/control/editor/codeeditcontrolwidget.h
-    src/control/editor/codeinfotip.cpp
-    src/control/editor/codeinfotip.h
-    src/control/editor/editorsaveresult.h
-    src/control/editor/editorlspevent.cpp
-    src/control/editor/editorlspevent.h
-    src/control/editor/editorviewcontext.cpp
-    src/control/editor/editorviewcontext.h
-    src/control/editor/lspeditorinterface.cpp
-    src/control/editor/lspeditorinterface.h
-    src/control/editor/luaucompletion.cpp
-    src/control/editor/luaucompletion.h
-    src/control/editor/luauindentation.cpp
-    src/control/editor/luauindentation.h
-    src/control/editor/scriptprojectfilter.cpp
-    src/control/editor/scriptprojectfilter.h
-    src/control/editor/scriptprojectview.cpp
-    src/control/editor/scriptprojectview.h
-    src/control/editor/scripteditor.cpp
-    src/control/editor/scripteditor.h
-    src/control/editor/scriptinfobroswer.cpp
-    src/control/editor/scriptinfobroswer.h
-    src/control/editor/searchreplacewidget.cpp
-    src/control/editor/searchreplacewidget.h
-    src/control/editor/snippetprocessor.cpp
-    src/control/editor/snippetprocessor.h
+set(LAYOUT_SERVICE_SOURCES
+    src/class/layout/layoutmanager.cpp
+    src/class/layout/layoutmanager.h)
+
+set(PLUGIN_HOST_SOURCES
+    src/class/plugin/pluginloader.cpp
+    src/class/plugin/pluginloader.h
+    src/class/plugin/pluginsystem.cpp
+    src/class/plugin/pluginsystem.h)
+
+set(SECURITY_SOURCES
+    src/class/security/wingcert.cpp
+    src/class/security/wingcert.h)
+
+set(SETTINGS_SERVICE_SOURCES
+    src/class/settings/languagemanager.cpp
+    src/class/settings/languagemanager.h
+    src/class/settings/localizedmetadata.h
+    src/class/settings/settingmanager.cpp
+    src/class/settings/settingmanager.h
+    src/class/settings/themeiconstyle.cpp
+    src/class/settings/themeiconstyle.h
+    src/class/settings/thememanager.cpp
+    src/class/settings/thememanager.h
+    src/class/settings/themestylesheet.cpp
+    src/class/settings/themestylesheet.h)
+
+set(UTILITY_SOURCES
+    src/class/util/changedstringlist.cpp
+    src/class/util/changedstringlist.h
+    src/class/util/cryptographichash.cpp
+    src/class/util/cryptographichash.h
+    src/class/util/qkeysequences.cpp
+    src/class/util/qkeysequences.h
+    src/class/util/requestgeneration.h
+    src/class/util/resettabletimer.cpp
+    src/class/util/resettabletimer.h)
+
+# Controls (src/control)
+set(CONTROL_SOURCES
     src/control/diffrenderer.cpp
     src/control/diffrenderer.h
     src/control/documentchoice.cpp
@@ -328,14 +259,14 @@ set(CONTROL_SRC
     src/control/objtreewidget.h
     src/control/qcolorpicker_slider.cpp
     src/control/qcolorpicker_slider.hpp
-    src/control/searchabletextbrowser.cpp
-    src/control/searchabletextbrowser.h
-    src/control/searchbar.cpp
-    src/control/searchbar.h
-    src/control/searchabletreewidget.cpp
-    src/control/searchabletreewidget.h
     src/control/qtableviewext.cpp
     src/control/qtableviewext.h
+    src/control/searchabletextbrowser.cpp
+    src/control/searchabletextbrowser.h
+    src/control/searchabletreewidget.cpp
+    src/control/searchabletreewidget.h
+    src/control/searchbar.cpp
+    src/control/searchbar.h
     src/control/settingspopup.cpp
     src/control/settingspopup.h
     src/control/tablecolumnwidthcontroller.cpp
@@ -343,111 +274,154 @@ set(CONTROL_SRC
     src/control/toast.cpp
     src/control/toast.h)
 
-set(CLASS_SRC
-    src/class/application/applicationclock.cpp
-    src/class/application/applicationclock.h
-    src/class/application/scriptrpcerror.h
-    src/class/application/applicationmode.cpp
-    src/class/application/applicationmode.h
-    src/class/application/standalonemodes.cpp
-    src/class/application/standalonemodes.h
-    src/class/application/scriptenvironment.cpp
-    src/class/application/scriptenvironment.h
-    src/class/application/uiservices.cpp
-    src/class/application/uiservices.h
-    src/class/application/terminalservices.h
-    src/class/file/documentloader.cpp
-    src/class/file/documentloader.h
-    src/class/application/headlessrunner.cpp
-    src/class/application/headlessrunner.h
-    ${TERMINAL_PLATFORM_SOURCES}
-    src/class/application/scriptservice.cpp
-    src/class/application/scriptservice.h
-    src/class/application/scriptrpcconnection.cpp
-    src/class/application/scriptrpcconnection.h
-    src/class/application/scriptservicetray.cpp
-    src/class/application/scriptservicetray.h
-    src/luau/runtime/scriptexecution.cpp
-    src/luau/runtime/scriptexecution.h
-    src/class/application/appmanager.cpp
-    src/class/application/appmanager.h
-    src/class/application/crashhandler.cpp
-    src/class/application/crashhandler.h
-    src/class/application/inspectqtloghelper.cpp
-    src/class/application/inspectqtloghelper.h
-    src/class/application/logger.cpp
-    src/class/application/logger.h
-    src/class/application/startupfeedback.h
-    src/class/application/startuptrace.h
-    src/class/application/wingupdater.cpp
-    src/class/application/wingupdater.h
-    src/class/diff/binarydiff.cpp
-    src/class/diff/binarydiff.h
-    src/class/diff/diffconstants.h
-    src/class/diff/diffsource.cpp
-    src/class/diff/diffsource.h
-    src/class/file/fileaccesscheck.cpp
-    src/class/file/fileaccesscheck.h
-    src/class/file/recentfilemanager.cpp
-    src/class/file/recenthistory.cpp
-    src/class/file/recenthistory.h
-    src/class/file/recentfilemanager.h
-    src/class/file/showinshell.cpp
-    src/class/file/showinshell.h
-    src/class/file/workspacemanager.cpp
-    src/class/file/workspacemanager.h
-    src/class/file/workspaceformat.h
-    src/class/layout/layoutmanager.cpp
-    src/class/layout/layoutmanager.h
-    src/class/plugin/pluginsystem.cpp
-    src/class/plugin/pluginsystem.h
-    src/class/plugin/pluginloader.h
-    src/class/plugin/pluginloader.cpp
-    src/class/security/wingcert.cpp
-    src/class/security/wingcert.h
-    src/class/settings/languagemanager.cpp
-    src/class/settings/languagemanager.h
-    src/class/settings/settingmanager.cpp
-    src/class/settings/settingmanager.h
-    src/class/settings/themeiconstyle.cpp
-    src/class/settings/themeiconstyle.h
-    src/class/settings/thememanager.cpp
-    src/class/settings/thememanager.h
-    src/class/settings/themestylesheet.cpp
-    src/class/settings/themestylesheet.h
-    src/class/util/changedstringlist.cpp
-    src/class/util/changedstringlist.h
-    src/class/util/cryptographichash.cpp
-    src/class/util/cryptographichash.h
-    src/class/util/qkeysequences.cpp
-    src/class/util/qkeysequences.h
-    src/class/util/requestgeneration.h
-    src/class/util/resettabletimer.cpp
-    src/class/util/resettabletimer.h)
+set(COMMON_CONTROL_SOURCES
+    src/control/common/compositeiconengine.cpp
+    src/control/common/compositeiconengine.h
+    src/control/common/eventfilter.h)
 
-if(WINGHEX_ENABLE_STARTUP_PROFILE)
-    list(APPEND CLASS_SRC src/class/application/startuptrace.cpp)
-endif()
+set(SCRIPT_CONSOLE_SOURCES
+    src/control/console/backgroundscriptoutput.cpp
+    src/control/console/backgroundscriptoutput.h
+    src/control/console/consolehighlighanim.cpp
+    src/control/console/consolehighlighanim.h
+    src/control/console/scriptingconsole.cpp
+    src/control/console/scriptingconsole.h
+    src/control/console/scriptingconsolebase.cpp
+    src/control/console/scriptingconsolebase.h
+    src/control/console/wingconsolehighligher.cpp
+    src/control/console/wingconsolehighligher.h)
 
-set(LUAU_LS
-    src/luau/lsp/attachcommentsvisitor.cpp
-    src/luau/lsp/attachcommentsvisitor.h
-    src/luau/lsp/findnodetype.cpp
-    src/luau/lsp/findnodetype.h
-    src/luau/lsp/luaulanguageserver.cpp
-    src/luau/lsp/luaurename.cpp
-    src/luau/lsp/luausymbols.cpp
-    src/luau/lsp/luaulanguageserver.h
-    src/luau/lsp/semantictokensvisitor.cpp
-    src/luau/lsp/semantictokensvisitor.h
-    src/luau/lsp/lsp.h
-    src/luau/lsp/typehelpers.cpp
-    src/luau/lsp/typehelpers.h)
+set(ITEM_DELEGATE_SOURCES
+    src/control/delegate/binarytextitemdelegate.cpp
+    src/control/delegate/binarytextitemdelegate.h
+    src/control/delegate/mutisavebuttondelegate.cpp
+    src/control/delegate/mutisavebuttondelegate.h
+    src/control/delegate/richtextitemdelegate.cpp
+    src/control/delegate/richtextitemdelegate.h
+    src/control/delegate/wrappingitemdelegate.cpp
+    src/control/delegate/wrappingitemdelegate.h)
 
-set(LUAU_MOD_SRC
-    ${LUAU_LS}
+set(DOCKING_CONTROL_SOURCES
+    src/control/docking/dockcomponentsfactory.cpp
+    src/control/docking/dockcomponentsfactory.h
+    src/control/docking/dockwidgettab.cpp
+    src/control/docking/dockwidgettab.h)
+
+set(SCRIPT_EDITOR_SOURCES
+    src/control/editor/codeedit.cpp
+    src/control/editor/codeedit.h
+    src/control/editor/codeeditcontrolwidget.cpp
+    src/control/editor/codeeditcontrolwidget.h
+    src/control/editor/codeinfotip.cpp
+    src/control/editor/codeinfotip.h
+    src/control/editor/editorlspevent.cpp
+    src/control/editor/editorlspevent.h
+    src/control/editor/editorsaveresult.h
+    src/control/editor/editorviewcontext.cpp
+    src/control/editor/editorviewcontext.h
+    src/control/editor/lspeditorinterface.cpp
+    src/control/editor/lspeditorinterface.h
+    src/control/editor/luaucompletion.cpp
+    src/control/editor/luaucompletion.h
+    src/control/editor/luauindentation.cpp
+    src/control/editor/luauindentation.h
+    src/control/editor/scripteditor.cpp
+    src/control/editor/scripteditor.h
+    src/control/editor/scriptinfobroswer.cpp
+    src/control/editor/scriptinfobroswer.h
+    src/control/editor/scriptprojectfilter.cpp
+    src/control/editor/scriptprojectfilter.h
+    src/control/editor/scriptprojectview.cpp
+    src/control/editor/scriptprojectview.h
+    src/control/editor/searchreplacewidget.cpp
+    src/control/editor/searchreplacewidget.h
+    src/control/editor/snippetprocessor.cpp
+    src/control/editor/snippetprocessor.h)
+
+# Dialogs (src/dialog)
+set(DIALOG_SOURCES
+    src/dialog/aboutsoftwaredialog.cpp
+    src/dialog/aboutsoftwaredialog.h
+    src/dialog/aboutsoftwaredialog.ui
+    src/dialog/checksumdialog.cpp
+    src/dialog/checksumdialog.h
+    src/dialog/colorpickerdialog.cpp
+    src/dialog/colorpickerdialog.h
+    src/dialog/colorpickerdialog.ui
+    src/dialog/crashreport.cpp
+    src/dialog/crashreport.h
+    src/dialog/crashreport.ui
+    src/dialog/diffdialog.cpp
+    src/dialog/diffdialog.h
+    src/dialog/encodingdialog.cpp
+    src/dialog/encodingdialog.h
+    src/dialog/fileinfodialog.cpp
+    src/dialog/fileinfodialog.h
+    src/dialog/finddialog.cpp
+    src/dialog/finddialog.h
+    src/dialog/framelessdialogbase.cpp
+    src/dialog/framelessdialogbase.h
+    src/dialog/framelessmainwindow.cpp
+    src/dialog/framelessmainwindow.h
+    src/dialog/historydeldialog.cpp
+    src/dialog/historydeldialog.h
+    src/dialog/historydeldialog.ui
+    src/dialog/layoutdeldialog.cpp
+    src/dialog/layoutdeldialog.h
+    src/dialog/layoutdeldialog.ui
+    src/dialog/mainwindow.cpp
+    src/dialog/mainwindow.h
+    src/dialog/metadialog.cpp
+    src/dialog/metadialog.h
+    src/dialog/metaheaderdialog.cpp
+    src/dialog/metaheaderdialog.h
+    src/dialog/mutisavedialog.cpp
+    src/dialog/mutisavedialog.h
+    src/dialog/mutisavedialog.ui
+    src/dialog/renamesymboldialog.cpp
+    src/dialog/renamesymboldialog.h
+    src/dialog/renamesymboldialog.ui
+    src/dialog/saveresultdialog.cpp
+    src/dialog/saveresultdialog.h
+    src/dialog/saveresultdialog.ui
+    src/dialog/scriptingdialog.cpp
+    src/dialog/scriptingdialog.h
+    src/dialog/scriptpackagedialog.cpp
+    src/dialog/scriptpackagedialog.h
+    src/dialog/scriptpackagedialog.ui
+    src/dialog/scriptprojectdialog.cpp
+    src/dialog/scriptprojectdialog.h
+    src/dialog/scriptprojectdialog.ui
+    src/dialog/scriptprojectwidgets.cpp
+    src/dialog/scriptprojectwidgets.h
+    src/dialog/scriptprojectwidgets.ui
+    src/dialog/settingdialog.cpp
+    src/dialog/settingdialog.h
+    src/dialog/settingdialog.ui
+    src/dialog/splashdialog.cpp
+    src/dialog/splashdialog.h
+    src/dialog/splashdialog.ui
+    src/dialog/updateavailabledialog.cpp
+    src/dialog/updateavailabledialog.h
+    src/dialog/updateavailabledialog.ui)
+
+set(COMMON_DIALOG_SOURCES
+    src/dialog/common/languageselectdialog.cpp
+    src/dialog/common/languageselectdialog.h
+    src/dialog/common/operationstatus.h
+    src/dialog/common/wingfiledialog.cpp
+    src/dialog/common/wingfiledialog.h
+    src/dialog/common/winginputdialog.cpp
+    src/dialog/common/winginputdialog.h
+    src/dialog/common/wingmessagebox.cpp
+    src/dialog/common/wingmessagebox.h)
+
+# Luau integration (src/luau)
+set(LUAU_HOST_SOURCES
     src/luau/breakpoint.cpp
     src/luau/breakpoint.h
+    src/luau/luauconfigfiles.cpp
+    src/luau/luauconfigfiles.h
     src/luau/luaudebugger.cpp
     src/luau/luaudebugger.h
     src/luau/luaufile.cpp
@@ -456,6 +430,8 @@ set(LUAU_MOD_SRC
     src/luau/luauformatter.h
     src/luau/luauinspector.cpp
     src/luau/luauinspector.h
+    src/luau/luaumoduleresolver.cpp
+    src/luau/luaumoduleresolver.h
     src/luau/luauscope.cpp
     src/luau/luauscope.h
     src/luau/luautypes.cpp
@@ -466,96 +442,103 @@ set(LUAU_MOD_SRC
     src/luau/luauvariable.h
     src/luau/luauvariableregistry.cpp
     src/luau/luauvariableregistry.h
-    src/luau/runtime/scriptbundleapi.cpp
-    src/luau/runtime/scriptbundleapi.h
+    src/luau/scriptbindingengine.cpp
+    src/luau/scriptbindingengine.h
     src/luau/scriptbuild.cpp
     src/luau/scriptbuild.h
-    src/luau/runtime/luauscheduler.cpp
-    src/luau/runtime/luauscheduler.h
-    src/luau/plugin/pluginpaintcontext.h
-    src/luau/plugin/pluginpaintcontext.cpp
-    src/luau/plugin/scriptplugin.h
-    src/luau/plugin/scriptplugin.cpp
-    src/luau/plugin/scriptpluginadapters.cpp
-    src/luau/plugin/scriptpluginadapters.h
-    src/luau/plugin/scriptpluginruntime.h
-    src/luau/plugin/scriptpluginruntime.cpp
-    src/luau/plugin/scriptpluginpackage.h
-    src/class/file/memoryfilesystem.cpp
-    src/class/file/memoryfilesystem.h
-    src/luau/plugin/scriptpluginpackage.cpp
-    src/luau/plugin/pluginiodevice.h
-    src/luau/plugin/pluginiodevice.cpp
-    src/luau/runtime/scriptchunk.cpp
-    src/luau/runtime/scriptfile.cpp
-    src/class/file/fileutilities.cpp
-    src/luau/runtime/scriptrepository.cpp
-    src/luau/luauconfigfiles.cpp
-    src/luau/luauconfigfiles.h
-    src/luau/luaumoduleresolver.h
-    src/luau/runtime/scriptrepository.h
-    src/luau/runtime/scriptchunk.h
-    src/luau/runtime/scriptfile.h
-    src/class/file/fileutilities.h
-    src/luau/runtime/scriptmachine.cpp
-    src/luau/runtime/scriptmachine.h
-    src/luau/runtime/scriptmanager.cpp
-    src/luau/runtime/scriptmanager.h
-    src/luau/runtime/scriptsettings.cpp
-    src/luau/runtime/scriptsettings.h
-    src/luau/scriptbindingengine.cpp
     src/luau/scriptsymbol.h
-    src/luau/runtime/scriptserviceapi.h
-    src/luau/runtime/scriptserviceapi.cpp
-    src/luau/runtime/scriptdocumentcontext.h
-    src/luau/runtime/scriptdocumentcontext.cpp
-    src/luau/runtime/scriptdocumentregistry.h
-    src/luau/runtime/scriptdocumentregistry.cpp
-    src/luau/runtime/scriptfilesystem.h
-    src/luau/runtime/scriptfilesystem.cpp
-    src/luau/scriptbindingengine.h
     src/luau/wingluaurequire.cpp
-    src/luau/luaumoduleresolver.cpp
     src/luau/wingluaurequire.h)
 
-if(WINGHEX_USE_FRAMELESS)
-    set(WIDGET_FRAME_SRC
-        src/widgetframe/windowbar.cpp src/widgetframe/windowbar.h
-        src/widgetframe/windowbar_p.h src/widgetframe/windowbutton.cpp
-        src/widgetframe/windowbutton.h src/widgetframe/windowbutton_p.h)
-    list(APPEND WIDGET_FRAME_SRC src/widgetframe/framelesshelper.h
-         src/widgetframe/framelesshelper.cpp)
-else()
-    set(WIDGET_FRAME_SRC)
-endif()
+set(LUAU_LSP_SOURCES
+    src/luau/lsp/attachcommentsvisitor.cpp
+    src/luau/lsp/attachcommentsvisitor.h
+    src/luau/lsp/findnodetype.cpp
+    src/luau/lsp/findnodetype.h
+    src/luau/lsp/lsp.h
+    src/luau/lsp/luaulanguageserver.cpp
+    src/luau/lsp/luaulanguageserver.h
+    src/luau/lsp/luaurename.cpp
+    src/luau/lsp/luausymbols.cpp
+    src/luau/lsp/semantictokensvisitor.cpp
+    src/luau/lsp/semantictokensvisitor.h
+    src/luau/lsp/typedisplay.h
+    src/luau/lsp/typehelpers.cpp
+    src/luau/lsp/typehelpers.h)
 
-set(MODEL_SRC
+set(LUAU_PLUGIN_SOURCES
+    src/luau/plugin/pluginiodevice.cpp
+    src/luau/plugin/pluginiodevice.h
+    src/luau/plugin/pluginpaintcontext.cpp
+    src/luau/plugin/pluginpaintcontext.h
+    src/luau/plugin/scriptplugin.cpp
+    src/luau/plugin/scriptplugin.h
+    src/luau/plugin/scriptpluginadapters.cpp
+    src/luau/plugin/scriptpluginadapters.h
+    src/luau/plugin/scriptpluginpackage.cpp
+    src/luau/plugin/scriptpluginpackage.h
+    src/luau/plugin/scriptpluginruntime.cpp
+    src/luau/plugin/scriptpluginruntime.h)
+
+set(LUAU_RUNTIME_SOURCES
+    src/luau/runtime/luauscheduler.cpp
+    src/luau/runtime/luauscheduler.h
+    src/luau/runtime/scriptbundleapi.cpp
+    src/luau/runtime/scriptbundleapi.h
+    src/luau/runtime/scriptchunk.cpp
+    src/luau/runtime/scriptchunk.h
+    src/luau/runtime/scriptdocumentcontext.cpp
+    src/luau/runtime/scriptdocumentcontext.h
+    src/luau/runtime/scriptdocumentregistry.cpp
+    src/luau/runtime/scriptdocumentregistry.h
+    src/luau/runtime/scriptexecution.cpp
+    src/luau/runtime/scriptexecution.h
+    src/luau/runtime/scriptfile.cpp
+    src/luau/runtime/scriptfile.h
+    src/luau/runtime/scriptfilesystem.cpp
+    src/luau/runtime/scriptfilesystem.h
+    src/luau/runtime/scriptmachine.cpp
+    src/luau/runtime/scriptmachine.h
+    src/luau/runtime/scriptmachinebindings.h
+    src/luau/runtime/scriptmanager.cpp
+    src/luau/runtime/scriptmanager.h
+    src/luau/runtime/scriptrepository.cpp
+    src/luau/runtime/scriptrepository.h
+    src/luau/runtime/scriptserviceapi.cpp
+    src/luau/runtime/scriptserviceapi.h
+    src/luau/runtime/scriptsettings.cpp
+    src/luau/runtime/scriptsettings.h
+    src/luau/runtime/scriptwindowfactory.h)
+
+# Models (src/model)
+set(WINGHEX_MODEL_SOURCES
     src/model/asynctableproxymodel.cpp
     src/model/asynctableproxymodel.h
-    src/model/idbtreemodel.cpp
-    src/model/idbtreemodel.h
-    src/model/idbwatchmodel.cpp
-    src/model/idbwatchmodel.h
     src/model/bookmarksmodel.cpp
     src/model/bookmarksmodel.h
     src/model/checksummodel.cpp
     src/model/checksummodel.h
     src/model/codecompletionmodel.cpp
     src/model/codecompletionmodel.h
-    src/model/scriptfilesystemmodel.cpp
-    src/model/scriptfilesystemmodel.h
     src/model/dbgcallstackmodel.cpp
     src/model/dbgcallstackmodel.h
     src/model/diffresultmodel.cpp
     src/model/diffresultmodel.h
     src/model/findresultmodel.cpp
     src/model/findresultmodel.h
+    src/model/idbtreemodel.cpp
+    src/model/idbtreemodel.h
+    src/model/idbwatchmodel.cpp
+    src/model/idbwatchmodel.h
     src/model/metadatamodel.cpp
     src/model/metadatamodel.h
     src/model/numshowmodel.cpp
-    src/model/numshowmodel.h)
+    src/model/numshowmodel.h
+    src/model/scriptfilesystemmodel.cpp
+    src/model/scriptfilesystemmodel.h)
 
-set(SETTING_SRC
+# Settings pages (src/settings)
+set(WINGHEX_SETTINGS_SOURCES
     src/settings/diffsettingdialog.cpp
     src/settings/diffsettingdialog.h
     src/settings/diffsettingdialog.ui
@@ -577,13 +560,85 @@ set(SETTING_SRC
     src/settings/qeditconfig.cpp
     src/settings/qeditconfig.h
     src/settings/qeditconfig.ui
-    src/settings/scriptsettingdialog.cpp
-    src/settings/scriptsettingdialog.h
-    src/settings/scriptsettingdialog.ui
     src/settings/scriptrepositorypropertiesdialog.cpp
     src/settings/scriptrepositorypropertiesdialog.h
     src/settings/scriptrepositorypropertiesdialog.ui
+    src/settings/scriptsettingdialog.cpp
+    src/settings/scriptsettingdialog.h
+    src/settings/scriptsettingdialog.ui
     src/settings/settings.h)
+
+# Frameless window support (src/widgetframe)
+if(WINGHEX_USE_FRAMELESS)
+    set(WINGHEX_WIDGET_FRAME_SOURCES
+        src/widgetframe/framelesshelper.cpp
+        src/widgetframe/framelesshelper.h
+        src/widgetframe/windowbar.cpp
+        src/widgetframe/windowbar.h
+        src/widgetframe/windowbar_p.h
+        src/widgetframe/windowbutton.cpp
+        src/widgetframe/windowbutton.h
+        src/widgetframe/windowbutton_p.h)
+else()
+    set(WINGHEX_WIDGET_FRAME_SOURCES)
+endif()
+
+# Embedded components
+set(QCONSOLEWIDGET_SOURCES
+    3rdparty/QConsoleWidget/commandhistorymanager.cpp
+    3rdparty/QConsoleWidget/commandhistorymanager.h
+    3rdparty/QConsoleWidget/QConsoleWidget.cpp
+    3rdparty/QConsoleWidget/QConsoleWidget.h)
+
+set(QWINGRIBBON_SOURCES
+    3rdparty/QWingRibbon/ribbon.cpp
+    3rdparty/QWingRibbon/ribbon.h
+    3rdparty/QWingRibbon/ribbonbuttongroup.cpp
+    3rdparty/QWingRibbon/ribbonbuttongroup.h
+    3rdparty/QWingRibbon/ribbonbuttongroup.ui
+    3rdparty/QWingRibbon/ribbontabcontent.cpp
+    3rdparty/QWingRibbon/ribbontabcontent.h
+    3rdparty/QWingRibbon/ribbontabcontent.ui)
+
+# Entry point and resources
+set(APP_ENTRY_SOURCES
+    main.cpp
+    src/dbghelper.h
+    src/define.h
+    src/utilities.h)
+
+set(APP_RESOURCE_SOURCES
+    resources.qrc
+    theme/breeze.qrc)
+
+set(WINGHEX_APP_SOURCES
+    ${APPLICATION_SOURCES}
+    ${BINARY_DIFF_SOURCES}
+    ${FILE_SERVICE_SOURCES}
+    ${LAYOUT_SERVICE_SOURCES}
+    ${PLUGIN_HOST_SOURCES}
+    ${SECURITY_SOURCES}
+    ${SETTINGS_SERVICE_SOURCES}
+    ${UTILITY_SOURCES}
+    ${CONTROL_SOURCES}
+    ${COMMON_CONTROL_SOURCES}
+    ${SCRIPT_CONSOLE_SOURCES}
+    ${ITEM_DELEGATE_SOURCES}
+    ${DOCKING_CONTROL_SOURCES}
+    ${SCRIPT_EDITOR_SOURCES}
+    ${DIALOG_SOURCES}
+    ${COMMON_DIALOG_SOURCES}
+    ${LUAU_HOST_SOURCES}
+    ${LUAU_LSP_SOURCES}
+    ${LUAU_PLUGIN_SOURCES}
+    ${LUAU_RUNTIME_SOURCES}
+    ${WINGHEX_MODEL_SOURCES}
+    ${WINGHEX_SETTINGS_SOURCES}
+    ${WINGHEX_WIDGET_FRAME_SOURCES}
+    ${QCONSOLEWIDGET_SOURCES}
+    ${QWINGRIBBON_SOURCES}
+    ${APP_ENTRY_SOURCES}
+    ${APP_RESOURCE_SOURCES})
 
 # localization support
 file(
@@ -644,24 +699,6 @@ endforeach()
 
 add_custom_target(post_build_tasks ALL DEPENDS ${LANG_TARGETS})
 
-set(PROJECT_SOURCES
-    ${CLASS_SRC}
-    ${CONTROL_SRC}
-    ${LUAU_MOD_SRC}
-    ${DIALOG_SRC}
-    ${MODEL_SRC}
-    ${QCONSOLEWIDGET_SRC}
-    ${QM_FILES}
-    ${RIBBON_SRC}
-    ${SETTING_SRC}
-    ${WIDGET_FRAME_SRC}
-    main.cpp
-    resources.qrc
-    src/dbghelper.h
-    src/define.h
-    src/utilities.h
-    theme/breeze.qrc)
-
 add_custom_target(
     build-time-make-directory ALL
     COMMAND
@@ -673,12 +710,14 @@ if(WIN32)
     set(app_icon_resource_windows "${CMAKE_CURRENT_SOURCE_DIR}/favicon.rc")
     find_package(Qt6 6.9.0 REQUIRED COMPONENTS Core)
 
-    qt_add_executable(WingHexExplorer2 MANUAL_FINALIZATION ${PROJECT_SOURCES}
-                      ${app_icon_resource_windows})
+    qt_add_executable(WingHexExplorer2 MANUAL_FINALIZATION
+                      ${WINGHEX_APP_SOURCES} ${QM_FILES}
+                      "${app_icon_resource_windows}")
 
     target_link_libraries(WingHexExplorer2 PRIVATE Qt6::Core)
 else()
-    qt_add_executable(WingHexExplorer2 MANUAL_FINALIZATION ${PROJECT_SOURCES})
+    qt_add_executable(WingHexExplorer2 MANUAL_FINALIZATION
+                      ${WINGHEX_APP_SOURCES} ${QM_FILES})
 endif()
 
 if(WINGHEX_ENABLE_STARTUP_PROFILE)
@@ -779,36 +818,8 @@ install(TARGETS WingPlugin
         RUNTIME DESTINATION . COMPONENT WingHexPayload
         LIBRARY DESTINATION lib COMPONENT WingHexPayload)
 
-set(WINGLUAUQT_SOURCE_DIR "3rdparty/WingLuauQt" CACHE STRING "WingLuauQt source directory")
-set(WINGHEX_BINDINGS_GENERATION_CONFIG "codegen/generation.json" CACHE STRING "Binding generation configuration")
-set(WINGHEX_BINDINGS_OUTPUT_DIR "" CACHE STRING "Optional generated binding output override")
-get_filename_component(_wingluauqt "${WINGLUAUQT_SOURCE_DIR}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
-include("${_wingluauqt}/cmake/WingLuauQt.cmake")
-set(_binding_output_arguments)
-if(WINGHEX_BINDINGS_OUTPUT_DIR)
-  list(APPEND _binding_output_arguments OUTPUT_DIR "${WINGHEX_BINDINGS_OUTPUT_DIR}")
-endif()
-wingluauqt_integrate(TARGET WingHexExplorer2
-  CONFIG "${WINGHEX_BINDINGS_GENERATION_CONFIG}"
-  ${_binding_output_arguments})
-
-# Host-provided module types are deployed with the generated binding definitions.
-set_property(SOURCE src/luau/runtime/scriptmachine.cpp APPEND
-    PROPERTY COMPILE_DEFINITIONS
-    WINGHEX_LUAU_DEFINITIONS_DIR="${WingLuauBind_DEFINITIONS_DIR}")
-
-set(WINGHEX_LUAULIB_DEPLOY_DIR "" CACHE PATH
-    "System Luau module deployment directory (default: beside the executable)")
-get_target_property(_binding_output_dir WingLuauBind SOURCE_DIR)
-wingluauqt_deploy_modules(
-    TARGET WingHexExplorer2
-    DEPLOY_TARGET WingHexSystemModules
-    SOURCE_DIR luaulib
-    GENERATOR tools/luaulib_codegen.py
-    DEPLOY_DIR "${WINGHEX_LUAULIB_DEPLOY_DIR}"
-    PATH_DEFINE WINGHEX_LUAULIB_DIR
-    EXTRA_FILES src/luau/modules/hexdoc.luau
-                "${_binding_output_dir}/generated/hexdoc_api.luau")
+include(cmake/WingLuauQt.cmake)
+wing_configure_luau_bindings(WingHexExplorer2)
 
 target_compile_options(
     WingHexExplorer2
