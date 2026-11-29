@@ -12,12 +12,12 @@ from qtluau_codegen.symbol_catalog import emit_symbol_catalog
 
 
 def main() -> None:
-    """Check identity, dependency ordering, callable classes and lazy symbol roots."""
+    """Check identity, dependency ordering, constructor overloads and lazy symbol roots."""
     source = {
         "_qt_Base": "type _qt_Base = { child: (self: _qt_Base) -> _qt_Child }",
         "_qt_Child": "type _qt_Child = _qt_Base & { value: (self: _qt_Child) -> number }",
         "ustring": "type ustring = { to_std_string: (self: ustring) -> string }",
-        "Factory": "type Factory = { __call: ((self: any) -> _qt_Base) & ((self: any, value: number) -> _qt_Base), count: number }",
+        "Factory": "type Factory = { new: (() -> _qt_Base) & ((value: number) -> _qt_Base), count: number }",
     }
     types: dict[str, str] = {}
     for name, text in source.items():
@@ -28,13 +28,13 @@ def main() -> None:
     private = "\n".join(text for name, text in files.sources.items() if name not in files.preload)
     assert "declare extern type _qt_Child extends _qt_Base" in private
     assert private.index("declare extern type _qt_Base") < private.index("declare extern type _qt_Child")
-    assert private.count("__call:") == 2
+    assert private.count("new:") == 2
     assert "require(" in entries["qt"]
     duplicate = DefinitionFiles()
     assert entries == partition(types, ["declare text: ustring"], {"qt": "return (nil :: any) :: Factory"}, duplicate, "fixture")
     assert files == duplicate
     catalog = DefinitionFiles()
-    emit_symbol_catalog(source, {"qt": "{ QChild: () -> _qt_Child, count: number, run: ((text: string) -> ()) & ((value: number) -> ()) }"}, set(), [], catalog, "fixture", {})
+    emit_symbol_catalog(source, {"qt": "{ QChild: { new: () -> _qt_Child }, count: number, run: ((text: string) -> ()) & ((value: number) -> ()) }"}, set(), [], catalog, "fixture", {})
     root = json.loads(catalog.sources["fixture_symbols.json"])["roots"][0]
     assert root["module_root"]
     children = json.loads(catalog.sources[root["members"]])["children"]

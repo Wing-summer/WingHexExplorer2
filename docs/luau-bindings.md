@@ -70,6 +70,14 @@ Native value userdata uses `qtluau::QtValueRef<QString>` and `qtluau::QtValueRef
 
 Named utilities json/xml/cbor/env/crypto/toast/service are globals by default; their optional require mode uses canonical builtin paths such as `require("@b/json")`. Select Qt binding groups with `framework_bindings`. Python scans SDK declarations to generate methods, constructors, conversions, dependency classes and matching definitions. Concrete document and service callbacks remain in host forwarding configuration. The Qt API baseline is 6.9.0. Scanning a newer SDK requires QDoc indexes that match that SDK. The binding policy keeps the four-argument date parsers that accept `ustring` by filtering the competing `QStringView` overloads.
 
+构造生成绑定中的类时使用 `类型.new(...)`，例如 `qt.QPushButton.new("Open")` 和 `network.tcp_socket.new()`。全局值转换使用 `int64(value)`、`uint64(value)` 和 `ustring(value)`。实例方法使用冒号调用，例如 `button:set_text("Close")`。
+
+Construct generated binding classes with `Type.new(...)`, for example `qt.QPushButton.new("Open")` and `network.tcp_socket.new()`. Use `int64(value)`, `uint64(value)`, and `ustring(value)` for global value conversions. Use colon syntax for instance methods, such as `button:set_text("Close")`.
+
+原生插件通过 C++ SDK 的 `addConstructor` 注册构造函数。脚本使用 `TestPlugin.TestObj.new(7)`，插件的 `.d.luau` 在类表的 `new` 字段声明构造签名。
+
+Native plugins register constructors with the C++ SDK's `addConstructor`. Scripts call `TestPlugin.TestObj.new(7)`. The plugin's `.d.luau` declares constructor signatures on the class table's `new` field.
+
 剪贴板位于 `qt.QClipboard`，其扫描得到的实例方法通过 `QGuiApplication::clipboard()` 作为静态接口调用，例如 `qt.QClipboard.set_image(image)` 和 `qt.QClipboard.image()`；不提供独立的 clipboard 模块。`QImage` 等签名依赖由生成器递归发现。该实例提供者策略同样适用于其他 Qt 单例。
 
 Clipboard is exposed as static `qt.QClipboard` functions through the configured `QGuiApplication::clipboard()` instance provider. Signature dependencies such as `QImage` are discovered recursively; no separate clipboard module is registered.

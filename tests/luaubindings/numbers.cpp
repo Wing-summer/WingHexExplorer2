@@ -9,6 +9,8 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include "Luau/Compiler.h"
+
 #include "WingPlugin/binding/builder.h"
 #include "qtluau/value_conversion.hpp"
 
@@ -26,6 +28,40 @@ void require(bool result, const char *message) {
 qint64 signedNumber(qint64 value) { return value; }
 
 quint64 unsignedNumber(quint64 value) { return value; }
+
+struct ConstructorProbe {
+    ConstructorProbe() = default;
+
+    explicit ConstructorProbe(int initialValue) : value(initialValue) {}
+
+    int value = 0;
+};
+
+struct DerivedProbe : ConstructorProbe {};
+
+void checkPluginConstructors(lua_State *state) {
+    WingScriptBind::ScriptBindingEngine engine(state);
+    engine.global()
+        .beginClass<ConstructorProbe>(u"ConstructorProbe")
+        .addConstructor<void (*)(), void (*)(int)>()
+        .addData(u"value", &ConstructorProbe::value);
+    engine.global().deriveClass<DerivedProbe, ConstructorProbe>(
+        u"DerivedProbe");
+    const auto bytecode = Luau::compile(R"LUA(
+local empty = ConstructorProbe.new()
+local value = ConstructorProbe.new(42)
+assert(empty.value == 0 and value.value == 42)
+assert(value.new == nil and ConstructorProbe.__constructor == nil)
+assert(DerivedProbe.new == nil)
+assert(not pcall(ConstructorProbe))
+assert(not pcall(ConstructorProbe.new, "invalid"))
+)LUA");
+    if (luau_load(state, "plugin constructors", bytecode.data(),
+                  bytecode.size(), 0) != LUA_OK ||
+        lua_pcall(state, 0, 0, 0) != LUA_OK) {
+        throw std::runtime_error(lua_tostring(state, -1));
+    }
+}
 
 void checkPluginNumber(lua_State *state, const char *name, double value,
                        bool accepted) {
@@ -103,6 +139,7 @@ int main(int argc, char **argv) {
     int status = 0;
     try {
         checkNumbers(state);
+        checkPluginConstructors(state);
         require(lua_gettop(state) == 0,
                 "Numeric conversion leaked stack values");
     } catch (const std::exception &error) {

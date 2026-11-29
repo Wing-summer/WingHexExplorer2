@@ -78,7 +78,7 @@ class ScriptBindingEngine::Impl final : public IRegistrationApi {
     struct Control {
         Impl *engine = nullptr;
     };
-    enum class Operation { Call, Index, NewIndex, Construct };
+    enum class Operation { Call, Index, NewIndex };
 
     struct Closure {
         std::shared_ptr<Control> control;
@@ -224,7 +224,12 @@ public:
                           const QList<Callable> &overloads,
                           bool isStatic) override {
         checkThread();
-        const auto member = checkedName(name);
+        auto member = checkedName(name);
+        const bool isClass = get(scope).isClass;
+        // Keep the SDK registration token for compiled plugins.
+        if (isClass && isStatic && member == QStringLiteral("__constructor")) {
+            member = QStringLiteral("new");
+        }
         if (overloads.isEmpty()) {
             throw ScriptException(Exception::InvalidArgument);
         }
@@ -234,7 +239,7 @@ public:
             }
         }
         checkMember(scope, member);
-        if (get(scope).isClass && !isStatic &&
+        if (isClass && !isStatic &&
             (member == QStringLiteral("__index") ||
              member == QStringLiteral("__newindex") ||
              member == QStringLiteral("__gc") ||
@@ -244,18 +249,11 @@ public:
         StackGuard guard(m_state);
         materialize(scope);
         m_scopes[scope].functions.insert(member, {overloads, isStatic});
-        if (!get(scope).isClass || isStatic) {
+        if (!isClass || isStatic) {
             lua_getref(m_state, get(scope).table);
             pushClosure(scope, member, Operation::Call);
             lua_rawsetfield(m_state, -2, member.toUtf8().constData());
-        }
-        if (member == QStringLiteral("__constructor") && get(scope).isClass) {
-            lua_getref(m_state, get(scope).table);
-            lua_getmetatable(m_state, -1);
-            pushClosure(scope, member, Operation::Construct);
-            lua_rawsetfield(m_state, -2, "__call");
-        } else if (member.startsWith(QStringLiteral("__")) &&
-                   get(scope).isClass && !isStatic) {
+        } else if (member.startsWith(QStringLiteral("__"))) {
             lua_getref(m_state, get(scope).metatable);
             pushClosure(scope, member, Operation::Call, true);
             lua_rawsetfield(m_state, -2, member.toUtf8().constData());
@@ -871,8 +869,7 @@ private:
 
     int execute(lua_State *state, const Closure &closure) {
         checkThread();
-        if (closure.operation == Operation::Call ||
-            closure.operation == Operation::Construct) {
+        if (closure.operation == Operation::Call) {
             ObjectValue receiver;
             int first = 1;
             auto scope = closure.scope;
@@ -883,8 +880,6 @@ private:
                 if (!castReceiver(receiver, scope)) {
                     detail::conversionError();
                 }
-                first = 2;
-            } else if (closure.operation == Operation::Construct) {
                 first = 2;
             }
             return invoke(state,

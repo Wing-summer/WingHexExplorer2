@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory(prefix="wing-modes-") as directory:
         run(["--script", *paths], mode="script", files=len(paths))
     run(["--script", *scripts, temporary / "missing-one.luau", temporary / "missing-two.luau"], mode="script-errors", files=2)
     toast_script = temporary / "toast.luau"
-    toast_script.write_text('assert(toast.show, "missing toast.show before require"); local qt = require("@b/qt"); assert(qt.QPixmap, "missing qt.QPixmap"); assert(toast.show, "missing toast.show after require"); toast.show(qt.QPixmap(), "script toast")')
+    toast_script.write_text('assert(toast.show, "missing toast.show before require"); local qt = require("@b/qt"); assert(qt.QPixmap, "missing qt.QPixmap"); assert(toast.show, "missing toast.show after require"); toast.show(qt.QPixmap.new(), "script toast")')
     env["WINGHEX_MODE_TOAST"] = str(toast_script)
     run(["--script"], mode="script", files=0)
     env["WINGHEX_MODE_TOAST_PARENTLESS"] = "1"

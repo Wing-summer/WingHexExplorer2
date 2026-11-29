@@ -19,7 +19,12 @@ else()
 endif()
 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(PROJECT_VERSION "2.3.8")
+set(WINGHEX_PACKAGE_VERSION "" CACHE STRING "Version to embed in release packages")
+set(PROJECT_VERSION "3.0.0")
+if(WINGHEX_PACKAGE_VERSION)
+    set(PROJECT_VERSION "${WINGHEX_PACKAGE_VERSION}")
+endif()
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" WINGHEX_BUNDLE_VERSION "${PROJECT_VERSION}")
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO TRUE)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE)
@@ -595,21 +600,12 @@ foreach(TS_FILE IN LISTS TS_FILES)
     set_source_files_properties(${TS_FILE} PROPERTIES OUTPUT_LOCATION ${QM_DIR})
 endforeach()
 
-set(TRANSLATION_PATH
-    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/QConsoleWidget
-    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/QHexView
-    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/Qt-Advanced-Docking-System/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/QWingRibbon
-    ${CMAKE_CURRENT_SOURCE_DIR}/src)
-
-qt_create_translation(QM_FILES ${TRANSLATION_PATH} ${TS_FILES} OPTIONS
-                      -no-obsolete)
-
-set(LANG_SRC "${CMAKE_CURRENT_SOURCE_DIR}/lang")
-set(LANG_DEST "${CMAKE_CURRENT_BINARY_DIR}/.tmp/lang")
+# Compile the checked-in catalogs without updating tracked sources during a build.
+qt_add_translation(QM_FILES ${TS_FILES})
 set(LANG_TARGETS "")
 
 set(LANG_PAK_NAME "winghex_tr.pak")
+set(LANG_SOURCE_FILES about.md)
 add_definitions(-DLANG_PAK_NAME="${LANG_PAK_NAME}")
 
 foreach(TS_FILE IN LISTS TS_FILES)
@@ -617,35 +613,33 @@ foreach(TS_FILE IN LISTS TS_FILES)
     get_filename_component(LANG_NAME "${TS_DIR}" NAME)
     set(QM_DIR "${CMAKE_CURRENT_BINARY_DIR}/.tmp/${TS_DIR}")
     set(QM_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/${TS_DIR}")
-    set(LANG_NEED_COPY_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/${TS_DIR}")
-    set(LANG_NEED_COPY "${LANG_NEED_COPY_PREFIX}/about.md")
+    set(LANG_QM_NAME "winghex_${LANG_NAME}.qm")
+    set(LANG_PAK "${QM_OUT_DIR}/${LANG_PAK_NAME}")
+    set(LANG_COMPRESS_CONTENT ${LANG_SOURCE_FILES} "${LANG_QM_NAME}")
+    set(LANG_SOURCE_PATHS ${LANG_SOURCE_FILES})
+    list(TRANSFORM LANG_SOURCE_PATHS PREPEND
+         "${CMAKE_CURRENT_SOURCE_DIR}/${TS_DIR}/")
 
-    add_custom_target(
-        copy_lang_files_${LANG_NAME}
-        COMMAND ${CMAKE_COMMAND} -E copy ${LANG_NEED_COPY} ${QM_DIR}
-        COMMENT "Copying files to ${LANG_DEST}")
-
-    set(LANG_PAK "${QM_DIR}/${LANG_PAK_NAME}")
-
-    set(LANG_COMPRESS_CONTENT "about.md" "winghex_${LANG_NAME}.qm")
-
-    add_custom_target(
-        pak_lang_files_${LANG_NAME}
-        COMMAND ${CMAKE_COMMAND} -E tar cf ${LANG_PAK_NAME} --format=zip
+    add_custom_command(
+        OUTPUT "${LANG_PAK}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${LANG_SOURCE_PATHS}
+                "${QM_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E tar cf "${LANG_PAK}" --format=zip
                 ${LANG_COMPRESS_CONTENT}
         WORKING_DIRECTORY "${QM_DIR}"
-        COMMENT "Compressing ${TS_FILE} into ${LANG_PAK_NAME}"
-        DEPENDS ${QM_FILES} copy_lang_files_${LANG_NAME})
+        DEPENDS "${QM_DIR}/${LANG_QM_NAME}" ${LANG_SOURCE_PATHS}
+        COMMENT "Packaging ${LANG_NAME} translations"
+        VERBATIM)
 
-    set(TARGET_NAME "langgen_${LANG_NAME}")
-    add_custom_target(
-        ${TARGET_NAME}
-        COMMAND ${CMAKE_COMMAND} -E copy ${LANG_PAK_NAME} ${QM_OUT_DIR}
-        WORKING_DIRECTORY "${QM_DIR}"
-        COMMENT "Copy ${TS_FILE} into ${LANG_PAK_NAME}"
-        DEPENDS pak_lang_files_${LANG_NAME})
+    if(APPLE)
+        set(LANG_INSTALL_DIR "WingHexExplorer2.app/Contents/MacOS/${TS_DIR}")
+    else()
+        set(LANG_INSTALL_DIR "${TS_DIR}")
+    endif()
+    install(FILES "${LANG_PAK}" DESTINATION "${LANG_INSTALL_DIR}"
+            COMPONENT WingHexPayload)
 
-    list(APPEND LANG_TARGETS ${TARGET_NAME})
+    list(APPEND LANG_TARGETS "${LANG_PAK}")
 endforeach()
 
 add_custom_target(post_build_tasks ALL DEPENDS ${LANG_TARGETS})
@@ -730,6 +724,11 @@ if(WINGHEX_USE_FRAMELESS)
     target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE QWKCore QWKWidgets)
 endif()
 
+if(APPLE)
+    set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES
+                          INSTALL_RPATH "@executable_path/../Frameworks")
+endif()
+
 if(WIN32)
     target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::AxContainer)
 endif()
@@ -752,9 +751,9 @@ target_include_directories(
 
 set_target_properties(
     WingHexExplorer2
-    PROPERTIES ${BUNDLE_ID_OPTION} MACOSX_BUNDLE_BUNDLE_VERSION
-               ${PROJECT_VERSION} MACOSX_BUNDLE_SHORT_VERSION_STRING
-               ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR} MACOSX_BUNDLE
+    PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER com.wingsummer.winghexexplorer2
+               MACOSX_BUNDLE_BUNDLE_VERSION ${WINGHEX_BUNDLE_VERSION}
+               MACOSX_BUNDLE_SHORT_VERSION_STRING ${WINGHEX_BUNDLE_VERSION} MACOSX_BUNDLE
                TRUE WIN32_EXECUTABLE
                TRUE)
 
@@ -764,8 +763,9 @@ add_dependencies(WingHexExplorer2 post_build_tasks build-time-make-directory)
 
 install(
     TARGETS WingHexExplorer2
-    BUNDLE DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_PREFIX})
+    BUNDLE DESTINATION . COMPONENT WingHexPayload
+    RUNTIME DESTINATION . COMPONENT WingHexPayload)
+
 
 # Generate the deployment script.
 qt6_generate_deploy_app_script(TARGET WingHexExplorer2 OUTPUT_SCRIPT
@@ -775,6 +775,9 @@ qt6_generate_deploy_app_script(TARGET WingHexExplorer2 OUTPUT_SCRIPT
 install(SCRIPT ${deploy_script})
 
 add_subdirectory(WingPlugin)
+install(TARGETS WingPlugin
+        RUNTIME DESTINATION . COMPONENT WingHexPayload
+        LIBRARY DESTINATION lib COMPONENT WingHexPayload)
 
 set(WINGLUAUQT_SOURCE_DIR "3rdparty/WingLuauQt" CACHE STRING "WingLuauQt source directory")
 set(WINGHEX_BINDINGS_GENERATION_CONFIG "codegen/generation.json" CACHE STRING "Binding generation configuration")
@@ -804,7 +807,6 @@ wingluauqt_deploy_modules(
     GENERATOR tools/luaulib_codegen.py
     DEPLOY_DIR "${WINGHEX_LUAULIB_DEPLOY_DIR}"
     PATH_DEFINE WINGHEX_LUAULIB_DIR
-    PUBLIC_MODULES hexdoc
     EXTRA_FILES src/luau/modules/hexdoc.luau
                 "${_binding_output_dir}/generated/hexdoc_api.luau")
 

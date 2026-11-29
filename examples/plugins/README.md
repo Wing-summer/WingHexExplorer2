@@ -15,7 +15,7 @@ Open and run `hello/hello.wluaproj` in the script editor. The host adds the **By
 ```lua
 local qt = require("@b/qt")
 local ok, result = service.invoke_service(
-    "LuauByteInspector", "byte_summary", qt.QMetaType(qt.QMetaType.Type.QVariant), {"A\0B"})
+    "LuauByteInspector", "byte_summary", qt.QMetaType.new(qt.QMetaType.Type.QVariant), {"A\0B"})
 assert(ok)
 print(result)
 ```

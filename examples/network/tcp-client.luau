@@ -1,5 +1,5 @@
 local network = require("@network")
-local socket = network.tcp_socket()
+local socket = network.tcp_socket.new()
 local done = false
 socket:connect("connected", function()
     socket:write("hello\0tool")

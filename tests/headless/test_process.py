@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix="wing-oneshot-") as directory:
     run('require("@b/host")', code=8)
     for module in ["qt", "dialogs", "toast", "clipboard"]:
         run(f'require("@b/{module}")', code=8)
-    run('assert(filesystem.dir("."):exists()); require("@b/network"); require("@b/cffi")')
+    run('assert(filesystem.dir.new("."):exists()); require("@b/network"); require("@b/cffi")')
     run('local io = require("@b/_plugin_device_io"); '
         'assert(require("@b/_plugin_device_types").IODevice); '
         'assert(require("@b/_plugin_paint").PaintContext); '

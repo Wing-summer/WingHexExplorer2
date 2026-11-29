@@ -76,7 +76,7 @@ def main():
             # Require again after both tasks are resident to exercise callbacks
             # with interleaved repository navigation on the shared runtime.
             main_file.write_text(
-                "local core = require('@b/core')\nlocal timer = core.timer()\n"
+                "local core = require('@b/core')\nlocal timer = core.timer.new()\n"
                 "timer:set_single_shot(true)\ntimer:connect('timeout', function()\n"
                 f"assert(require('@value') == {index})\n"
                 "assert(not pcall(require, '@outside'))\n"

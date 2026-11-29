@@ -255,7 +255,7 @@ function P:init()
     plugin.task.spawn(function()
         local qt = require("@b/qt")
         assert(qt.QPushButton, "missing QPushButton: " .. tostring(qt) .. " QWidget=" .. tostring(qt.QWidget) .. " QString=" .. tostring(qt.QString))
-        self.button = qt.QPushButton()
+        self.button = qt.QPushButton.new()
         self.signals = 0
         self.button:connect("clicked", function() self.signals += 1 end)
         self.ran += 1; coroutine.yield(); self.ran += 1
@@ -486,7 +486,7 @@ assert(require("./modules/source") == source)
 local plugin = require("@b/plugin")
 assert(tostring(plugin.i18n.tr("Original")) == "Translated")
 local qt = require("@b/qt")
-local resource = qt.QFile(plugin.resources.path("resources/value.txt"))
+local resource = qt.QFile.new(plugin.resources.path("resources/value.txt"))
 assert(resource:open(1))
 assert(resource:read_all() == plugin.resources.read("resources/value.txt"))
 resource:close()
@@ -711,7 +711,7 @@ return 42
                     "Hover over host.StandardIcon.Script is not number");
             document.setPlainText(
                 QStringLiteral("local qt = require(\"@b/qt\")\n"
-                               "return qt.QToolButton()\n"));
+                               "return qt.QToolButton.new()\n"));
             server.onUpdateDocument(uri, &document);
             const auto toolButtonHover = server.hover({uri, {1, 13}}, nullptr);
             require(toolButtonHover && toolButtonHover->contents.value.contains(

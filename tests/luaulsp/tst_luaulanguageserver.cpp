@@ -1250,6 +1250,25 @@ static void testGeneratedBindings() {
         definitions.filePath(model.value("symbol_catalog").toString());
     options.pluginDefinitionFiles.append(
         QStringLiteral(":/resources/TestPlugin/script/testplugin.d.luau"));
+    using NativeSymbol = WingScriptBind::ScriptSymbol;
+    options.pluginSymbols = {
+        {"plugin-test", {}, "TestPlugin", NativeSymbol::Kind::Module, {}},
+        {"plugin-class",
+         "plugin-test",
+         "TestObj",
+         NativeSymbol::Kind::Class,
+         {}},
+        {"plugin-class/new",
+         "plugin-class",
+         "new",
+         NativeSymbol::Kind::Function,
+         {}},
+        {"plugin-class/getV",
+         "plugin-class",
+         "getV",
+         NativeSymbol::Kind::Function,
+         {}},
+    };
     LuauLanguageServer server;
     QElapsedTimer timer;
     timer.start();
@@ -1274,6 +1293,8 @@ static void testGeneratedBindings() {
     const auto roots = server.builtinSymbols();
     bool foundQt = false;
     bool foundFfiInstance = false;
+    bool foundPluginConstructor = false;
+    bool foundPluginMethod = false;
     for (const auto &root : roots) {
         require(!root.item.label.startsWith(QLatin1Char('_')),
                 "private builtin leaked into object tree");
@@ -1281,6 +1302,22 @@ static void testGeneratedBindings() {
             for (const auto &child : server.symbolChildren(root)) {
                 if (child.item.label == QLatin1String("Instance")) {
                     foundFfiInstance = !server.symbolChildren(child).isEmpty();
+                }
+            }
+        }
+        if (root.item.label == QLatin1String("TestPlugin")) {
+            for (const auto &child : server.symbolChildren(root)) {
+                if (child.item.label != QLatin1String("TestObj")) {
+                    continue;
+                }
+                for (const auto &member : server.symbolChildren(child)) {
+                    foundPluginConstructor |=
+                        member.item.label == QLatin1String("new") &&
+                        member.overloads.size() == 2;
+                    foundPluginMethod |=
+                        member.item.label == QLatin1String("getV") &&
+                        member.fullDeclaration.contains(
+                            QStringLiteral("number"));
                 }
             }
         }
@@ -1312,6 +1349,8 @@ static void testGeneratedBindings() {
     }
     require(foundQt, "required Qt module root missing");
     require(foundFfiInstance, "FFI instance type absent from lazy catalog");
+    require(foundPluginConstructor && foundPluginMethod,
+            "native plugin class lost constructor or instance declarations");
     std::cout << "Catalog roots and Qt branch: " << timer.elapsed() << "ms\n";
     QTemporaryDir directory;
     const auto uri = QUrl::fromLocalFile(directory.filePath("main.luau"));
@@ -1327,21 +1366,21 @@ static void testGeneratedBindings() {
     const QString source = QStringLiteral(
         "--!strict\nlocal qt = require(\"@qt\")\nlocal text = "
         "ustring(\"中文\")\nlocal calendar = "
-        "qt.QCalendar(qt.QCalendar.System.Gregorian)\nlocal valid = "
-        "calendar:is_gregorian()\nlocal dialog = qt.QDialog()\nlocal "
+        "qt.QCalendar.new(qt.QCalendar.System.Gregorian)\nlocal valid = "
+        "calendar:is_gregorian()\nlocal dialog = qt.QDialog.new()\nlocal "
         "ffi = require(\"@cffi\").new()\nlocal size = "
         "ffi.sizeof(\"int\")\nprint(text, dialog, size, valid)\n"
         "local literal: \"_qt_QWidget\" = \"_qt_QWidget\"\nprint(literal)\n"
         "local widget = "
         "qt.load_ui_widget_file(\"fixture.ui\")\nprint(widget)\n"
-        "local value: number = TestPlugin.TestObj(uint64(7)):getV()\n"
+        "local value: number = TestPlugin.TestObj.new(uint64(7)):getV()\n"
         "local sum: number = TestPlugin.testAdd(2, int64(3))\n"
         "local echoed: string = TestPlugin.definition_echo('probe')\n"
-        "local image = qt.QImage(8, 8, qt.QImage.Format.Format_ARGB32)\n"
+        "local image = qt.QImage.new(8, 8, qt.QImage.Format.Format_ARGB32)\n"
         "local result, missing, rendered = qt.QPainter.use(image, "
         "function(painter, red: number): (number, nil, boolean)\n"
         "    painter:set_render_hint(qt.QPainter.RenderHint.Antialiasing)\n"
-        "    painter:fill_rect(0, 0, 8, 8, color(red, 0, 0))\n"
+        "    painter:fill_rect(0, 0, 8, 8, color.new(red, 0, 0))\n"
         "    return red, nil, painter:is_active()\n"
         "end, 255)\n"
         "local channel: number = result\n"
@@ -1354,27 +1393,27 @@ static void testGeneratedBindings() {
         "local numeric_left = 2 + uint64(\"9007199254740993\")\n"
         "local compared = int64(-1) < uint64(\"18446744073709551615\")\n"
         "print(numeric_left, compared)\n"
-        "local fs_file = filesystem.file(\"fixture.bin\")\n"
-        "local fs_info = filesystem.fileinfo(\"fixture.bin\")\n"
-        "local fs_dir = filesystem.dir(\".\")\n"
+        "local fs_file = filesystem.file.new(\"fixture.bin\")\n"
+        "local fs_info = filesystem.fileinfo.new(\"fixture.bin\")\n"
+        "local fs_dir = filesystem.dir.new(\".\")\n"
         "local fs_size: number | typeof(int64(0)) = fs_info:size()\n"
         "local fs_opened = "
         "fs_file:open(filesystem.file.OpenModeFlag.ReadOnly)\n"
         "local fs_written: number | typeof(int64(0)) = "
-        "fs_file:write(bytearray(\"data\"))\n"
+        "fs_file:write(bytearray.new(\"data\"))\n"
         "local fs_raw_written: number | typeof(int64(0)) = "
         "fs_file:write(\"data\")\n"
         "local fs_entries = fs_dir:entry_info_list({\"*.bin\"})\n"
         "print(fs_size, fs_opened, fs_written, fs_raw_written, fs_entries, "
         "fs_dir:exists())\n"
         "local net = require(\"@network\")\n"
-        "local socket = net.tcp_socket()\n"
+        "local socket = net.tcp_socket.new()\n"
         "socket:connect(\"state_changed\", function(state: number) "
         "print(state) end)\n"
         "local net_written: number | typeof(int64(0)) = "
         "socket:write(\"data\")\n"
-        "local address = net.host_address(\"127.0.0.1\")\n"
-        "local ssl_server = net.ssl_server()\n"
+        "local address = net.host_address.new(\"127.0.0.1\")\n"
+        "local ssl_server = net.ssl_server.new()\n"
         "local secure_peer = ssl_server:next_pending_connection()\n"
         "if secure_peer then print(secure_peer:is_encrypted()) end\n"
         "print(socket, address, net_written)\n"
@@ -1398,7 +1437,7 @@ local view: plugin.WingViewFactory = {
     id = "view",
     name = "View",
     create = function()
-        local label = qt.QLabel("Title")
+        local label = qt.QLabel.new("Title")
         return {
             widget = label,
             load_state = function(_, state: string | bytearray)
@@ -1464,7 +1503,21 @@ return view
                 uiSignature->signatures.front().label.contains("qt.QWidget") &&
                 !uiSignature->signatures.front().label.contains("_qt_"),
             "signature help exposes internal type names");
+    const auto constructorSignature = server.signatureHelp(
+        {uri, positionOf(source, "qt.QImage.new(", 14)}, nullptr);
+    require(constructorSignature && !constructorSignature->signatures.empty() &&
+                constructorSignature->signatures.front().label.contains(
+                    "qt.QImage"),
+            "generated constructor signature lost the public return type");
     std::cout << "Required Qt and cffi analysis: " << timer.elapsed() << "ms\n";
+    document.setPlainText(source + "\nqt.QImage.\n");
+    server.onUpdateDocument(uri, &document);
+    const auto classCompletion = server.completion(
+        {uri, positionOf(document.toPlainText(), "qt.QImage.\n", 10),
+         std::nullopt},
+        nullptr);
+    require(hasCompletion(classCompletion, "new"),
+            "generated class completion omitted new");
     document.setPlainText(source + "\ndialog.\n");
     server.onUpdateDocument(uri, &document);
     const auto completion = server.completion(

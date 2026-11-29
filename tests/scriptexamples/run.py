@@ -161,7 +161,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='wing-examples-') as tmp:
         work = Path(tmp)
         shutil.copytree(ROOT / 'examples' / 'file-structure' / 'lib', work / 'lib')
-        generate(ROOT / 'luaulib', work / 'stdlib', ROOT / 'WingPlugin/wingplugin_global.h')
+        generate(ROOT / 'luaulib', work / 'stdlib')
         (work / 'stdlib/env.luau').write_text('return { locale = "en_US" }\n')
         (work / '.luaurc').write_text(json.dumps({'aliases': {'s': './stdlib'}}))
         chunks = ['local Binary = require("@s/binaryreader")',

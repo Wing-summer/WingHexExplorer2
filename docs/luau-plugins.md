@@ -30,9 +30,9 @@ Both plugin kinds import their VM's API with `require("@b/plugin")`. Add `local 
 
 Use `assert(plugin.Plugin)` for ordinary plugins and `assert(plugin.DevicePlugin)` for device plugins. The assertion narrows the module type to the base class provided by the current VM. Plain tables and custom metatables are also accepted. The host passes `self`, including for inherited methods. `new` creates an instance; only the host invokes initialization. Name and comment methods are required. Callback references are resolved after entry execution and then fixed; business fields remain mutable.
 
-多个回调共享实例字段时，可定义一个状态类型，用 `function Plugin.init(self: State)` 显式声明接收者。Luau 的冒号方法会为每个方法分别推断 `self`。对于 Qt 控件，`typeof(qt.QToolButton())` 直接引用绑定提供的构造结果类型。参见 [Ribbon 插件示例](../examples/luau-project/plugin/main.luau)。
+多个回调共享实例字段时，可定义一个状态类型，用 `function Plugin.init(self: State)` 显式声明接收者。Luau 的冒号方法会为每个方法分别推断 `self`。对于 Qt 控件，`typeof(qt.QToolButton.new())` 直接引用绑定提供的构造结果类型。参见 [Ribbon 插件示例](../examples/luau-project/plugin/main.luau)。
 
-For state shared across callbacks, define a state type and annotate the receiver with `function Plugin.init(self: State)`. Luau infers the receiver of each colon method independently. Use `typeof(qt.QToolButton())` to reference the constructor's return type from the Qt binding. See the [Ribbon plugin example](../examples/luau-project/plugin/main.luau).
+For state shared across callbacks, define a state type and annotate the receiver with `function Plugin.init(self: State)`. Luau infers the receiver of each colon method independently. Use `typeof(qt.QToolButton.new())` to reference the constructor's return type from the Qt binding. See the [Ribbon plugin example](../examples/luau-project/plugin/main.luau).
 
 每插件独立 VM 和模块缓存，运行在 GUI 线程。初始化、关闭确认、UI 注册、绘制及设备回调不可 yield。`plugin.task.spawn(function() ... end)` 创建受管理任务，允许主动 yield，卸载时取消。无返回值事件排队，光标和选区事件合并待处理值，文件事件保持顺序。同步重入被拒绝；未捕获错误会停用插件；不设置脚本执行时限。
 

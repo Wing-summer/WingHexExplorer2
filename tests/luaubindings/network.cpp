@@ -150,13 +150,13 @@ assert(network == nil and qt == nil)
 N = require('@network')
 assert(N == require('@b/network'))
 assert(network == nil and qt == nil)
-assert(not pcall(N.abstract_socket))
+assert(N.abstract_socket.new == nil)
 assert(N.ssl.SslProtocol ~= nil)
-assert(N.host_address(N.host_address.SpecialAddress.LocalHost):is_loopback())
-assert(N.host_address(2130706433):to_string() == '127.0.0.1')
+assert(N.host_address.new(N.host_address.SpecialAddress.LocalHost):is_loopback())
+assert(N.host_address.new(2130706433):to_string() == '127.0.0.1')
 T = { data = 'A' .. string.char(0) .. string.char(255) .. 'B', states = {}, reads = 0 }
-T.server = N.tcp_server()
-assert(T.server:listen(N.host_address(N.host_address.SpecialAddress.LocalHost), 0), T.server:error_string())
+T.server = N.tcp_server.new()
+assert(T.server:listen(N.host_address.new(N.host_address.SpecialAddress.LocalHost), 0), T.server:error_string())
 T.server:connect('new_connection', function()
     T.peer = T.server:next_pending_connection()
     T.peer:connect('ready_read', function()
@@ -164,7 +164,7 @@ T.server:connect('new_connection', function()
         T.received = (T.received or '') .. T.peer:read_all()
     end)
 end)
-T.client = N.tcp_socket()
+T.client = N.tcp_socket.new()
 T.client:connect('state_changed', function(state) table.insert(T.states, state) end)
 T.client:connect('bytesWritten(qint64)', function(count) T.bytes = tostring(count) end)
 T.client:connect_to_host('127.0.0.1', T.server:server_port())
@@ -206,13 +206,13 @@ T.client:flush()
     run(L, QStringLiteral(R"LUA(
 assert(#T.states >= 1 and type(T.states[1]) == 'number')
 assert(T.reads >= 1)
-T.udp_receiver = N.udp_socket()
-assert(T.udp_receiver:bind(N.host_address(N.host_address.SpecialAddress.LocalHost), 0))
+T.udp_receiver = N.udp_socket.new()
+assert(T.udp_receiver:bind(N.host_address.new(N.host_address.SpecialAddress.LocalHost), 0))
 T.udp_receiver:connect('ready_read', function() T.error_seen = true; error('expected network callback error') end)
 T.udp_receiver:connect('ready_read', function() T.yield_seen = true; coroutine.yield() end)
 T.udp_receiver:connect('ready_read', function() T.after_error = true end)
-T.udp_sender = N.udp_socket()
-assert(tostring(T.udp_sender:write_datagram(T.data, N.host_address('127.0.0.1'), T.udp_receiver:local_port())) == '4')
+T.udp_sender = N.udp_socket.new()
+assert(tostring(T.udp_sender:write_datagram(T.data, N.host_address.new('127.0.0.1'), T.udp_receiver:local_port())) == '4')
 )LUA"));
     waitFor(L, QStringLiteral("T.after_error == true and T.error_seen == true "
                               "and T.yield_seen == true and "
@@ -222,10 +222,10 @@ local packet = T.udp_receiver:receive_datagram()
 assert(packet:is_valid() and packet:data() == T.data)
 assert(packet:sender_port() == T.udp_sender:local_port())
 assert(packet:sender_address():to_string() ~= '')
-T.local_server = N.local_server()
-T.local_client = N.local_socket()
+T.local_server = N.local_server.new()
+T.local_client = N.local_socket.new()
 assert(T.local_server:listen(_network_local_name))
-local duplicate = N.local_server()
+local duplicate = N.local_server.new()
 assert(not duplicate:listen(_network_local_name))
 T.local_client:connect_to_server(_network_local_name)
 assert(T.local_client:wait_for_connected(1000))
@@ -233,7 +233,7 @@ assert(T.local_client:wait_for_connected(1000))
     waitFor(L, QStringLiteral("T.local_server:has_pending_connections()"));
     run(L, QStringLiteral(R"LUA(
 T.local_peer = T.local_server:next_pending_connection()
-assert(tostring(T.local_client:write(bytearray(T.data))) == '4')
+assert(tostring(T.local_client:write(bytearray.new(T.data))) == '4')
 T.local_client:flush()
 )LUA"));
     waitFor(L,
@@ -252,21 +252,21 @@ assert(qt.QHostAddress == N.host_address)
     }
     if (QSslSocket::supportsSsl()) {
         run(L, QStringLiteral(R"LUA(
-local certificate = N.ssl_certificate(_network_certificate)
-local key = N.ssl_key(_network_key, N.ssl.KeyAlgorithm.Rsa)
+local certificate = N.ssl_certificate.new(_network_certificate)
+local key = N.ssl_key.new(_network_key, N.ssl.KeyAlgorithm.Rsa)
 assert(not certificate:is_null() and not key:is_null())
 local server_config = N.ssl_configuration.default_configuration()
 server_config:set_local_certificate(certificate)
 server_config:set_private_key(key)
-T.tls_server = N.ssl_server()
+T.tls_server = N.ssl_server.new()
 T.tls_server:set_ssl_configuration(server_config)
-assert(T.tls_server:listen(N.host_address('127.0.0.1'), 0))
+assert(T.tls_server:listen(N.host_address.new('127.0.0.1'), 0))
 T.tls_server:connect('pending_connection_available', function()
     T.tls_peer = T.tls_server:next_pending_connection()
     assert(T.tls_peer:is_encrypted(), 'TLS accept lost its native type')
     T.tls_peer:connect('ready_read', function() T.tls_data = T.tls_peer:read_all() end)
 end)
-T.tls_client = N.ssl_socket()
+T.tls_client = N.ssl_socket.new()
 local client_config = N.ssl_configuration.default_configuration()
 client_config:set_ca_certificates({certificate})
 assert(not pcall(function() client_config:set_ca_certificates({[2] = certificate}) end))
@@ -283,7 +283,7 @@ T.tls_client:connect_to_host_encrypted('127.0.0.1', T.tls_server:server_port())
                               "'4'); T.tls_client:flush()"));
         waitFor(L, QStringLiteral("T.tls_data == T.data"));
         run(L, QStringLiteral(R"LUA(
-T.bad_tls = N.ssl_socket()
+T.bad_tls = N.ssl_socket.new()
 T.bad_tls:connect('ssl_errors', function(errors)
     T.tls_errors = errors
 end)
@@ -318,15 +318,15 @@ T.bad_tls:connect_to_host_encrypted('127.0.0.1', T.tls_server:server_port())
     lua_setthreaddata(waiting, &firstContext);
     const auto bytecode = Luau::compile(R"LUA(
 local network = require('@network')
-T.yield_socket = network.udp_socket()
-assert(T.yield_socket:bind(network.host_address('127.0.0.1'), 0))
+T.yield_socket = network.udp_socket.new()
+assert(T.yield_socket:bind(network.host_address.new('127.0.0.1'), 0))
 T.yield_socket:connect('ready_read', function()
     while T.yield_socket:has_pending_datagrams() do
         T.yield_received = T.yield_socket:receive_datagram():data()
     end
-    T.from_callback = network.tcp_socket()
+    T.from_callback = network.tcp_socket.new()
 end)
-assert(tostring(T.yield_socket:write_datagram(T.data, network.host_address('127.0.0.1'), T.yield_socket:local_port())) == '4')
+assert(tostring(T.yield_socket:write_datagram(T.data, network.host_address.new('127.0.0.1'), T.yield_socket:local_port())) == '4')
 coroutine.yield('paused')
 assert(T.yield_received == T.data)
 return 'done'
@@ -357,7 +357,7 @@ return 'done'
     const auto otherRef = lua_ref(L, -1);
     lua_pop(L, 1);
     lua_setthreaddata(other, &secondContext);
-    run(other, QStringLiteral("OtherSocket = N.tcp_socket()"));
+    run(other, QStringLiteral("OtherSocket = N.tcp_socket.new()"));
     run(L, QStringLiteral(
                "T.states_before_close = #T.states; "
                "T.client:disconnect_from_host(); T.local_server:close()"));

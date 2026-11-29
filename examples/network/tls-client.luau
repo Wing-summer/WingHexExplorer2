@@ -1,6 +1,6 @@
 local network = require("@network")
 assert(network.ssl_socket.supports_ssl(), "No TLS backend")
-local socket = network.ssl_socket()
+local socket = network.ssl_socket.new()
 local done = false
 socket:connect("encrypted", function()
     socket:write("hello\0tls")

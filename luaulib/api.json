@@ -25,7 +25,7 @@
   },
   "ribbon": {
     "doc": "Construct plugin Ribbon tabs, button groups, and buttons. / 构建插件 Ribbon 标签页、按钮组和按钮。",
-    "types": "local qt = require(\"@b/qt\")\nlocal host = require(\"@b/winghex\")\nexport type ToolButton = typeof(qt.QToolButton())\nexport type ButtonOptions = { icon: (host.Icon | number)?, tooltip: string?, shortcut: string? }\nexport type ToolBox = { name: string, tools: {ToolButton} }\nexport type RibbonToolBox = { category: string, display_name: string, toolboxes: {ToolBox} }\nexport type Categories = { File: string, Edit: string, View: string, Script: string, Plugin: string, Settings: string, About: string }",
+    "types": "local qt = require(\"@b/qt\")\nlocal host = require(\"@b/winghex\")\nexport type ToolButton = typeof(qt.QToolButton.new())\nexport type ButtonOptions = { icon: (host.Icon | number)?, tooltip: string?, shortcut: string? }\nexport type ToolBox = { name: string, tools: {ToolButton} }\nexport type RibbonToolBox = { category: string, display_name: string, toolboxes: {ToolBox} }\nexport type Categories = { File: string, Edit: string, View: string, Script: string, Plugin: string, Settings: string, About: string }",
     "exports": {
       "Category": "Categories",
       "create_tool_button": "(text: string, on_clicked: (() -> ())?, options: ButtonOptions?) -> ToolButton",
@@ -35,7 +35,7 @@
   },
   "dock": {
     "doc": "Construct a plugin dock widget description. / 构建插件停靠窗口描述。",
-    "types": "local qt = require(\"@b/qt\")\nexport type Widget = typeof(qt.QWidget())\nexport type DockWidget = { id: string, name: string, widget: Widget, area: number? }\nexport type Areas = { None: number, Left: number, Right: number, Top: number, Bottom: number }",
+    "types": "local qt = require(\"@b/qt\")\nexport type Widget = typeof(qt.QWidget.new())\nexport type DockWidget = { id: string, name: string, widget: Widget, area: number? }\nexport type Areas = { None: number, Left: number, Right: number, Top: number, Bottom: number }",
     "exports": {
       "Area": "Areas",
       "create_dock_widget": "((id: string, widget: Widget, area: number?) -> DockWidget) & ((id: string, name: string, widget: Widget, area: number?) -> DockWidget)"
@@ -135,7 +135,7 @@
       "file_url": "(filename: string | ustring) -> _qt_QUrl",
       "device_url": "(extension: string | ustring, filename: string | ustring) -> _qt_QUrl",
       "workspace_url": "(filename: string | ustring) -> _qt_QUrl",
-      "release_socket_on_disconnect": "(socket: typeof(network.tcp_socket())) -> ()",
+      "release_socket_on_disconnect": "(socket: typeof(network.tcp_socket.new())) -> ()",
       "bundle": "bundle.Module",
       "guiAvailable": "boolean"
     }

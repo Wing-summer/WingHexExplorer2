@@ -18,13 +18,15 @@ declare TestPlugin: {
     createTestShareMem: (name: TestPluginText) -> boolean,
     destoryTestShareMem: () -> boolean,
     printLogTestSharedMemData: () -> (),
-    colorTable: () -> {typeof(color())},
-    colorTableNew: () -> {typeof(color())},
+    colorTable: () -> {typeof(color.new())},
+    colorTableNew: () -> {typeof(color.new())},
     setPluginMetaTestEnabled: (enabled: boolean) -> (),
     pluginMetaTestEnabled: () -> boolean,
     testCrash: () -> (),
     testAdd: (left: TestPluginNumeric, right: TestPluginNumeric) -> number,
     definition_echo: ((value: TestPluginNumeric) -> number) & ((value: TestPluginText) -> string),
     raiseScriptException: () -> (),
-    TestObj: (() -> TestPluginObject) & ((value: TestPluginNumeric) -> TestPluginObject),
+    TestObj: {
+        new: (() -> TestPluginObject) & ((value: TestPluginNumeric) -> TestPluginObject),
+    },
 }

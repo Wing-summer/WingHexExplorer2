@@ -47,10 +47,10 @@ function Http.serve(server, options)
     assert(address == "127.0.0.1" or address == "::1", "MCP transport currently supports loopback listening only")
     assert(type(port) == "number" and port >= 0 and port <= 65535 and port % 1 == 0, "Invalid MCP port")
     assert(limit > 0 and limit % 1 == 0 and maximum > 0 and maximum % 1 == 0, "Invalid MCP limits")
-    local listener = network.tcp_server()
-    assert(listener:listen(network.host_address(address), port), tostring(listener:error_string()))
+    local listener = network.tcp_server.new()
+    assert(listener:listen(network.host_address.new(address), port), tostring(listener:error_string()))
     local sockets, count, running, ticks = {}, 0, true, 0
-    local timer = core.timer()
+    local timer = core.timer.new()
     local transport = { port = listener:server_port(), host = address, path = path }
     local function finish(socket)
         if sockets[socket] then sockets[socket] = nil; count -= 1 end

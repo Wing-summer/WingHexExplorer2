@@ -270,7 +270,7 @@ end
 function Demo:init()
     self.count = 0
     self.ready = 0
-    self.button = qt.QToolButton()
+    self.button = qt.QToolButton.new()
     self.button:set_text("Development action")
     self.button:connect("clicked", function()
         local module = require("./module")
@@ -283,18 +283,18 @@ function Demo:registered_ribbon_tools()
         toolboxes={{name="Probe", tools={self.button}}}}}
 end
 function Demo:registered_dock_widgets()
-    return {{id="DevelopmentPanel", name="Development panel", widget=qt.QWidget()}}
+    return {{id="DevelopmentPanel", name="Development panel", widget=qt.QWidget.new()}}
 end
 function Demo:registered_setting_pages()
     return {{id="DevelopmentSettings", name="Development settings", show_in_ribbon=true,
-        widget=qt.QWidget()}}
+        widget=qt.QWidget.new()}}
 end
 function Demo:registered_editor_view_widgets()
     return {{id="DevelopmentView", name="Development view",
-        create=function() return {widget=qt.QWidget()} end}}
+        create=function() return {widget=qt.QWidget.new()} end}}
 end
 function Demo:registered_hex_context_menu()
-    local menu = qt.QMenu()
+    local menu = qt.QMenu.new()
     menu:set_title("Development menu")
     return menu
 end
@@ -572,7 +572,7 @@ return Demo:new()
     runConsole(R"(
 local qt = require("@b/qt")
 local ok, result = service.invoke_service(
-    "LuauByteInspector", "byte_summary", qt.QMetaType(qt.QMetaType.Type.QVariant), {"A\0B"})
+    "LuauByteInspector", "byte_summary", qt.QMetaType.new(qt.QMetaType.Type.QVariant), {"A\0B"})
 assert(ok, "byte_summary invocation failed")
 assert(result.length == 3 and result.zeros == 1, "byte_summary returned unexpected values")
 )");
@@ -586,7 +586,7 @@ assert(result.length == 3 and result.zeros == 1, "byte_summary returned unexpect
 local qt = require("@b/qt")
 assert(not service.exists_service_host("LuauByteInspector"))
 local ok = service.invoke_service(
-    "LuauByteInspector", "byte_summary", qt.QMetaType(qt.QMetaType.Type.QVariant), {"A"})
+    "LuauByteInspector", "byte_summary", qt.QMetaType.new(qt.QMetaType.Type.QVariant), {"A"})
 assert(not ok)
 )");
 

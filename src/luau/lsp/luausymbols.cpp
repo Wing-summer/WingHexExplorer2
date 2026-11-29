@@ -86,6 +86,22 @@ static Luau::TypeId symbolInstanceType(Luau::TypeId type) {
     return type;
 }
 
+static Luau::TypeId symbolClassInstanceType(Luau::TypeId type) {
+    type = Luau::follow(type);
+    if (Luau::get<Luau::TableType>(type) ||
+        Luau::get<Luau::MetatableType>(type)) {
+        const auto properties = LuauLsp::lookupProp(type, "new");
+        if (!properties.empty() && properties.front().property.readTy) {
+            const auto constructor = *properties.front().property.readTy;
+            const auto instance = symbolInstanceType(constructor);
+            if (instance != Luau::follow(constructor)) {
+                return instance;
+            }
+        }
+    }
+    return symbolInstanceType(type);
+}
+
 QString
 LuauLanguageServer::symbolTypeAnnotation(Luau::TypeId type,
                                          LuauLsp::TypeDisplayOptions &options) {
@@ -521,15 +537,16 @@ LuauLanguageServer::symbolChildren(const Symbol &symbol) {
         if (binding) {
             auto type = *binding;
             for (qsizetype i = 1; i < path.size(); ++i) {
-                const auto properties = LuauLsp::lookupProp(
-                    symbolInstanceType(type), path[i].toStdString());
+                const auto name = path[i].toStdString();
+                auto properties = LuauLsp::lookupProp(type, name);
+                if (properties.empty()) {
+                    properties = LuauLsp::lookupProp(
+                        symbolClassInstanceType(type), name);
+                }
                 if (properties.empty() || !properties.front().property.readTy) {
                     return {};
                 }
                 type = *properties.front().property.readTy;
-            }
-            if (symbol.item.kind == lsp::CompletionItemKind::Class) {
-                type = symbolInstanceType(type);
             }
             LuauLsp::TypeDisplayOptions options;
             options.scope = scope;
@@ -538,6 +555,10 @@ LuauLanguageServer::symbolChildren(const Symbol &symbol) {
             Luau::TableType::Props properties;
             QSet<Luau::TypeId> visited;
             collectSymbolProperties(type, properties, visited);
+            if (symbol.item.kind == lsp::CompletionItemKind::Class) {
+                collectSymbolProperties(symbolClassInstanceType(type),
+                                        properties, visited);
+            }
             QSet<Luau::TypeId> ancestors;
             const auto kind =
                 module && symbol.item.kind != lsp::CompletionItemKind::Class

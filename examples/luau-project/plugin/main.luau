@@ -13,8 +13,8 @@ local Demo = assert(plugin.Plugin):extend()
 local sample = string.char(0, 65, 122, 255)
 
 type DemoState = {
-    button: typeof(qt.QToolButton()),
-    status: typeof(qt.QLabel()),
+    button: typeof(qt.QToolButton.new()),
+    status: typeof(qt.QLabel.new()),
     inspector: typeof(inspector.create(sample)),
     clicks: number,
     ready: boolean,
@@ -45,7 +45,7 @@ end
 function Demo.init(self: DemoState)
     self.clicks = 0
     self.ready = false
-    self.status = qt.QLabel(tr("Inspect a sample from the Ribbon"))
+    self.status = qt.QLabel.new(tr("Inspect a sample from the Ribbon"))
     self.inspector = inspector.create(sample)
     self.button = ribbon.create_tool_button(tr("Inspect sample"), function()
         inspect_clicked(self)
@@ -97,7 +97,7 @@ function Demo.registered_dock_widgets(self: DemoState)
 end
 
 function Demo.registered_hex_context_menu(self: DemoState)
-    local menu = qt.QMenu()
+    local menu = qt.QMenu.new()
     menu:set_title(tr("Byte summary"))
     menu:add_action(tr("Inspect document")):connect("triggered", function()
         inspect_document(self)
@@ -109,13 +109,13 @@ function Demo.registered_hex_context_menu(self: DemoState)
 end
 
 local function setting_page(id: string, name: string, label: string, key: string, default: boolean, in_ribbon: boolean): (plugin.WingSettingDescription)
-    local widget = qt.QWidget()
-    local layout = qt.QVBoxLayout()
+    local widget = qt.QWidget.new()
+    local layout = qt.QVBoxLayout.new()
     widget:set_layout(layout)
-    local option = qt.QCheckBox(tr(label))
+    local option = qt.QCheckBox.new(tr(label))
     option:set_object_name(id .. "Option")
     layout:add_widget(option)
-    local save = qt.QPushButton(tr("Save"))
+    local save = qt.QPushButton.new(tr("Save"))
     save:set_object_name(id .. "Save")
     layout:add_widget(save)
     local function stored(): (boolean)
@@ -154,14 +154,14 @@ function Demo:registered_setting_pages()
 end
 
 local function create_summary_view(_factory: plugin.WingViewFactory): (plugin.WingViewState)
-    local widget = qt.QWidget()
-    local layout = qt.QVBoxLayout()
+    local widget = qt.QWidget.new()
+    local layout = qt.QVBoxLayout.new()
     widget:set_layout(layout)
-    local notes = qt.QLineEdit()
+    local notes = qt.QLineEdit.new()
     notes:set_object_name("LuauSummaryNotes")
     notes:set_placeholder_text(tr("Notes"))
     layout:add_widget(notes)
-    local description = qt.QLabel("")
+    local description = qt.QLabel.new("")
     layout:add_widget(description)
     local saved = ""
     return {

@@ -61,7 +61,7 @@ function Analysis.annotate(document, marks, options)
             if mark.size == 0 then continue end
             local rgb = palette[((mark.group or 1) - 1) % #palette + 1]
             local label = (options.tr or tostring)(mark.name or mark.path)
-            assert(document:metadata(mark.offset, mark.size, mark.foreground or color(24, 24, 24), mark.background or color(rgb[1], rgb[2], rgb[3]), label), "Cannot annotate " .. label)
+            assert(document:metadata(mark.offset, mark.size, mark.foreground or color.new(24, 24, 24), mark.background or color.new(rgb[1], rgb[2], rgb[3]), label), "Cannot annotate " .. label)
             if mark.bookmark then assert(document:add_book_mark(mark.offset, label), "Cannot add bookmark") end
         end
     end)

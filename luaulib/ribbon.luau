@@ -24,7 +24,7 @@ local Ribbon = {
 }
 
 function Ribbon.create_tool_button(text: string, on_clicked: (() -> ())?, options: ButtonOptions?): ToolButton
-    local button = qt.QToolButton()
+    local button = qt.QToolButton.new()
     button:set_text(text)
     if options then
         local icon = options.icon

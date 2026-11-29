@@ -358,7 +358,7 @@ static void checkPluginDefinitions(const QString &path, bool testPlugin) {
         document.setPlainText(QStringLiteral(
             "--!strict\nlocal result: number = TestPlugin.testAdd(2, 3)\n"
             "local text: string = TestPlugin.definition_echo('text')\n"
-            "local object = TestPlugin.TestObj(7)\nobject.value = 9\n"
+            "local object = TestPlugin.TestObj.new(7)\nobject.value = 9\n"
             "local value: number = object:getV()\nprint(result, text, "
             "value)\n"));
         server.onUpdateDocument(uri, &document);
@@ -802,7 +802,7 @@ assert(TestPlugin.testAdd(int64(-2), uint64(3)) == 1)
 assert(TestPlugin.definition_echo(7) == 7)
 assert(TestPlugin.definition_echo(int64(-7)) == -7)
 assert(TestPlugin.definition_echo("中文 😀") == "中文 😀")
-local object = TestPlugin.TestObj(uint64(7))
+local object = TestPlugin.TestObj.new(uint64(7))
 assert(object:getV() == 7)
 object.value = 9
 assert(object:getV() == 9)
@@ -911,8 +911,8 @@ assert(not ok and string.find(err, "raiseScriptException", 1, true))
             auto *context = machine.context(mode);
             run(context->state, QStringLiteral(R"LUA(
 local network = require("@network")
-_network_owned = network.tcp_socket()
-local child = coroutine.create(function() return network.tcp_socket() end)
+_network_owned = network.tcp_socket.new()
+local child = coroutine.create(function() return network.tcp_socket.new() end)
 local ok, value = coroutine.resume(child)
 assert(ok)
 _network_child = value
@@ -942,21 +942,21 @@ assert(not pcall(function() return _network_child:state() end))
             }
             socketScript.write(R"LUA(
 local network = require("@network")
-local socket = network.udp_socket()
+local socket = network.udp_socket.new()
 local done = false
 local data = "A" .. string.char(0, 255) .. "B"
-assert(socket:bind(network.host_address("127.0.0.1"), 0))
+assert(socket:bind(network.host_address.new("127.0.0.1"), 0))
 socket:connect("ready_read", function()
     while socket:has_pending_datagrams() do
         assert(socket:receive_datagram():data() == data)
         done = true
     end
-    local child = coroutine.create(function() return network.tcp_socket() end)
+    local child = coroutine.create(function() return network.tcp_socket.new() end)
     local ok, value = coroutine.resume(child)
     assert(ok and value:state() == network.abstract_socket.SocketState.UnconnectedState)
     done = true
 end)
-socket:write_datagram(data, network.host_address("127.0.0.1"), socket:local_port())
+socket:write_datagram(data, network.host_address.new("127.0.0.1"), socket:local_port())
 while not done do coroutine.yield() end
 print("network-scheduler-complete")
 )LUA");

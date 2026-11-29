@@ -206,7 +206,7 @@ assert(ok and m.count==0)
         repeated = script("repeated", r'''local core=require("@b/core")
 local taskState=require("./state")
 local count=0
-local timer=core.timer()
+local timer=core.timer.new()
 timer:connect("timeout", function()
     count+=1
     assert(require("./state")==taskState)

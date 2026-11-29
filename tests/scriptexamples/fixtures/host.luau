@@ -33,7 +33,7 @@ local ctl = {
     reset_marco = function() assert(macro); macro = false; ends += 1; return true end,
     metadata = function() assert(active and macro); return not failMetadata end,
 }
-local function color(...) return { ... } end
+local color = { new = function(...) return { ... } end }
 local toast = { show = function(icon, message)
     assert(not active and not macro, "Toast shown before cleanup")
     table.insert(notifications, { icon = icon, message = message })

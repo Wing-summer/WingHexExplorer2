@@ -10,9 +10,9 @@ The host's `sdk_bindings.type_annotations` describes its native 64-bit integer r
 
 ```luau
 local fs = filesystem
-local info = fs.fileinfo("example.bin")
+local info = fs.fileinfo.new("example.bin")
 if info:exists() then
-    local input = fs.file(info:file_path())
+    local input = fs.file.new(info:file_path())
     if input:open(fs.file.OpenModeFlag.ReadOnly) then
         local bytes = input:read_all()
         print(#bytes)

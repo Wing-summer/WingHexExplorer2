@@ -13,8 +13,8 @@ local Inspector = {}
 local reader = assert(plugin.reader)
 local ctl = assert(plugin.ctl)
 
-local function action(layout: typeof(qt.QVBoxLayout()), id: string, label: string, callback: () -> ())
-    local button = qt.QPushButton(tr(label))
+local function action(layout: typeof(qt.QVBoxLayout.new()), id: string, label: string, callback: () -> ())
+    local button = qt.QPushButton.new(tr(label))
     button:set_object_name(id)
     button:connect("clicked", callback)
     layout:add_widget(button)
@@ -26,11 +26,11 @@ function Inspector.describe(data: string): (string)
         stats.length, stats.printable_bytes, stats.zero_bytes, stats.checksum8)
 end
 
-local function document_tab(output: typeof(qt.QPlainTextEdit())): (typeof(qt.QWidget()))
-    local page = qt.QWidget()
-    local layout = qt.QVBoxLayout()
+local function document_tab(output: typeof(qt.QPlainTextEdit.new())): (typeof(qt.QWidget.new()))
+    local page = qt.QWidget.new()
+    local layout = qt.QVBoxLayout.new()
     page:set_layout(layout)
-    local offset = qt.QSpinBox()
+    local offset = qt.QSpinBox.new()
     offset:set_object_name("LuauSummaryOffset")
     offset:set_range(0, 2147483647)
     offset:set_prefix(tr("Offset: "))
@@ -46,7 +46,7 @@ local function document_tab(output: typeof(qt.QPlainTextEdit())): (typeof(qt.QWi
         "Float",
         "Double",
     }
-    local format = qt.QComboBox()
+    local format = qt.QComboBox.new()
     format:set_object_name("LuauSummaryFormat")
     for index, kind in kinds do
         kinds[index] = tr(kind)
@@ -54,7 +54,7 @@ local function document_tab(output: typeof(qt.QPlainTextEdit())): (typeof(qt.QWi
     format:add_items(kinds)
     layout:add_widget(format)
 
-    local input = qt.QLineEdit()
+    local input = qt.QLineEdit.new()
     input:set_object_name("LuauSummaryValue")
     input:set_placeholder_text(tr("Value to write"))
     layout:add_widget(input)
@@ -139,9 +139,9 @@ local function document_tab(output: typeof(qt.QPlainTextEdit())): (typeof(qt.QWi
     return page
 end
 
-local function host_tab(dialog: typeof(qt.QDialog()), output: typeof(qt.QPlainTextEdit())): (typeof(qt.QWidget()))
-    local page = qt.QWidget()
-    local layout = qt.QVBoxLayout()
+local function host_tab(dialog: typeof(qt.QDialog.new()), output: typeof(qt.QPlainTextEdit.new())): (typeof(qt.QWidget.new()))
+    local page = qt.QWidget.new()
+    local layout = qt.QVBoxLayout.new()
     page:set_layout(layout)
     action(layout, "LuauSummaryBundle", "Inspect bundle", function()
         local info = assert(bundle.info(), "Missing plugin bundle metadata")
@@ -157,7 +157,7 @@ local function host_tab(dialog: typeof(qt.QDialog()), output: typeof(qt.QPlainTe
         plugin.log.info(tr("Byte summary test message"))
     end)
     action(layout, "LuauSummaryToast", "Show a notification", function()
-        local pixmap = qt.QPixmap()
+        local pixmap = qt.QPixmap.new()
         pixmap:load_from_data(host.standard_icon_data(host.StandardIcon.Plugin))
         plugin.toast.show(pixmap, tr("Byte summary test message"))
     end)
@@ -186,23 +186,23 @@ local function host_tab(dialog: typeof(qt.QDialog()), output: typeof(qt.QPlainTe
 end
 
 function Inspector.create(sample: string)
-    local dialog = qt.QDialog()
+    local dialog = qt.QDialog.new()
     dialog:set_object_name("LuauSummaryInspector")
     dialog:set_window_title(tr("Byte summary"))
     dialog:resize(480, 420)
-    local layout = qt.QVBoxLayout()
+    local layout = qt.QVBoxLayout.new()
     dialog:set_layout(layout)
-    local tabs = qt.QTabWidget()
+    local tabs = qt.QTabWidget.new()
     layout:add_widget(tabs)
-    local output = qt.QPlainTextEdit()
+    local output = qt.QPlainTextEdit.new()
     output:set_object_name("LuauSummaryOutput")
     output:set_read_only(true)
     layout:add_widget(output)
 
-    local example = qt.QWidget()
-    local sample_layout = qt.QVBoxLayout()
+    local example = qt.QWidget.new()
+    local sample_layout = qt.QVBoxLayout.new()
     example:set_layout(sample_layout)
-    sample_layout:add_widget(qt.QLabel(bytes.to_hex(sample)))
+    sample_layout:add_widget(qt.QLabel.new(bytes.to_hex(sample)))
     action(sample_layout, "LuauSummarySample", "Inspect sample", function()
         output:set_plain_text(Inspector.describe(sample))
     end)

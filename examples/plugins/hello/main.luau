@@ -6,7 +6,7 @@ local host = require("@b/winghex")
 local Inspector = assert(plugin.Plugin):extend()
 
 type InspectorState = {
-    button: typeof(qt.QToolButton()),
+    button: typeof(qt.QToolButton.new()),
 }
 
 function Inspector:plugin_name()
@@ -40,7 +40,7 @@ local function summarize(bytes: string)
 end
 
 function Inspector.init(self: InspectorState)
-    self.button = qt.QToolButton()
+    self.button = qt.QToolButton.new()
     self.button:set_text("Inspect bytes")
     self.button:set_property("icon", inspector_icon())
     self.button:connect("clicked", function()
