@@ -16,8 +16,8 @@ import tempfile
 
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists() or path.read_text() != text:
-        path.write_text(text)
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
 
 
 def copy(source, destination):
@@ -51,14 +51,14 @@ def qt_enums(header):
         output = Path(directory) / 'enums.cpp'
         subprocess.run([qt_moc(), *discover_sdk(['QtCore']), '--output-json',
                         '-o', str(output), str(header)], check=True)
-        metadata = json.loads(output.with_suffix('.cpp.json').read_text())
+        metadata = json.loads(output.with_suffix('.cpp.json').read_text(encoding="utf-8"))
     return {f"{owner['qualifiedClassName']}::{enum['name']}": enum['values']
             for owner in metadata['classes'] for enum in owner.get('enums', [])}
 
 
 def generate_builtins(root, output, prefix):
     """Generate native module declarations with the binding deployment."""
-    api = json.loads((root / 'luaulib/api.json').read_text())
+    api = json.loads((root / 'luaulib/api.json').read_text(encoding="utf-8"))
     modules = {}
     parsed_enums = {}
     for name, module in api.items():
@@ -89,10 +89,15 @@ def generate_builtins(root, output, prefix):
     return modules
 
 
-def generate(source, output, extra_modules=()):
-    api = json.loads((source / 'api.json').read_text())
+def public_module_names(api):
+    """Return public filesystem module names from the standard library API."""
+    return sorted({name.removesuffix('/init') for name, module in api.items()
+                   if not module.get('builtin')})
+
+
+def generate(source, output):
+    api = json.loads((source / 'api.json').read_text(encoding="utf-8"))
     managed = set()
-    modules = set(extra_modules)
     for name, module in api.items():
         if module.get('builtin'):
             continue
@@ -105,21 +110,19 @@ def generate(source, output, extra_modules=()):
         helper = name + '_api.luau'
         write(output / helper, content + 'return table.freeze({})\n')
         managed.add(helper)
-        modules.add(name.removesuffix('/init'))
     for path in sorted(source.rglob('*')):
         if path.is_file() and (path.suffix == '.luau' or path.name in {'LICENSE', 'manifest.json'}):
             relative = path.relative_to(source)
             copy(path, output / relative)
             managed.add(relative.as_posix())
-    catalog = '.luau-modules.json'
-    write(output / catalog, json.dumps(sorted(modules), indent=2) + '\n')
-    managed.add(catalog)
     return managed
 
 
-def record_managed(root, managed):
-    inventory = root / '.wing-luaulib.json'
-    previous = json.loads(inventory.read_text()) if inventory.exists() else {}
+def record_managed(root, managed, inventory):
+    legacy = root / '.wing-luaulib.json'
+    previous_inventory = inventory if inventory.is_file() else legacy
+    previous = (json.loads(previous_inventory.read_text(encoding="utf-8"))
+                if previous_inventory.is_file() else {})
     for name, digest in previous.items():
         relative = Path(name)
         if relative.is_absolute() or '..' in relative.parts:
@@ -129,6 +132,8 @@ def record_managed(root, managed):
             path.unlink()
     write(inventory, json.dumps({name: hashlib.sha256((root / name).read_bytes()).hexdigest()
                                 for name in sorted(managed)}, indent=2) + '\n')
+    if inventory != legacy:
+        legacy.unlink(missing_ok=True)
 
 
 def main():
@@ -136,14 +141,18 @@ def main():
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--deploy', type=Path)
-    parser.add_argument('--public-module', action='append', default=[])
     args = parser.parse_args()
-    managed = generate(args.source, args.output, args.public_module)
-    record_managed(args.output, managed)
+    managed = generate(args.source, args.output)
+    record_managed(args.output, managed, args.output / '.wing-luaulib.json')
     if args.deploy:
         for name in sorted(managed):
             copy(args.output / name, args.deploy / name)
-        record_managed(args.deploy, managed)
+        # macOS installs the complete build bundle. Keep its deployment
+        # inventory in the build tree, outside both the bundle and the stage.
+        destination = args.deploy.resolve()
+        identity = hashlib.sha256(destination.as_posix().encode('utf-8')).hexdigest()
+        inventory = args.output.with_name(f'{args.output.name}-deploy-{identity}.json')
+        record_managed(args.deploy, managed, inventory)
 
 
 if __name__ == '__main__':

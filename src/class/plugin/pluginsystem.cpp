@@ -66,8 +66,8 @@ template <class Interface>
 QList<Interface *> pluginInterfaces(const QList<IWingPluginBase *> &loaded) {
     QList<Interface *> result;
     for (auto *plugin : loaded) {
-        if (auto *interface = qobject_cast<Interface *>(plugin)) {
-            result.append(interface);
+        if (auto *pluginInterface = qobject_cast<Interface *>(plugin)) {
+            result.append(pluginInterface);
         }
     }
     return result;

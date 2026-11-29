@@ -62,9 +62,6 @@ private:
     static QString commandPrompt(bool storeOnly);
 
 private:
-    QTextCharFormat m_warnCharFmt;
-    QTextCharFormat m_errCharFmt;
-
     bool m_lastCommandPrompt = false;
     bool m_refreshingInput = false;
 };

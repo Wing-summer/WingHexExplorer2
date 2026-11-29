@@ -25,9 +25,10 @@ if(WINGHEX_PACKAGE_VERSION)
     set(PROJECT_VERSION "${WINGHEX_PACKAGE_VERSION}")
 endif()
 string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" WINGHEX_BUNDLE_VERSION "${PROJECT_VERSION}")
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO TRUE)
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE)
+option(WINGHEX_ENABLE_IPO "Enable interprocedural optimization for optimized builds" ON)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE "${WINGHEX_ENABLE_IPO}")
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO "${WINGHEX_ENABLE_IPO}")
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL "${WINGHEX_ENABLE_IPO}")
 
 find_package(Qt6 6.9.0 REQUIRED COMPONENTS Widgets Network Concurrent PrintSupport
                                      Xml Svg LinguistTools)
@@ -221,6 +222,8 @@ set(SETTINGS_SERVICE_SOURCES
     src/class/settings/themeiconstyle.cpp
     src/class/settings/themeiconstyle.h
     src/class/settings/thememanager.cpp
+    src/class/settings/messagecolors.h
+    src/class/settings/messagecolors.cpp
     src/class/settings/thememanager.h
     src/class/settings/themestylesheet.cpp
     src/class/settings/themestylesheet.h)
@@ -745,7 +748,7 @@ target_link_libraries(
             OpenSSL::Crypto
             qmicroz
             QtSingleApplication::QtSingleApplication
-            cpptrace::cpptrace
+            ${WINGHEX_STACKTRACE_LIBRARY}
             Luau.Compiler
             Luau.VM
             Luau.Ast
@@ -764,6 +767,10 @@ if(WINGHEX_USE_FRAMELESS)
 endif()
 
 if(APPLE)
+    find_library(WINGHEX_SYSTEM_CONFIGURATION SystemConfiguration REQUIRED)
+    find_library(WINGHEX_CORE_FOUNDATION CoreFoundation REQUIRED)
+    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE
+                          "${WINGHEX_SYSTEM_CONFIGURATION}" "${WINGHEX_CORE_FOUNDATION}")
     set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES
                           INSTALL_RPATH "@executable_path/../Frameworks")
 endif()
@@ -848,7 +855,7 @@ target_link_options(
     $<$<AND:$<CONFIG:Release>,$<CXX_COMPILER_ID:MSVC>>:/DEBUG
     /OPT:REF
     /OPT:ICF>
-    $<$<AND:$<CONFIG:Release>,$<CXX_COMPILER_ID:GNU>>:-Wl,--gc-sections>
-    $<$<AND:$<CONFIG:Release>,$<CXX_COMPILER_ID:Clang>>:-Wl,--gc-sections>)
+    $<$<AND:$<CONFIG:Release>,$<PLATFORM_ID:Darwin>>:LINKER:-dead_strip>
+    $<$<AND:$<CONFIG:Release>,$<NOT:$<PLATFORM_ID:Darwin>>,$<CXX_COMPILER_ID:GNU,Clang>>:LINKER:--gc-sections>)
 
 enable_reproducible_paths(WingHexExplorer2)

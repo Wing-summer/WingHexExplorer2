@@ -67,6 +67,7 @@
 #include "class/layout/layoutmanager.h"
 #include "class/plugin/pluginsystem.h"
 #include "class/settings/languagemanager.h"
+#include "class/settings/messagecolors.h"
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
 #include "class/util/qkeysequences.h"
@@ -307,8 +308,34 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
     }
     auto &log = Logger::instance();
     log.setLogLevel(Logger::Level(set.logLevel()));
-    connect(&log, &Logger::sigOnLogMessage, m_logbrowser,
-            &QTextBrowser::append);
+    connect(
+        &log, &Logger::sigOnLogMessage, m_logbrowser,
+        [browser = m_logbrowser](const QString &message, Logger::Level level) {
+            using Role = MessageColors::Role;
+            QTextCharFormat format;
+            if (level <= Logger::q1ERROR) {
+                format = MessageColors::format(Role::Error);
+            } else if (level == Logger::q2WARN) {
+                format = MessageColors::format(Role::Warning);
+            } else if (level == Logger::q3INFO) {
+                format = MessageColors::format(Role::Information);
+            }
+            auto *scroll = browser->verticalScrollBar();
+            const bool follow = scroll->value() == scroll->maximum();
+            QTextCursor cursor(browser->document());
+            cursor.movePosition(QTextCursor::End);
+            if (!browser->document()->isEmpty()) {
+                cursor.insertBlock();
+            }
+            cursor.insertText(message, format);
+            if (follow) {
+                scroll->setValue(scroll->maximum());
+            }
+        });
+    connect(&theme, &ThemeManager::sigOnThemeChanged, m_logbrowser,
+            [browser = m_logbrowser]() {
+                MessageColors::updateDocument(browser->document());
+            });
 
     // check config writable
     set.checkWriteableAndWarn();
@@ -1255,7 +1282,7 @@ MainWindow::buildUpDecodingStrShowDock(ads::CDockManager *dock,
     auto dw = buildDockWidget(dock, QStringLiteral("DecodeText"),
                               tr("Decoded text"), m_txtDecode);
     connect(m_txtDecode, &QTextBrowser::windowTitleChanged, dw,
-            &QDockWidget::setWindowTitle);
+            &ads::CDockWidget::setWindowTitle);
     m_txtDecode->installEventFilter(this);
     return dock->addDockWidget(area, dw, areaw);
 }

@@ -61,10 +61,6 @@ ThemeManager &ThemeManager::instance() {
 }
 
 void ThemeManager::setTheme(Theme theme) {
-    if (theme != Theme::System && theme != Theme::Dark &&
-        theme != Theme::Light) {
-        return;
-    }
     m_requestedTheme = theme;
     if (theme == Theme::System) {
         theme = qApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark

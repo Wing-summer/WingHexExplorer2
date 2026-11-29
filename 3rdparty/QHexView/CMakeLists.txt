@@ -69,11 +69,7 @@ add_library(
     qhexview.h
     qhexview.cpp)
 
-set_target_properties(
-    QHexView
-    PROPERTIES AUTOMOC ON
-               CXX_STANDARD 17
-               CXX_STANDARD_REQUIRED ON)
+set_target_properties(QHexView PROPERTIES AUTOMOC ON)
 
 target_compile_definitions(
     QHexView PUBLIC QHEXVIEW_FIND_LIMIT=1000 QHEXVIEW_BOOKMARK_LIMIT=100

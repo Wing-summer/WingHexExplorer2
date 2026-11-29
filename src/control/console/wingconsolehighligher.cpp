@@ -27,6 +27,8 @@
 #include <KSyntaxHighlighting/Format>
 #include <KSyntaxHighlighting/Theme>
 
+#include "class/settings/messagecolors.h"
+
 class ConsoleTextBlockUserData : public WingTextBlockUserData {
 public:
     enum class Type {
@@ -213,7 +215,9 @@ void WingConsoleHighligher::highlightBlock(const QString &text) {
         const QScopedValueRollback offset(m_formatOffset, prefixLength);
         state = highlightLine(view.sliced(prefixLength), state);
     } else if (data->type == ConsoleTextBlockUserData::Type::TextWithFormat) {
-        setFormat(0, text.size(), data->fmt);
+        auto format = data->fmt;
+        MessageColors::updateFormat(format);
+        setFormat(0, text.size(), format);
     }
 
     if (data->state == state) {

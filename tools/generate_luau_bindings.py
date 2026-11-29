@@ -10,10 +10,11 @@ import argparse
 import json
 import pathlib
 import re
+import sys
 from string import Template
 
 from hexdoc_codegen import generate_hexdoc
-from luaulib_codegen import generate_builtins
+from luaulib_codegen import generate_builtins, public_module_names
 from plugin_protocol import generate as generate_plugin_protocol
 from qtluau_codegen.extensions import identifier, write
 from qtluau_codegen.models import (
@@ -161,7 +162,7 @@ def emit_host_forwarders(manifest: JsonObject, policy: JsonObject, output: pathl
     if destination.is_absolute() or ".." in destination.parts:
         raise ValueError("forwarding output must remain inside the generated project")
     write(output / destination, "\n".join(lines) + "\n")
-    dependencies = json.loads((output / "module_dependencies.json").read_text())
+    dependencies = json.loads((output / "module_dependencies.json").read_text(encoding="utf-8"))
     modules = object_field(dependencies, "modules")
     headless = ["// Generated non-UI eager registrations.", "bindings::registerPublicModule(L);"]
     for name, entry in modules.items():
@@ -203,6 +204,10 @@ def emit_host_module_definitions(host: pathlib.Path, output: pathlib.Path, manif
         for name, filename in sorted(modules.items())
     ]
     write(output / "generated/host_module_definitions.inc", "\n".join(lines) + "\n")
+    api = json.loads((host / "luaulib/api.json").read_text(encoding="utf-8"))
+    public_names = [f"    QStringLiteral({json.dumps(name)}),"
+                    for name in public_module_names(api)]
+    write(output / "generated/system_module_names.inc", "\n".join(public_names) + "\n")
     manifest["host_modules"] = modules
     write(output / "manifest.json", json.dumps(manifest, indent=2) + "\n")
 
@@ -217,7 +222,7 @@ def main() -> int:
     parser.add_argument("--build-dir", type=pathlib.Path, help="Build directory for configuration-relative output (required without --out)")
     args = parser.parse_args()
     project_path = args.project.resolve()
-    project: JsonObject = json.loads(project_path.read_text())
+    project: JsonObject = json.loads(project_path.read_text(encoding="utf-8"))
     host = (args.host or project_path.parent.parent).resolve()
     config_path = args.config or project_path.parent / text(project, "bindings")
     if args.out is None and args.build_dir is None:
@@ -227,8 +232,16 @@ def main() -> int:
     configuration_root = host / "codegen"
     if output == host or output == configuration_root or configuration_root in output.parents:
         parser.error("generated output must not overwrite the host or codegen configuration directory")
-    config: JsonObject = json.loads(config_path.read_text())
-    forwarding: JsonObject = json.loads((project_path.parent / text(project, "forwarding")).read_text())
+    config: JsonObject = json.loads(config_path.read_text(encoding="utf-8"))
+    if sys.platform == "win32":
+        # Qt's MSVC build does not export the private shared-data destructor
+        # instantiated by the inline QFontVariableAxis value constructor.
+        excluded = object_field(config, "exclude")
+        excluded["classes"] = [
+            *string_list_field(excluded, "classes"), "QFontVariableAxis"
+        ]
+        config["exclude"] = excluded
+    forwarding: JsonObject = json.loads((project_path.parent / text(project, "forwarding")).read_text(encoding="utf-8"))
     def postprocess(manifest: JsonObject, staging: pathlib.Path) -> None:
         emit_forwarders(manifest, forwarding, staging)
         generate_hexdoc(manifest, config, staging)

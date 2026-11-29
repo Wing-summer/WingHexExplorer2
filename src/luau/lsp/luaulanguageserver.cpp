@@ -18,6 +18,7 @@
 #include "luaulanguageserver.h"
 
 #include <algorithm>
+#include <limits>
 #include <string_view>
 #include <utility>
 
@@ -1770,6 +1771,9 @@ std::optional<lsp::SignatureHelp> LuauLanguageServer::signatureHelp(
         }
         activeParameter++;
     }
+    if (activeParameter > std::numeric_limits<uint>::max()) {
+        return std::nullopt;
+    }
     auto it = module->astTypes.find(candidate->func);
     if (!it) {
         return std::nullopt;
@@ -1805,7 +1809,7 @@ std::optional<lsp::SignatureHelp> LuauLanguageServer::signatureHelp(
     configureTypeDisplay(displayOptions);
     opts.typeNameOverride = displayOptions.typeNameOverride;
 
-    std::optional<size_t> activeSignature = std::nullopt;
+    std::optional<uint> activeSignature = std::nullopt;
     std::vector<lsp::SignatureInformation> signatures{};
 
     auto addSignature = [&](const Luau::TypeId &ty,
@@ -1955,15 +1959,16 @@ std::optional<lsp::SignatureHelp> LuauLanguageServer::signatureHelp(
         // If this overload matches, and we haven't yet found a match, mark
         // it as the active signature
         if (!activeSignature &&
+            signatures.size() <= std::numeric_limits<uint>::max() &&
             checkOverloadMatch(subTp, *ftv, Luau::NotNull{&*scope}, &typeArena,
                                m_frontend.builtinTypes)) {
-            activeSignature = signatures.size();
+            activeSignature = uint(signatures.size());
         }
 
         signatures.push_back(lsp::SignatureInformation{
             label, documentation, parameters,
-            std::min(activeParameter,
-                     parameters.size() == 0 ? 0 : parameters.size() - 1)});
+            uint(std::min(activeParameter,
+                          parameters.empty() ? 0 : parameters.size() - 1))});
     };
 
     const auto callableType =
@@ -1983,7 +1988,7 @@ std::optional<lsp::SignatureHelp> LuauLanguageServer::signatureHelp(
     }
 
     lsp::SignatureHelp help = lsp::SignatureHelp{
-        signatures, activeSignature.value_or(0), activeParameter};
+        signatures, activeSignature.value_or(0), uint(activeParameter)};
 
     return help;
 }
@@ -2928,7 +2933,7 @@ void LuauLanguageServer::initialize(const InitializationOptions &options) {
         FileUtilities::normalizedPath(options.symbolCatalogFile);
     initializeSymbolCatalog();
     updatePluginSymbols(options.pluginSymbols);
-    initializeSystemSymbols(options.systemModuleRoot);
+    initializeSystemSymbols(options.systemModuleNames);
     m_defaultConfig.mode = options.defaultMode;
     m_readAllowedCfgRoots = options.readCfgRoots;
     m_definitionsFiles.clear();

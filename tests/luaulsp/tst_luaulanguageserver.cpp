@@ -1554,11 +1554,7 @@ static void testHexdocModule() {
     require(QFile::copy(output.filePath("generated/hexdoc_api.luau"),
                         modules.filePath("hexdoc_api.luau")),
             "cannot copy operations");
-    QFile catalog(modules.filePath(".luau-modules.json"));
-    require(catalog.open(QIODevice::WriteOnly) &&
-                catalog.write(R"(["hexdoc"])") > 0,
-            "cannot write public module catalog");
-    catalog.close();
+    options.systemModuleNames = {QStringLiteral("hexdoc")};
     options.systemModuleRoot = modules.path();
     options.symbolCatalogFile =
         definitions.filePath(model.value("symbol_catalog").toString());
@@ -1705,9 +1701,6 @@ static void testSystemLibraryDeclarations() {
         require(QFile::copy(source, modules.filePath(relative)),
                 "cannot stage module source");
     }
-    require(QFile::copy(deployed.filePath(".luau-modules.json"),
-                        modules.filePath(".luau-modules.json")),
-            "cannot stage public module catalog");
     QFile manifest(output.filePath("manifest.json"));
     require(manifest.open(QIODevice::ReadOnly), "binding manifest unavailable");
     const auto model = QJsonDocument::fromJson(manifest.readAll()).object();
@@ -1720,6 +1713,9 @@ static void testSystemLibraryDeclarations() {
             definitions.filePath(name.toString()));
     }
     options.systemModuleRoot = modules.path();
+    options.systemModuleNames = {QStringLiteral("analysis"),
+                                 QStringLiteral("i18n"), QStringLiteral("mcp"),
+                                 QStringLiteral("ribbon")};
     const auto hostModules = model.value("host_modules").toObject();
     for (auto it = hostModules.begin(); it != hostModules.end(); ++it) {
         options.builtinModuleFiles.insert(

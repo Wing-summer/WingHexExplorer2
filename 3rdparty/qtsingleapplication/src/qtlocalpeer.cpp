@@ -31,7 +31,7 @@ QtLocalPeer::QtLocalPeer(QObject *parent, const QString &appId)
     if (m_id.isEmpty()) {
         m_id = QCoreApplication::applicationFilePath();
 #if defined(Q_OS_WIN)
-        id = id.toLower();
+        m_id = m_id.toLower();
 #endif
         prefix = m_id.section(QLatin1Char('/'), -1);
     }
@@ -53,7 +53,7 @@ QtLocalPeer::QtLocalPeer(QObject *parent, const QString &appId)
     if (pProcessIdToSessionId) {
         DWORD sessionId = 0;
         pProcessIdToSessionId(GetCurrentProcessId(), &sessionId);
-        socketName += QLatin1Char('-') + QString::number(sessionId, 16);
+        m_socketName += QLatin1Char('-') + QString::number(sessionId, 16);
     }
 #else
     m_socketName += QLatin1Char('-') + QString::number(::getuid(), 16);

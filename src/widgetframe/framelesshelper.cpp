@@ -35,7 +35,7 @@ FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
     auto windowAgent = new QWK::WidgetWindowAgent(parent);
     windowAgent->setup(parent);
 
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
     auto iconButton = new QWK::WindowButton();
     iconButton->setObjectName(QStringLiteral("icon-button"));
     iconButton->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
@@ -59,7 +59,7 @@ FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
 
     m_windowBar = new QWK::WindowBar();
 
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
     m_windowBar->setIconButton(iconButton);
     m_windowBar->setMinButton(minButton);
     m_windowBar->setMaxButton(maxButton);
@@ -69,17 +69,18 @@ FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
 
     windowAgent->setTitleBar(m_windowBar);
 
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
     windowAgent->setSystemButton(QWK::WindowAgentBase::WindowIcon, iconButton);
     windowAgent->setSystemButton(QWK::WindowAgentBase::Minimize, minButton);
     windowAgent->setSystemButton(QWK::WindowAgentBase::Maximize, maxButton);
     windowAgent->setSystemButton(QWK::WindowAgentBase::Close, closeButton);
-#endif
-
     if (isDialog) {
         minButton->hide();
         maxButton->hide();
     }
+#else
+    Q_UNUSED(isDialog);
+#endif
 
     windowAgent->setHitTestVisible(m_windowBar, false);
 
@@ -95,7 +96,7 @@ FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
             });
 #endif
 
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
     connect(m_windowBar, &QWK::WindowBar::sigOnMinimizeRequested, parent,
             &QWidget::showMinimized);
     connect(m_windowBar, &QWK::WindowBar::sigOnMaximizeRequested, parent,

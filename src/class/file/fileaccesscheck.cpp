@@ -17,16 +17,27 @@
 
 #include "fileaccesscheck.h"
 
+#include <cerrno>
+#include <cstdlib>
+#include <vector>
+
 #ifdef Q_OS_WIN
 #include <aclapi.h>
 #include <windows.h>
 #endif
 
-#ifdef Q_OS_LINUX
+#ifdef Q_OS_UNIX
 #include <grp.h>
 #include <pwd.h>
 #include <sys/wait.h>
+#endif
+
+#ifdef Q_OS_UNIX
 #include <unistd.h>
+#endif
+
+#ifdef Q_OS_MACOS
+#include <SystemConfiguration/SystemConfiguration.h>
 #endif
 
 FileAccessCheck::Status
@@ -37,10 +48,25 @@ FileAccessCheck::canStandardUserWriteFile(const QFileInfo &file) {
     return canStandardUserWriteFile(file.absoluteFilePath());
 }
 
+#ifdef Q_OS_UNIX
+
+namespace {
+
+using Status = FileAccessCheck::Status;
+
+Status checkCurrentUserAccess(const char *path) {
+    if (access(path, W_OK) == 0) {
+        return Status::Ok;
+    }
+    return errno == EACCES || errno == EPERM || errno == EROFS
+               ? Status::Deny
+               : Status::Unknown;
+}
+
 #ifdef Q_OS_LINUX
 
-static bool getActiveDesktopUid(uid_t &uid) {
-    auto runtime = getenv("XDG_RUNTIME_DIR");
+bool getActiveDesktopUid(uid_t &uid) {
+    const auto *runtime = std::getenv("XDG_RUNTIME_DIR");
 
     if (!runtime) {
         return false;
@@ -56,6 +82,131 @@ static bool getActiveDesktopUid(uid_t &uid) {
     uid = path.sliced(st.size()).toUInt(&ok);
     return ok;
 }
+
+#endif
+
+bool getStandardUserIds(uid_t &uid, gid_t &gid) {
+#ifndef Q_OS_LINUX
+    uid_t candidate = getuid();
+
+    if (candidate == 0) {
+        char login[256] = {};
+        if (getlogin_r(login, sizeof(login)) == 0) {
+            const auto *pw = getpwnam(login);
+            if (pw && pw->pw_uid != 0) {
+                candidate = pw->pw_uid;
+            }
+        }
+    }
+
+#ifdef Q_OS_MACOS
+    if (candidate == 0) {
+        uid_t consoleUid = 0;
+        if (const auto consoleUser =
+                SCDynamicStoreCopyConsoleUser(nullptr, &consoleUid, nullptr)) {
+            CFRelease(consoleUser);
+            candidate = consoleUid;
+        }
+    }
+#endif
+
+    if (candidate == 0) {
+        return false;
+    }
+
+    const auto *pw = getpwuid(candidate);
+    if (!pw || pw->pw_uid == 0) {
+        return false;
+    }
+
+    uid = pw->pw_uid;
+    gid = pw->pw_gid;
+    return true;
+#else
+    uid_t targetUid = 0;
+    if (!getActiveDesktopUid(targetUid)) {
+        return false;
+    }
+
+    const auto *pw = getpwuid(targetUid);
+    if (!pw || pw->pw_uid == 0) {
+        return false;
+    }
+
+    uid = pw->pw_uid;
+    gid = pw->pw_gid;
+    return true;
+#endif
+}
+
+Status checkAccessAsUser(uid_t uid, gid_t gid, const char *path) {
+    const auto *account = getpwuid(uid);
+    if (!account) {
+        return Status::Unknown;
+    }
+    const QByteArray userName(account->pw_name);
+#ifdef Q_OS_MACOS
+    using NativeGroup = int;
+#else
+    using NativeGroup = gid_t;
+#endif
+    std::vector<NativeGroup> nativeGroups(16);
+    auto groupCount = int(nativeGroups.size());
+    const auto primaryGroup = NativeGroup(gid);
+    if (getgrouplist(userName.constData(), primaryGroup, nativeGroups.data(),
+                     &groupCount) == -1) {
+        if (groupCount <= int(nativeGroups.size())) {
+            return Status::Unknown;
+        }
+        nativeGroups.resize(groupCount);
+        if (getgrouplist(userName.constData(), primaryGroup,
+                         nativeGroups.data(), &groupCount) == -1) {
+            return Status::Unknown;
+        }
+    }
+    const std::vector<gid_t> groups(nativeGroups.begin(),
+                                    nativeGroups.begin() + groupCount);
+    const auto *groupData = groups.data();
+    const auto pid = fork();
+    if (pid == -1) {
+        return Status::Unknown;
+    }
+
+    if (pid == 0) {
+        if (setgroups(groupCount, groupData) == -1) {
+            _exit(int(Status::Unknown));
+        }
+        if (setgid(gid) == -1) {
+            _exit(int(Status::Unknown));
+        }
+        if (setuid(uid) == -1) {
+            _exit(int(Status::Unknown));
+        }
+        _exit(int(checkCurrentUserAccess(path)));
+    }
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) == -1) {
+        if (errno != EINTR) {
+            return Status::Unknown;
+        }
+    }
+
+    if (!WIFEXITED(status)) {
+        return Status::Unknown;
+    }
+
+    switch (WEXITSTATUS(status)) {
+    case int(Status::Ok):
+        return Status::Ok;
+    case int(Status::Deny):
+        return Status::Deny;
+    default:
+        return Status::Unknown;
+    }
+}
+
+} // namespace
 
 #endif
 
@@ -80,7 +231,11 @@ FileAccessCheck::canStandardUserWriteFile(const QString &filePath) {
         return Status::Unknown;
     }
 
-    CheckTokenMembership(nullptr, pAdminSid, &isAdmin);
+    if (!CheckTokenMembership(nullptr, pAdminSid, &isAdmin)) {
+        FreeSid(pAdminSid);
+        CloseHandle(hToken);
+        return Status::Unknown;
+    }
     if (isAdmin) {
         SID_AND_ATTRIBUTES sidToDisable = {pAdminSid, 0};
         HANDLE hRestrictedToken = nullptr;
@@ -139,45 +294,25 @@ FileAccessCheck::canStandardUserWriteFile(const QString &filePath) {
 
     LocalFree(pSD);
     CloseHandle(hAccessToken);
-    return (accessCheckResult && accessStatus) ? Status::Ok : Status::Deny;
-#else
-    auto path = filePath.toUtf8();
+    if (!accessCheckResult) {
+        return Status::Unknown;
+    }
+    return accessStatus ? Status::Ok : Status::Deny;
+#elif defined(Q_OS_UNIX)
+    const auto path = filePath.toUtf8();
     if (geteuid() != 0) {
-        return access(path, W_OK) == 0 ? Status::Ok : Status::Deny;
+        return checkCurrentUserAccess(path.constData());
     }
 
-    uid_t targetUid;
-    if (!getActiveDesktopUid(targetUid)) {
+    uid_t targetUid = 0;
+    gid_t targetGid = 0;
+    if (!getStandardUserIds(targetUid, targetGid)) {
         return Status::Unknown;
     }
 
-    struct passwd *pw = getpwuid(targetUid);
-    if (!pw) {
-        return Status::Unknown;
-    }
-    gid_t targetGid = pw->pw_gid;
-
-    pid_t pid = fork();
-    if (pid == -1) {
-        return Status::Unknown;
-    }
-
-    if (pid == 0) {
-        if (setgroups(0, nullptr) == -1) {
-            _exit(1);
-        }
-        if (setgid(targetGid) == -1) {
-            _exit(1);
-        }
-        if (setuid(targetUid) == -1) {
-            _exit(1);
-        }
-        _exit(access(path, W_OK) == 0 ? 0 : 2);
-    } else {
-        int status;
-        waitpid(pid, &status, 0);
-        return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? Status::Ok
-                                                               : Status::Deny;
-    }
+    return checkAccessAsUser(targetUid, targetGid, path.constData());
+#else
+    Q_UNUSED(filePath);
+    return Status::Unknown;
 #endif
 }

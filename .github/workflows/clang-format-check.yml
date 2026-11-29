@@ -1,7 +1,10 @@
 name: clang-format Check
 permissions:
   contents: read
-on: [push, pull_request]
+on:
+  push:
+    branches: ["**"]
+  pull_request:
 jobs:
   formatting-check:
     name: Formatting Check

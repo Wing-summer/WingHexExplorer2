@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=WingHexScript
+Exec=WingHexExplorer2 --script %F
+Icon=com.wingsummer.winghexexplorer2.WingHexScript
+Terminal=false
+Categories=Utility;

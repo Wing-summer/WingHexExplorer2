@@ -26,16 +26,6 @@
 #include "class/settings/settingmanager.h"
 #include "utilities.h"
 
-#define INFOLOG(msg)                                                           \
-    (QStringLiteral("<font color=\"green\">") + msg.toHtmlEscaped() +          \
-     QStringLiteral("</font>"))
-#define ERRLOG(msg)                                                            \
-    (QStringLiteral("<font color=\"red\">") + msg.toHtmlEscaped() +            \
-     QStringLiteral("</font>"))
-#define WARNLOG(msg)                                                           \
-    (QStringLiteral("<font color=\"gold\">") + msg.toHtmlEscaped() +           \
-     QStringLiteral("</font>"))
-
 Logger::Logger(QObject *parent)
     : QObject(parent),
       m_stream(new QTextStream(ApplicationMode::headless() ? stderr : stdout)) {
@@ -102,7 +92,7 @@ void Logger::trace(const QString &message) {
     QString msg = tr("[Trace]") + message;
     ins.__log(msg);
     if (ins.m_level >= q5TRACE) {
-        Q_EMIT ins.sigOnLogMessage(packDebugStr(msg));
+        Q_EMIT ins.sigOnLogMessage(msg, q5TRACE);
     }
 }
 
@@ -111,7 +101,7 @@ void Logger::warning(const QString &message) {
     QString msg = tr("[Warn]") + message;
     ins.__log(msg);
     if (ins.m_level >= q2WARN) {
-        Q_EMIT ins.sigOnLogMessage(packWarnStr(msg));
+        Q_EMIT ins.sigOnLogMessage(msg, q2WARN);
     }
 }
 
@@ -120,7 +110,7 @@ void Logger::info(const QString &message) {
     QString msg = tr("[Info]") + message;
     ins.__log(msg);
     if (ins.m_level >= q3INFO) {
-        Q_EMIT ins.sigOnLogMessage(packInfoStr(msg));
+        Q_EMIT ins.sigOnLogMessage(msg, q3INFO);
     }
 }
 
@@ -129,7 +119,7 @@ void Logger::debug(const QString &message) {
     QString msg = tr("[Debug]") + message;
     ins.__log(msg);
     if (ins.m_level >= q4DEBUG) {
-        Q_EMIT ins.sigOnLogMessage(packDebugStr(msg));
+        Q_EMIT ins.sigOnLogMessage(msg, q4DEBUG);
     }
 }
 
@@ -138,27 +128,11 @@ void Logger::critical(const QString &message) {
     QString msg = tr("[Error]") + message;
     ins.__log(msg);
     if (ins.m_level >= q0FATAL) {
-        Q_EMIT ins.sigOnLogMessage(packErrorStr(msg));
+        Q_EMIT ins.sigOnLogMessage(msg, q0FATAL);
     }
 }
 
 void Logger::setLogLevel(Level level) { m_level = level; }
-
-QString Logger::packInfoStr(QString msg) {
-    return INFOLOG(msg.replace("\n", "<br />"));
-}
-
-QString Logger::packDebugStr(QString msg) {
-    return msg.replace("\n", "<br />");
-}
-
-QString Logger::packErrorStr(QString msg) {
-    return ERRLOG(msg.replace("\n", "<br />"));
-}
-
-QString Logger::packWarnStr(QString msg) {
-    return WARNLOG(msg.replace("\n", "<br />"));
-}
 
 QString Logger::getString(Level level) {
     switch (level) {

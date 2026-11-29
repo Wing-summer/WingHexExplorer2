@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=WingHexDiff
+Exec=WingHexExplorer2 --diff %F
+Icon=com.wingsummer.winghexexplorer2.WingHexDiff
+Terminal=false
+Categories=Utility;

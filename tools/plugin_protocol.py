@@ -8,7 +8,7 @@ import re
 
 def generate(root: pathlib.Path, output: pathlib.Path) -> str:
     """Emit a validated callback contract, helpers and deployable definitions."""
-    protocol = json.loads((root / "codegen/plugin_protocol.json").read_text())
+    protocol = json.loads((root / "codegen/plugin_protocol.json").read_text(encoding="utf-8"))
     callbacks = protocol["callbacks"]
     names = [entry["name"] for entry in callbacks]
     if len(names) != len(set(names)):
@@ -27,7 +27,7 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> str:
             base.append("function " + target + ":" + entry["name"] + "(" + ", ".join(arguments) + ") " + entry["default"] + " end")
     base.extend(["plugin.Plugin = Ordinary", "plugin.DevicePlugin = Device"])
     header.append('inline constexpr char pluginBaseSource[] = R"WING(' + "\n".join(base) + ')WING";')
-    (output / "generated/plugin_protocol.hpp").write_text("\n".join(header) + "\n")
+    (output / "generated/plugin_protocol.hpp").write_text("\n".join(header) + "\n", encoding="utf-8")
     registration = ["// Generated plugin helper registration."]
     helper_types: list[str] = []
     for group in protocol["helpers"]:
@@ -47,7 +47,7 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> str:
             fields.append(name + ": (" + ", ".join(function["arguments"]) + ") -> " + function["returns"])
         registration.append('lua_rawsetfield(m_state, -2, "' + scope + '");')
         helper_types.append(scope + ": " + ("PluginService & " if group.get("merge") else "") + "{" + ", ".join(fields) + "}")
-    (output / "generated/plugin_helpers.inc").write_text("\n".join(registration) + "\n")
+    (output / "generated/plugin_helpers.inc").write_text("\n".join(registration) + "\n", encoding="utf-8")
     definitions = ["-- Generated from codegen/plugin_protocol.json; do not edit.",
         "type WingDeviceObject = { writable: boolean?, sequential: boolean?, keep_size: boolean?, locked: boolean?, overwrite: boolean?, read: (self: WingDeviceObject, count: number) -> (string | bytearray), write: ((self: WingDeviceObject, bytes: string | bytearray) -> number)?, size: (self: WingDeviceObject) -> number, seek: ((self: WingDeviceObject, position: number) -> boolean)?, close: ((self: WingDeviceObject) -> boolean)? }"]
     definitions.extend([
@@ -69,18 +69,18 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> str:
     common = "info: {Id: string, SDK: number | Integer64, Version: string, name: string?, description: string?, [string]: unknown}, log: typeof(log), toast: PluginToast, " + ", ".join(helper_types)
     definitions.append("export type PluginAPI = { Plugin: WingPluginClass, DevicePlugin: nil, io: nil, IODevice: nil, reader: typeof(reader), ctl: typeof(ctl), " + common + " }")
     definitions.append("export type DevicePluginAPI = { DevicePlugin: WingDevicePluginClass, Plugin: nil, reader: nil, ctl: nil, " + common + ", io: {open_file: (path: string | ustring, mode: number) -> _ext__plugin_device_types_IODevice, wrap: (handle: string | ustring) -> _ext__plugin_device_types_IODevice}, IODevice: {} }")
-    manifest = json.loads((output / "manifest.json").read_text()) if (output / "manifest.json").exists() else {}
+    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8")) if (output / "manifest.json").exists() else {}
     preload = set(manifest.get("definition_preload", []))
     required = set(re.findall(r"\b_(?:qt|ext)_[A-Za-z0-9_]+", "\n".join(definitions)))
     providers: dict[str, str] = {}
     for component in (output / "definitions").glob("WingLuauBind_types_*.d.luau"):
-        for symbol in re.findall(r"(?:declare extern type|export type)\s+([A-Za-z_][A-Za-z0-9_]*)", component.read_text()):
+        for symbol in re.findall(r"(?:declare extern type|export type)\s+([A-Za-z_][A-Za-z0-9_]*)", component.read_text(encoding="utf-8")):
             providers[symbol] = component.name
     imports: list[str] = []
     for name in ("service", "toast"):
         declaration = (output / "definitions" / ("WingLuauBind_" + name + ".d.luau"))
         if declaration.exists():
-            match = re.search(r"declare\s+" + name + r":\s*([A-Za-z_][A-Za-z0-9_]*)", declaration.read_text())
+            match = re.search(r"declare\s+" + name + r":\s*([A-Za-z_][A-Za-z0-9_]*)", declaration.read_text(encoding="utf-8"))
             if not match:
                 raise ValueError("Missing generated service value type: " + name)
             imports.append("type Plugin" + name.title() + " = " + match.group(1))
@@ -99,5 +99,5 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> str:
                    *definitions,
                    "return (nil :: any) :: (PluginAPI | DevicePluginAPI)"]
     filename = "WingLuauBind_plugin_protocol.d.luau"
-    (output / "definitions" / filename).write_text("\n".join(definitions) + "\n")
+    (output / "definitions" / filename).write_text("\n".join(definitions) + "\n", encoding="utf-8")
     return filename

@@ -18,13 +18,21 @@
 #include "crashhandler.h"
 
 #include <csignal>
+#include <cstdlib>
+#include <iterator>
+
+#if defined(__FreeBSD__)
+#include <execinfo.h>
+#endif
 
 #include <QApplication>
 #include <QLibraryInfo>
 #include <QTextStream>
 
+#ifndef Q_OS_FREEBSD
 #include <cpptrace/cpptrace.hpp>
 #include <cpptrace/formatting.hpp>
+#endif
 
 #include "class/plugin/pluginsystem.h"
 #include "dialog/crashreport.h"
@@ -138,10 +146,22 @@ void CrashHandler::reportCrashAndExit() {
         ss << Qt::endl;
     }
 
+#ifdef Q_OS_FREEBSD
+    void *frames[64];
+    const auto count = backtrace(frames, std::size(frames));
+    auto *symbols = backtrace_symbols(frames, count);
+    if (symbols) {
+        for (size_t index = 0; index < count; ++index) {
+            ss << QString::fromLocal8Bit(symbols[index]) << Qt::endl;
+        }
+        std::free(symbols);
+    }
+#else
     auto formatter =
         cpptrace::formatter{}.paths(cpptrace::formatter::path_mode::basename);
     auto str = formatter.format(cpptrace::generate_trace());
     ss << QString::fromStdString(str) << Qt::endl;
+#endif
 
     CrashReport r;
     r.setInfomation(buffer);

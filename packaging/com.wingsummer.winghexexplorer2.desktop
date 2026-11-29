@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=WingHexExplorer2
+Name[zh_CN]=羽云十六进制浏览器2
+Name[zh_TW]=羽雲十六進制瀏覽器2
+Exec=WingHexExplorer2 %F
+Icon=com.wingsummer.winghexexplorer2
+Terminal=false
+Categories=Utility;
+MimeType=application/x-winghex;

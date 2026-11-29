@@ -1,7 +1,9 @@
 name: Conventional commit check
 permissions:
   contents: read
-on: [push]
+on:
+  push:
+    branches: ["**"]
 
 jobs:
   cog_check_job:
