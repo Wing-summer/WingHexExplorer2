@@ -33,6 +33,8 @@ void DiffRenderer::setDarkTheme(bool dark) {
     Q_EMIT sigOnRepaintRequested();
 }
 
+qreal DiffRenderer::metadataOpacity() const { return 0.35; }
+
 void DiffRenderer::applyLineFormats(qsizetype line,
                                     QVector<CellFormat> &formats) const {
     if (!m_results) {
@@ -63,10 +65,12 @@ void DiffRenderer::applyLineFormats(qsizetype line,
                 auto &format = formats[column];
                 if (length) {
                     format.background = color;
+                    format.backgroundOutline = QColor();
                     format.fillBackground = true;
                 } else {
                     // An empty side marks a boundary, not a changed byte.
                     format.underline = true;
+                    format.underlineOpacity = 255;
                 }
             }
         }

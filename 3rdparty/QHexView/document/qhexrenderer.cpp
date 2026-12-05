@@ -50,6 +50,13 @@ QColor compositeColor(const QColor &color, const QColor &background) {
         color.blueF() * alpha + background.blueF() * (1 - alpha));
 }
 
+QColor withOpacity(QColor color, qreal opacity) {
+    if (opacity != 1) {
+        color.setAlphaF(color.alphaF() * opacity);
+    }
+    return color;
+}
+
 template <typename Formats, typename Matches>
 qsizetype formatRunEnd(const Formats &formats, qsizetype start,
                        Matches matches) {
@@ -740,7 +747,11 @@ QVector<QHexRenderer::CellFormat>
 QHexRenderer::buildUpLineFormats(qsizetype line) const {
     const auto width = hexLineWidth();
     const auto firstByte = line * width;
-    QVector<CellFormat> lineFormats(width, cellFormat(line, nullptr));
+    const auto base = line % 2 ? m_bytesBackground : m_bytesAlterBackground;
+    const auto opacity = metadataOpacity();
+    CellFormat defaultFormat;
+    defaultFormat.foreground = m_bytesColor;
+    QVector<CellFormat> lineFormats(width, defaultFormat);
     QBitArray hasMetadata(width);
 
     const auto *metadata = m_document->metadata();
@@ -752,14 +763,13 @@ QHexRenderer::buildUpLineFormats(qsizetype line) const {
             break;
         }
         const auto end = qMin<qsizetype>(width, item.end - firstByte + 1);
-        const auto format = cellFormat(line, &item);
+        const auto format = cellFormat(base, item, opacity);
         std::fill(lineFormats.begin() + begin, lineFormats.begin() + end,
                   format);
         hasMetadata.fill(true, begin, end);
     }
 
     applyLineFormats(line, lineFormats);
-    const auto base = line % 2 ? m_bytesBackground : m_bytesAlterBackground;
     const auto selectionCount = m_cursor->selectionCount();
     auto selectionIndex =
         selectionCount ? m_cursor->firstSelectionIntersecting(firstByte) : 0;
@@ -801,32 +811,32 @@ QHexRenderer::buildUpLineFormats(qsizetype line) const {
     return lineFormats;
 }
 
-QHexRenderer::CellFormat
-QHexRenderer::cellFormat(qsizetype line, const QHexMetadataItem *meta) const {
+QHexRenderer::CellFormat QHexRenderer::cellFormat(const QColor &base,
+                                                  const QHexMetadataItem &meta,
+                                                  qreal opacity) const {
     CellFormat fmt;
     fmt.foreground = m_bytesColor;
-    const auto base = line % 2 ? m_bytesBackground : m_bytesAlterBackground;
-
-    if (meta) {
-        if (m_document->metabgVisible() && meta->background.isValid() &&
-            meta->background.alpha()) {
-            fmt.background = meta->background;
-            const auto displayed = compositeColor(fmt.background, base);
-            if (QHexMetadata::calculateContrastRatio(displayed, base) < 1.3) {
-                fmt.backgroundOutline =
-                    QHexMetadata::generateContrastingColor(base);
-            }
-            fmt.fillBackground = true;
+    if (m_document->metabgVisible() && meta.background.isValid() &&
+        meta.background.alpha()) {
+        fmt.background = withOpacity(meta.background, opacity);
+        const auto displayed = compositeColor(meta.background, base);
+        if (QHexMetadata::calculateContrastRatio(displayed, base) < 1.3) {
+            fmt.backgroundOutline = withOpacity(
+                QHexMetadata::generateContrastingColor(base), opacity);
         }
-        if (m_document->metafgVisible() && meta->foreground.isValid() &&
-            meta->foreground.alpha()) {
-            fmt.foreground = meta->foreground;
-        }
-        if (m_document->metaCommentVisible() && !meta->comment.isEmpty()) {
-            fmt.underline = true;
-        }
+        fmt.fillBackground = true;
     }
-
+    if (m_document->metafgVisible() && meta.foreground.isValid() &&
+        meta.foreground.alpha()) {
+        fmt.foreground =
+            opacity == 1 ? meta.foreground
+                         : compositeColor(withOpacity(meta.foreground, opacity),
+                                          m_bytesColor);
+    }
+    if (m_document->metaCommentVisible() && !meta.comment.isEmpty()) {
+        fmt.underline = true;
+        fmt.underlineOpacity = qRound(opacity * 255);
+    }
     return fmt;
 }
 
@@ -1177,11 +1187,13 @@ void QHexRenderer::drawUnderLine(
         qsizetype start = i;
         const auto end = formatRunEnd(lineFormats, i, [&](const auto &next) {
             return next.underline && next.outline == color &&
-                   next.foreground == fmt.foreground;
+                   next.foreground == fmt.foreground &&
+                   next.underlineOpacity == fmt.underlineOpacity;
         });
 
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
+        const auto opacity = fmt.underlineOpacity / 255.0;
         const auto [startX, endX] = fn(start, end);
         QPainterPath linePath;
         linePath.moveTo(startX, underlineY);
@@ -1191,9 +1203,11 @@ void QHexRenderer::drawUnderLine(
             // outline
             QPainterPathStroker stroker;
             stroker.setWidth(UNDERLINE_OUTLINE_WIDTH);
-            painter->fillPath(stroker.createStroke(linePath), color);
+            painter->fillPath(stroker.createStroke(linePath),
+                              withOpacity(color, opacity));
         }
-        painter->setPen(QPen(fmt.foreground, UNDERLINE_WIDTH));
+        painter->setPen(
+            QPen(withOpacity(fmt.foreground, opacity), UNDERLINE_WIDTH));
         painter->drawPath(linePath);
         painter->restore();
         i = end + 1;
@@ -1445,6 +1459,8 @@ QColor QHexRenderer::headerColor() const { return m_headerColor; }
 void QHexRenderer::setHeaderColor(const QColor &newHeaderColor) {
     m_headerColor = newHeaderColor;
 }
+
+qreal QHexRenderer::metadataOpacity() const { return 1; }
 
 void QHexRenderer::applyLineFormats(qsizetype, QVector<CellFormat> &) const {}
 

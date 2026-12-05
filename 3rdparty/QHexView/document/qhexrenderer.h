@@ -160,9 +160,12 @@ protected:
         bool bold = false;
         bool italic = false;
         bool strikeOut = false;
+        quint8 underlineOpacity = 255;
     };
 
-    // One extension point for visible-row formatting. Selection and contrast
+    virtual qreal metadataOpacity() const;
+
+    // Visible-row formatting extension. Selection and contrast
     // are finalized by the base renderer after the extension has run.
     virtual void applyLineFormats(qsizetype line,
                                   QVector<CellFormat> &formats) const;
@@ -211,7 +214,8 @@ private:
     QVector<AsciiCell> buildAsciiCellsUnicode(const QByteArray &rawline,
                                               int unitSize, bool littleEndian,
                                               bool useBom) const;
-    CellFormat cellFormat(qsizetype line, const QHexMetadataItem *meta) const;
+    CellFormat cellFormat(const QColor &base, const QHexMetadataItem &meta,
+                          qreal opacity) const;
 
     QVector<CellFormat> buildUpLineFormats(qsizetype line) const;
 

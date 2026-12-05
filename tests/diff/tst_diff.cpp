@@ -5,11 +5,14 @@
 #include <QBuffer>
 #include <QCompleter>
 #include <QFile>
+#include <QImage>
 #include <QLineEdit>
+#include <QPainter>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtConcurrent>
+#include <QtMath>
 
 #include "QHexView/qhexview.h"
 
@@ -24,6 +27,27 @@ using namespace WingDiff;
 class DiffTests : public QObject {
     Q_OBJECT
 private:
+    static QImage renderLine(QHexRenderer &renderer, const QFont &font) {
+        QImage image(1280, 120, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setFont(font);
+        renderer.render(&painter, 0, 1, 0);
+        painter.end();
+        return image;
+    }
+
+    static QColor byteBackground(QHexRenderer &renderer, const QImage &image,
+                                 int column, bool ascii) {
+        const auto region =
+            ascii ? renderer.getAsciiColumnX() : renderer.getHexColumnX();
+        const auto width = renderer.getCellWidth() * (ascii ? 1 : 3);
+        const auto x =
+            qCeil(region + renderer.borderSize() + column * width) + 1;
+        const auto y = qCeil(renderer.getLineRect(0, 0).top()) + 2;
+        return image.pixelColor(x, y);
+    }
+
     void compare(const QByteArray &a, const QByteArray &b) {
         QBuffer left, right;
         left.setData(a);
@@ -355,6 +379,66 @@ private slots:
         QCOMPARE(second.grab().toImage(), original);
     }
 
+    void diffDimsMetadataWithoutChangingTheDocument_data() {
+        QTest::addColumn<bool>("dark");
+        QTest::newRow("light") << false;
+        QTest::newRow("dark") << true;
+    }
+
+    void diffDimsMetadataWithoutChangingTheDocument() {
+        QFETCH(bool, dark);
+        QSharedPointer<QHexDocument> doc(
+            QHexDocument::fromInternalBuffer(false));
+        QVERIFY(doc->insert(0, QByteArray("ABCDEFGHIJKLMNOP")));
+        QHexView view;
+        view.setDocument(doc);
+
+        const QColor base = dark ? QColor(42, 46, 50) : QColor(245, 245, 245);
+        const QColor diff = dark ? QColor(120, 95, 30) : QColor(245, 225, 150);
+        const QColor translucent(30, 130, 210, 128);
+        view.setBytesAlterBackground(base);
+        view.renderer()->enableCursor(false);
+        auto *metadata = doc->metadata();
+        QVERIFY(metadata->background(0, 3, diff));
+        QVERIFY(metadata->background(5, 5, translucent));
+
+        const auto normal = renderLine(*view.renderer(), view.font());
+        auto *renderer =
+            new DiffRenderer(doc.data(), view.cursor(),
+                             QFontMetricsF(view.font()), &view, false);
+        QVERIFY(view.setRenderer(renderer));
+        renderer->enableCursor(false);
+        renderer->setDarkTheme(dark);
+        auto results = std::make_shared<ResultStore>(MiB);
+        QVERIFY(results->append({2, 3, 2, 3, Type::Replace, false}));
+        results->publish();
+        renderer->setResults(results);
+
+        const auto image = renderLine(*renderer, view.font());
+        QImage expected(2, 1, QImage::Format_ARGB32_Premultiplied);
+        expected.fill(base);
+        QPainter painter(&expected);
+        auto dimmed = diff;
+        dimmed.setAlphaF(dimmed.alphaF() * 0.25);
+        auto dimmedTranslucent = translucent;
+        dimmedTranslucent.setAlphaF(dimmedTranslucent.alphaF() * 0.25);
+        painter.fillRect(0, 0, 1, 1, dimmed);
+        painter.fillRect(1, 0, 1, 1, dimmedTranslucent);
+        painter.end();
+
+        for (const bool ascii : {false, true}) {
+            QCOMPARE(byteBackground(*renderer, normal, 0, ascii), diff);
+            QCOMPARE(byteBackground(*renderer, image, 0, ascii),
+                     expected.pixelColor(0, 0));
+            QCOMPARE(byteBackground(*renderer, image, 2, ascii), diff);
+            QCOMPARE(byteBackground(*renderer, image, 4, ascii), diff);
+            QCOMPARE(byteBackground(*renderer, image, 5, ascii),
+                     expected.pixelColor(1, 0));
+        }
+        QCOMPARE(metadata->at(0).background, diff);
+        QCOMPARE(metadata->at(1).background, translucent);
+    }
+
     void emptySideDoesNotFillUnchangedByte() {
         QSharedPointer<QHexDocument> doc(
             QHexDocument::fromInternalBuffer(false));
@@ -386,6 +470,13 @@ private slots:
                            qRound(upperLine.width() * scale),
                            qRound(upperLine.height() * scale));
         QCOMPARE(decorated.copy(pixels), original.copy(pixels));
+
+        QVERIFY(doc->metadata()->comment(0, 0, QStringLiteral("Note")));
+        QCOMPARE(view.viewport()->grab().toImage(), decorated);
+        renderer->setResults({});
+        const auto dimmedComment = view.viewport()->grab().toImage();
+        QVERIFY(dimmedComment != original);
+        QVERIFY(dimmedComment != decorated);
     }
 
     void rendererReplacementPreservesViewState() {

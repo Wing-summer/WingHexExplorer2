@@ -33,6 +33,7 @@ public:
     void setDarkTheme(bool dark);
 
 protected:
+    qreal metadataOpacity() const override;
     virtual void applyLineFormats(qsizetype line,
                                   QVector<CellFormat> &formats) const override;
 
