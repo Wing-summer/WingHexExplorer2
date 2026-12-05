@@ -92,7 +92,7 @@ retains `build/configure.log` on CMake configuration failures.
 | [`macos_cross.py`](macos_cross.py) | 在 Linux 构建两个架构、合并 universal2，并通过 WingSetup 生成各架构发行包。 / Builds both architectures on Linux, merges universal2, and creates release packages through WingSetup. |
 | [`macos-mode.m`](macos-mode.m) | 为两个 Finder 模式入口接收双击和拖入的文件，并向同目录主应用传参。 / Receives Finder launches and dropped files and forwards their arguments to the sibling main app. |
 | [`github-draft.sh`](github-draft.sh) | 创建或续传 GitHub Release 草稿，核对同名附件的摘要并上传缺失附件。 / Creates or resumes a GitHub Release draft, checks hashes for existing attachments, and uploads missing files. |
-| [`release-notes.md`](release-notes.md) | 新建 GitHub 草稿时使用的中英双语模板，自动填入标签、版本类型和上一正式版的比较链接。 / Bilingual template for new GitHub drafts, with the tag, release type, and comparison against the previous stable release. |
+| [`release-notes.md`](release-notes.md) | 新建 GitHub 草稿时使用的中英双语模板。`{{SHA256SUMS}}` 将校验和转成 Markdown 表格，`SHA256SUMS.txt` 留在构建产物中供流水线校验。 / Bilingual template for new GitHub drafts. `{{SHA256SUMS}}` renders the checksums as a Markdown table. `SHA256SUMS.txt` stays in the build artifacts for workflow verification. |
 | [`gitee-notes.md`](gitee-notes.md) | Gitee 的中文发行模板，自动生成 Gitee 上的版本比较链接。 / Chinese release template for Gitee, with a comparison link on Gitee. |
 | [`gitee_publish.py`](gitee_publish.py) | 使用独立说明在 Gitee 发布版本，并同步选定的 GitHub 附件。 / Publishes a Gitee release with its own notes and selected GitHub attachments. |
 
@@ -145,8 +145,8 @@ GitHub 草稿使用 [`release-notes.md`](release-notes.md) 生成中英双语说
 点击发布后，Gitee 同步同一标签和预发行状态，使用中文标题及 [`gitee-notes.md`](gitee-notes.md) 中的说明。
 发布脚本和模板都从发行标签指向的提交读取。如需为某个版本单独写中文说明，在打标签前提交
 `packaging/gitee-notes/<标签>.md`，例如 `packaging/gitee-notes/v3.0.0-rc1.md`。普通 Markdown 即可，
-也可用 `{{TAG}}`、`{{STATUS}}`、`{{GITHUB_RELEASE_URL}}` 和 `{{CHANGELOG}}`
-自动填入标签、版本类型、对应的 GitHub 发行页和 Gitee 比较链接。
+也可用 `{{TAG}}`、`{{STATUS}}`、`{{GITHUB_RELEASE_URL}}`、`{{SHA256SUMS}}` 和 `{{CHANGELOG}}`
+自动填入标签、版本类型、对应的 GitHub 发行页、所选 Gitee 附件的校验和表格和 Gitee 比较链接。
 比较链接的起点是 Gitee 上较早且版本号最高的正式发行版。没有这样的版本时省略链接。
 
 附件筛选范围为 Windows x86_64 安装器、Linux x86_64 AppImage 和 macOS arm64 DMG。
@@ -167,7 +167,8 @@ The workflow reads the publishing script and templates from the tagged commit.
 To supply Chinese notes for a specific version, commit `packaging/gitee-notes/<tag>.md`
 before creating the tag. For example, use
 `packaging/gitee-notes/v3.0.0-rc1.md`. Plain Markdown works, with optional `{{TAG}}`,
-`{{STATUS}}`, `{{GITHUB_RELEASE_URL}}`, and `{{CHANGELOG}}` placeholders. The comparison starts at the highest
+`{{STATUS}}`, `{{GITHUB_RELEASE_URL}}`, `{{SHA256SUMS}}`, and `{{CHANGELOG}}` placeholders.
+The checksum table lists the selected Gitee attachments. The comparison starts at the highest
 earlier stable version published on Gitee. When none exists, the link is omitted.
 
 Attachment candidates are the Windows x86_64 installer, Linux x86_64 AppImage, and macOS arm64 DMG.

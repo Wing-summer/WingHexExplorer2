@@ -18,7 +18,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from release import PACKAGING, command, gitee_candidates, prepare_gitee, version
+from release import PACKAGING, checksum_table, command, gitee_candidates, prepare_gitee, version
 
 
 def wait_for_tag(repository: str, tag: str, expected: str) -> None:
@@ -75,7 +75,7 @@ def previous_stable_tag(releases: str, tag: str) -> str | None:
 
 
 def release_notes(releases: str, repository: str, tag: str, prerelease: bool,
-                  github_release_url: str) -> str:
+                  github_release_url: str, checksum_file: Path) -> str:
     """Render the tag-specific or default Chinese release notes."""
     template = PACKAGING / "gitee-notes" / f"{tag}.md"
     if not template.is_file():
@@ -88,6 +88,9 @@ def release_notes(releases: str, repository: str, tag: str, prerelease: bool,
             comparison = f"https://gitee.com/{repository}/compare/{previous}...{tag}"
             changelog = f"**完整更新记录**: {comparison}"
         notes = notes.replace("{{CHANGELOG}}", changelog)
+    if "{{SHA256SUMS}}" in notes:
+        table = checksum_table(checksum_file, "文件")
+        notes = notes.replace("{{SHA256SUMS}}", f"## SHA-256 校验和\n\n{table}" if table else "")
     status = "预发行版本" if prerelease else "正式版本"
     return (notes.replace("{{TAG}}", tag).replace("{{STATUS}}", status)
             .replace("{{GITHUB_RELEASE_URL}}", github_release_url).strip())
@@ -150,7 +153,8 @@ def publish(event: dict, token: str, repository: str) -> None:
         current = api(f"{releases}/tags/{opaque_tag}", missing_ok=True)
         metadata = {
             "name": f"羽云十六进制浏览器 2 {tag}",
-            "body": release_notes(releases, path, tag, release["prerelease"], release["html_url"]),
+            "body": release_notes(releases, path, tag, release["prerelease"], release["html_url"],
+                                  selected / "SHA256SUMS.txt"),
             "prerelease": release["prerelease"],
         }
         fields = {"access_token": token, "tag_name": tag, "name": metadata["name"],

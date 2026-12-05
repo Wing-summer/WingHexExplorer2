@@ -8,4 +8,8 @@
 > 如果在 Windows 上启动时提示缺少 VC++ 运行时 DLL，请安装与安装包架构匹配的运行时。
 > [x64](https://aka.ms/vs/17/release/vc_redist.x64.exe)
 
+{{SHA256SUMS}}
+
+---
+
 {{CHANGELOG}}

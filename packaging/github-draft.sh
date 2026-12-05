@@ -21,27 +21,32 @@ if [ "$(wc -l < "$metadata")" -gt 1 ]; then
 fi
 if [ ! -s "$metadata" ]; then
     gh api --silent "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag"
-    template="$(dirname -- "${BASH_SOURCE[0]}")/release-notes.md"
+    packaging=$(dirname -- "${BASH_SOURCE[0]}")
+    template="$packaging/release-notes.md"
     notes=$(mktemp)
     trap 'rm -f -- "$metadata" "$notes"' EXIT
     previous=$(gh api --paginate "$release_api?per_page=100" \
         --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
         sed -n '1p')
-    python - "$template" "$notes" "$GITHUB_REPOSITORY" "$tag" "$previous" <<'PY'
+    PYTHONPATH="$packaging" python - "$template" "$notes" "$GITHUB_REPOSITORY" "$tag" "$previous" \
+        "$directory/SHA256SUMS.txt" <<'PY'
 from pathlib import Path
 import sys
 from urllib.parse import quote
 
-template, notes, repository, tag, previous = sys.argv[1:]
+from release import checksum_table
+
+template, notes, repository, tag, previous, checksum_file = sys.argv[1:]
 prerelease = "-" in tag
 compare = ""
 if previous:
     url = f"https://github.com/{repository}/compare/{quote(previous, safe='')}...{quote(tag, safe='')}"
-    compare = f"---\n\n**Full Changelog**: {url}\n"
+    compare = f"**Full Changelog**: {url}\n"
 text = Path(template).read_text(encoding="utf-8")
 for key, value in {
     "TAG": tag, "STATUS_ZH": "预发行版本" if prerelease else "正式版本",
     "STATUS_EN": "a pre-release" if prerelease else "a stable release",
+    "SHA256SUMS": checksum_table(Path(checksum_file), "文件 / File"),
     "CHANGELOG": compare,
 }.items():
     text = text.replace("{{" + key + "}}", value)
@@ -60,6 +65,9 @@ url=$(jq -er '.html_url' "$metadata")
 upload_url=$(jq -er '.upload_url | sub("[{].*$"; "") | select(startswith("https://uploads.github.com/"))' "$metadata")
 for file in "$directory"/*; do
     name=${file##*/}
+    if [ "$name" = SHA256SUMS.txt ]; then
+        continue
+    fi
     expected=$(sha256sum "$file")
     expected=${expected%% *}
     id=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .id' "$metadata")

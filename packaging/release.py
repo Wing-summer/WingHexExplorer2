@@ -368,6 +368,19 @@ def index(directory: Path, assets: list[dict], tag: str, sha: str) -> None:
         encoding="utf-8")
 
 
+def checksum_table(checksum_file: Path, file_label: str) -> str:
+    """Render the verified checksum list as a Markdown table."""
+    lines = checksum_file.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        return ""
+    rows = [f"| {file_label} | SHA-256 |", "| --- | --- |"]
+    for line in lines:
+        digest, filename = line.split("  ", 1)
+        filename = filename.replace("|", r"\|")
+        rows.append(f"| `{filename}` | `{digest}` |")
+    return "\n".join(rows)
+
+
 def release_jobs() -> list[dict]:
     """Return the jobs enabled for automatic tagged releases."""
     return [job for job in MATRIX if job.get("release", True)]

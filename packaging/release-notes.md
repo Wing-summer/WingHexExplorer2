@@ -15,4 +15,10 @@ This release includes packages for Windows, Linux, macOS, and FreeBSD, built by 
 > On Windows, if the application reports a missing VC++ runtime DLL, install the runtime for your architecture.
 > [x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) · [ARM64](https://aka.ms/vs/17/release/vc_redist.arm64.exe)
 
+## SHA-256 校验和 / Checksums
+
+{{SHA256SUMS}}
+
+---
+
 {{CHANGELOG}}
