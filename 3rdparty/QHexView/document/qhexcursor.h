@@ -131,6 +131,7 @@ public:
 
     qsizetype selectionCount() const;
     const QHexSelection &selection(qsizetype index) const;
+    qsizetype firstSelectionIntersecting(qsizetype offset) const;
     const QHexPosition &selectionStart(qsizetype index) const;
     const QHexPosition &selectionEnd(qsizetype index) const;
 

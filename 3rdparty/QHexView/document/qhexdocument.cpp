@@ -403,7 +403,7 @@ bool QHexDocument::existBookMark(qsizetype pos) {
 qsizetype QHexDocument::bookMarksCount() const { return m_bookmarks.count(); }
 
 void QHexDocument::applyBookMarks(const QMap<qsizetype, QString> &books) {
-    if (books.size() > QHEXVIEW_BOOKMARK_LIMIT) {
+    if (books.size() > BookmarkLimit) {
         return;
     }
     m_bookmarks = books;

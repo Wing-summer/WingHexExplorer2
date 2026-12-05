@@ -38,7 +38,6 @@ public:
     virtual bool mergeWith(const QUndoCommand *other) override;
 
 private:
-    QVector<QHexMetadataItem> m_rmMetas;
     QMap<qsizetype, QString> m_rmbms;
 };
 

@@ -21,8 +21,10 @@
 
 #include "qhexrenderer.h"
 
+#include <algorithm>
 #include <cctype>
 
+#include <QBitArray>
 #include <QGuiApplication>
 #include <QPainterPath>
 #include <QPainterPathStroker>
@@ -201,10 +203,11 @@ void QHexRenderer::render(QPainter *painter, qsizetype begin, qsizetype end,
         if (m_addressVisible) {
             drawAddress(painter, linerect, line);
         }
-        auto fmts = buildUpLineFormats(line);
-        drawHex(painter, linerect, fmts, line);
+        const auto fmts = buildUpLineFormats(line);
+        const auto rawline = getLine(line);
+        drawHex(painter, linerect, rawline, fmts, line);
         if (m_asciiVisible) {
-            drawString(painter, linerect, fmts, line);
+            drawString(painter, linerect, rawline, fmts, line);
         }
     }
 }
@@ -428,8 +431,7 @@ QChar QHexRenderer::toHexUpper(uint value) noexcept {
 }
 
 QVector<QHexRenderer::AsciiCell>
-QHexRenderer::buildAsciiCells(qsizetype line) const {
-    auto rawline = this->getLine(line);
+QHexRenderer::buildAsciiCells(qsizetype line, const QByteArray &rawline) const {
     if (auto *entry = m_lineCaches.object(line)) {
         if (entry->first == rawline) {
             return entry->second;
@@ -736,30 +738,71 @@ QRectF QHexRenderer::hexNibbleRect(qreal cellWidth, qreal height, int byteIndex,
 
 QVector<QHexRenderer::CellFormat>
 QHexRenderer::buildUpLineFormats(qsizetype line) const {
-    QVector<CellFormat> lineFormats;
     const auto width = hexLineWidth();
-    lineFormats.reserve(width);
-    const QHexMetadataItem *meta = nullptr;
-    auto *metadata = m_document->metadata();
-    for (int column = 0; column < width; ++column) {
-        const auto offset = line * width + column;
-        if (!meta || offset > meta->end) {
-            const auto index = metadata->getIndex(offset);
-            meta = index >= 0 ? &metadata->at(index) : nullptr;
+    const auto firstByte = line * width;
+    QVector<CellFormat> lineFormats(width, cellFormat(line, nullptr));
+    QBitArray hasMetadata(width);
+
+    const auto *metadata = m_document->metadata();
+    for (auto index = metadata->firstIntersectingIndex(firstByte);
+         index < metadata->size(); ++index) {
+        const auto &item = metadata->at(index);
+        const auto begin = qMax<qsizetype>(0, item.begin - firstByte);
+        if (begin >= width) {
+            break;
         }
-        lineFormats.append(cellFormat(line, column, meta));
+        const auto end = qMin<qsizetype>(width, item.end - firstByte + 1);
+        const auto format = cellFormat(line, &item);
+        std::fill(lineFormats.begin() + begin, lineFormats.begin() + end,
+                  format);
+        hasMetadata.fill(true, begin, end);
     }
+
     applyLineFormats(line, lineFormats);
+    const auto base = line % 2 ? m_bytesBackground : m_bytesAlterBackground;
+    const auto selectionCount = m_cursor->selectionCount();
+    auto selectionIndex =
+        selectionCount ? m_cursor->firstSelectionIntersecting(firstByte) : 0;
+    const auto *range = selectionIndex < selectionCount
+                            ? &m_cursor->selection(selectionIndex)
+                            : nullptr;
+    const bool hasPreview = m_cursor->hasPreviewSelection();
+    const auto preview =
+        hasPreview ? m_cursor->previewSelection() : QHexSelection{};
+    const auto previewMode = m_cursor->previewSelectionMode();
+    const bool previewOnLine = hasPreview && preview.isLineSelected(line);
+    const auto previewStart = previewOnLine ? preview.begin.offset() : 0;
+    const auto previewEnd = previewOnLine ? preview.end.offset() : 0;
     for (int column = 0; column < width; ++column) {
-        const auto index = metadata->getIndex(line * width + column);
-        finalizeCellFormat(lineFormats[column], line, column, index >= 0);
+        const auto offset = firstByte + column;
+        while (range && range->end.offset() < offset) {
+            ++selectionIndex;
+            range = selectionIndex < selectionCount
+                        ? &m_cursor->selection(selectionIndex)
+                        : nullptr;
+        }
+        const bool internallySelected = range && range->isLineSelected(line) &&
+                                        range->begin.offset() <= offset;
+        auto selection = internallySelected ? SelectionStyle::Selected
+                                            : SelectionStyle::None;
+        if (previewOnLine && previewStart <= offset && offset <= previewEnd) {
+            if (previewMode == QHexCursor::SelectionRemove) {
+                selection = SelectionStyle::Removed;
+            } else if (internallySelected &&
+                       previewMode == QHexCursor::SelectionNormal) {
+                selection = SelectionStyle::Overlap;
+            } else {
+                selection = SelectionStyle::Selected;
+            }
+        }
+        finalizeCellFormat(lineFormats[column], base, selection,
+                           hasMetadata.testBit(column));
     }
     return lineFormats;
 }
 
 QHexRenderer::CellFormat
-QHexRenderer::cellFormat(qsizetype line, int column,
-                         const QHexMetadataItem *meta) const {
+QHexRenderer::cellFormat(qsizetype line, const QHexMetadataItem *meta) const {
     CellFormat fmt;
     fmt.foreground = m_bytesColor;
     const auto base = line % 2 ? m_bytesBackground : m_bytesAlterBackground;
@@ -787,16 +830,15 @@ QHexRenderer::cellFormat(qsizetype line, int column,
     return fmt;
 }
 
-void QHexRenderer::finalizeCellFormat(CellFormat &fmt, qsizetype line,
-                                      int column, bool hasMetadata) const {
-    const auto base = line % 2 ? m_bytesBackground : m_bytesAlterBackground;
-    bool strikeOut = false;
-    bool hasSelection = false;
-    if (isStrByteSelected(line, column, &strikeOut, &hasSelection)) {
+void QHexRenderer::finalizeCellFormat(CellFormat &fmt, const QColor &base,
+                                      SelectionStyle selection,
+                                      bool hasMetadata) const {
+    if (selection != SelectionStyle::None) {
+        const bool strikeOut = selection == SelectionStyle::Removed;
         fmt.backgroundOutline = QColor();
-        fmt.background = (strikeOut || hasSelection)
-                             ? m_selBackgroundColor.darker()
-                             : m_selBackgroundColor;
+        fmt.background = selection == SelectionStyle::Selected
+                             ? m_selBackgroundColor
+                             : m_selBackgroundColor.darker();
         fmt.foreground =
             strikeOut ? m_selectionColor.darker() : m_selectionColor;
         fmt.fillBackground = true;
@@ -831,10 +873,9 @@ void QHexRenderer::drawAddress(QPainter *painter, const QRectF &linerect,
 }
 
 void QHexRenderer::drawHex(QPainter *painter, const QRectF &linerect,
+                           const QByteArray &rawline,
                            const QVector<CellFormat> &lineFormats,
                            qsizetype line) {
-    const QByteArray rawline = this->getLine(line);
-
     auto hexrect = linerect;
     hexrect.setX(this->getHexColumnX() + this->borderSize());
     hexrect.setWidth(this->getNCellsWidth(hexLineWidth() * 3));
@@ -860,6 +901,7 @@ void QHexRenderer::drawHex(QPainter *painter, const QRectF &linerect,
                       return qMakePair(x1, x2);
                   });
 
+    GlyphRenderer::Batch batch(painter);
     for (qsizetype i = 0; i < rawline.size(); ++i) {
         const auto baseFmt = lineFormats.at(i);
         const uchar value = static_cast<uchar>(rawline.at(i));
@@ -867,6 +909,7 @@ void QHexRenderer::drawHex(QPainter *painter, const QRectF &linerect,
         const QString lowerHex(toHexUpper(value & 0xf));
         const auto coreRect = hexCoreRect(cellWidth, height, i);
         if (hasBookmark(line, i)) {
+            batch.flush();
             applyBookmark(painter, coreRect, m_bytesColor);
         }
 
@@ -876,21 +919,23 @@ void QHexRenderer::drawHex(QPainter *painter, const QRectF &linerect,
 
         if (Q_UNLIKELY(drawCursor(painter, nibbleRect,
                                   cursorNibble ? upperHex : lowerHex, line, i,
-                                  Areas::HexArea))) {
+                                  Areas::HexArea, &batch))) {
             if (cursorNibble) {
                 drawText(painter, hexNibbleRect(cellWidth, height, i, 0),
-                         lowerHex, baseFmt);
+                         lowerHex, baseFmt, &batch);
             } else {
                 drawText(painter, hexNibbleRect(cellWidth, height, i, 1),
-                         upperHex, baseFmt);
+                         upperHex, baseFmt, &batch);
             }
         } else {
             drawText(painter, hexNibbleRect(cellWidth, height, i, 1), upperHex,
-                     baseFmt);
+                     baseFmt, &batch);
             drawText(painter, hexNibbleRect(cellWidth, height, i, 0), lowerHex,
-                     baseFmt);
+                     baseFmt, &batch);
         }
     }
+
+    batch.flush();
 
     // when the cursor sits on the virtual "next byte" slot, the loop above
     // has nothing to draw. This keeps the caret visible on the trailing blank
@@ -904,53 +949,6 @@ void QHexRenderer::drawHex(QPainter *painter, const QRectF &linerect,
     }
 
     painter->restore();
-}
-
-bool QHexRenderer::selectionCoversByte(const QHexSelection &selection,
-                                       qsizetype line, int column) const {
-    if (!selection.isLineSelected(line)) {
-        return false;
-    }
-
-    const auto byteOffset = line * hexLineWidth() + column;
-    return byteOffset >= selection.begin.offset() &&
-           byteOffset <= selection.end.offset();
-}
-
-bool QHexRenderer::isStrByteSelected(qsizetype line, int column,
-                                     bool *strikeOut,
-                                     bool *hasSelection) const {
-    if (strikeOut) {
-        *strikeOut = false;
-    }
-    if (hasSelection) {
-        *hasSelection = false;
-    }
-
-    bool internalSelected = false;
-    for (int i = 0; i < m_cursor->selectionCount(); ++i) {
-        if (selectionCoversByte(m_cursor->selection(i), line, column)) {
-            internalSelected = true;
-            break;
-        }
-    }
-
-    bool selected = internalSelected;
-    if (m_cursor->hasPreviewSelection() &&
-        selectionCoversByte(m_cursor->previewSelection(), line, column)) {
-        selected = true;
-        if (strikeOut) {
-            *strikeOut =
-                m_cursor->previewSelectionMode() == QHexCursor::SelectionRemove;
-        }
-        if (hasSelection) {
-            *hasSelection =
-                internalSelected &&
-                m_cursor->previewSelectionMode() == QHexCursor::SelectionNormal;
-        }
-    }
-
-    return selected;
 }
 
 bool QHexRenderer::hasBookmark(qsizetype line, int column) const {
@@ -1038,11 +1036,8 @@ void QHexRenderer::applyBookmark(QPainter *painter, const QRectF &rect,
 }
 
 void QHexRenderer::drawText(QPainter *painter, const QRectF &rect,
-                            const QString &text, const CellFormat &fmt) const {
-    painter->save();
-    painter->setRenderHint(QPainter::Antialiasing);
-    painter->setRenderHint(QPainter::TextAntialiasing);
-
+                            const QString &text, const CellFormat &fmt,
+                            GlyphRenderer::Batch *batch) const {
     QFont font = painter->font();
     font.setBold(fmt.bold);
     font.setItalic(fmt.italic);
@@ -1054,29 +1049,38 @@ void QHexRenderer::drawText(QPainter *painter, const QRectF &rect,
         text.size() == 1 ||
         (text.size() == 2 && text.front().isHighSurrogate() &&
          text.back().isLowSurrogate());
+    QRawFont rawFont;
+    char32_t codepoint = 0;
     if (singleCodepoint) {
-        char32_t codepoint =
-            text.size() == 1
-                ? text.front().unicode()
-                : QChar::surrogateToUcs4(text.front(), text.back());
-        // Resolve and draw the scalar's glyph directly. A raw QTextLayout
-        // still has a shaping/fallback path, and setRawFont() together with
-        // QTextLayout::draw() is explicitly unsupported by Qt.
-        auto rawFont = QChar::isPrint(codepoint)
-                           ? m_glyphRenderer.fontForCharacter(font, codepoint)
-                           : QRawFont();
+        codepoint = text.size() == 1
+                        ? text.front().unicode()
+                        : QChar::surrogateToUcs4(text.front(), text.back());
+        if (QChar::isPrint(codepoint)) {
+            rawFont = m_glyphRenderer.fontForCharacter(font, codepoint);
+        }
         if (!rawFont.isValid()) {
             codepoint = HEX_UNPRINTABLE_CHAR;
             rawFont = m_glyphRenderer.fontForCharacter(font, codepoint);
+            displayText = QString(HEX_UNPRINTABLE_CHAR);
         }
-        if (rawFont.isValid()) {
-            m_glyphRenderer.drawGlyph(
-                painter, rect, rawFont, codepoint,
-                {fmt.foreground, fmt.outline, fmt.strikeOut});
-            painter->restore();
-            return;
-        }
-        displayText = QString(HEX_UNPRINTABLE_CHAR);
+    }
+
+    const GlyphStyle style{fmt.foreground, fmt.outline, fmt.strikeOut};
+    if (batch && rawFont.isValid() &&
+        m_glyphRenderer.queueGlyph(*batch, rect, rawFont, codepoint, style)) {
+        return;
+    }
+    if (batch) {
+        batch->flush();
+    }
+
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setRenderHint(QPainter::TextAntialiasing);
+    if (rawFont.isValid()) {
+        m_glyphRenderer.drawGlyph(painter, rect, rawFont, codepoint, style);
+        painter->restore();
+        return;
     }
 
     QTextLayout layout(displayText, font);
@@ -1207,6 +1211,7 @@ void QHexRenderer::setCursorSync(bool newCursorSync) {
 }
 
 void QHexRenderer::drawString(QPainter *painter, const QRectF &linerect,
+                              const QByteArray &rawline,
                               const QVector<CellFormat> &lineFormats,
                               qsizetype line) {
     auto asciirect = linerect;
@@ -1216,7 +1221,7 @@ void QHexRenderer::drawString(QPainter *painter, const QRectF &linerect,
     painter->save();
     painter->translate(asciirect.topLeft());
 
-    const auto cells = buildAsciiCells(line);
+    const auto cells = buildAsciiCells(line, rawline);
     const auto cellWidth = getCellWidth();
     const auto height = lineHeight();
 
@@ -1231,6 +1236,7 @@ void QHexRenderer::drawString(QPainter *painter, const QRectF &linerect,
         return qMakePair(startX, endX);
     });
 
+    GlyphRenderer::Batch batch(painter);
     for (const auto &cell : cells) {
         const auto fmts = lineFormats.sliced(cell.start, cell.length);
         const auto startX = cell.start * cellWidth;
@@ -1243,10 +1249,11 @@ void QHexRenderer::drawString(QPainter *painter, const QRectF &linerect,
                 const qsizetype col = cell.start + i;
                 auto r = byteRectAt(cellWidth, height, col);
                 if (hasBookmark(line, col)) {
+                    batch.flush();
                     applyBookmark(painter, r, fmt.foreground);
                 }
 
-                drawCursorBlock(painter, r, cell, line, col, fmt);
+                drawCursorBlock(painter, r, cell, line, col, fmt, batch);
             }
 
             continue;
@@ -1258,12 +1265,15 @@ void QHexRenderer::drawString(QPainter *painter, const QRectF &linerect,
                 continue;
             }
             auto byteRect = byteRectAt(cellWidth, height, col);
+            batch.flush();
             applyBookmark(painter, byteRect, fmts.at(i).foreground);
         }
 
         drawCursorBlock(painter, cellRect, cell, line, -1,
-                        mergeCellFormat(fmts));
+                        mergeCellFormat(fmts), batch);
     }
+
+    batch.flush();
 
     // when the cursor sits on the virtual "next byte" slot, the loop above
     // has nothing to draw. This keeps the caret visible on the trailing blank
@@ -1331,19 +1341,21 @@ void QHexRenderer::drawHeader(QPainter *painter) {
 
 void QHexRenderer::drawCursorBlock(QPainter *painter, const QRectF &cursorRect,
                                    const AsciiCell &cell, qsizetype line,
-                                   int col, const CellFormat &fmt) const {
+                                   int col, const CellFormat &fmt,
+                                   GlyphRenderer::Batch &batch) const {
     const auto text =
         cell.length == 1 || col < 0 ? cell.text : QString(HEX_UNPRINTABLE_CHAR);
     const auto column = cell.length == 1 ? cell.start : col;
     if (column < 0 || !drawCursor(painter, cursorRect, text, line, column,
-                                  Areas::AsciiArea)) {
-        drawText(painter, cursorRect, text, fmt);
+                                  Areas::AsciiArea, &batch)) {
+        drawText(painter, cursorRect, text, fmt, &batch);
     }
 }
 
 bool QHexRenderer::drawCursor(QPainter *painter, const QRectF &cursorRect,
                               const QString &cursorText, qsizetype line,
-                              int col, Areas area) const {
+                              int col, Areas area,
+                              GlyphRenderer::Batch *batch) const {
     if (!m_cursorenabled || !m_cursor) {
         return false;
     }
@@ -1356,6 +1368,9 @@ bool QHexRenderer::drawCursor(QPainter *painter, const QRectF &cursorRect,
         return false;
     }
 
+    if (batch) {
+        batch->flush();
+    }
     drawCursor(painter, cursorRect, cursorText);
     return true;
 }

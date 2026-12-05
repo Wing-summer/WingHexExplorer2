@@ -7,6 +7,7 @@
 #include <QFontDatabase>
 #include <QImage>
 #include <QLoggingCategory>
+#include <QPainter>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QStringEncoder>
@@ -78,6 +79,18 @@ private:
         return image;
     }
 
+    static QImage renderGlyph(const GlyphRenderer &renderer,
+                              const QRawFont &font, const GlyphStyle &style) {
+        QImage image(48, 48, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setRenderHint(QPainter::TextAntialiasing);
+        renderer.drawGlyph(&painter, QRectF(image.rect()), font, U'A', style);
+        painter.end();
+        return image;
+    }
+
     static QColor backgroundAt(QHexView &view, int column = 0, int line = 0,
                                bool ascii = false, bool edge = false) {
         auto *renderer = view.renderer();
@@ -105,6 +118,139 @@ private slots:
     void initTestCase() {
         QLoggingCategory::setFilterRules(
             QStringLiteral("qt.text.font.db.info=true"));
+    }
+
+    void glyphCachePreservesPaintStyleAndFontSize() {
+        auto font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+        font.setPixelSize(20);
+        GlyphRenderer renderer;
+        const auto small = renderer.fontForCharacter(font, U'A');
+        QVERIFY(small.isValid());
+        font.setPixelSize(28);
+        const auto large = renderer.fontForCharacter(font, U'A');
+        QVERIFY(large.isValid());
+        QVERIFY(renderer.glyphSize(large, U'A').width() >
+                renderer.glyphSize(small, U'A').width());
+
+        const GlyphStyle plain{Qt::black, {}, false};
+        const GlyphStyle strikeOut{Qt::black, {}, true};
+        const GlyphStyle outline{Qt::blue, Qt::red, false};
+        const auto ordinary = renderGlyph(renderer, small, plain);
+        const auto struck = renderGlyph(renderer, small, strikeOut);
+        const auto outlined = renderGlyph(renderer, small, outline);
+        const auto enlarged = renderGlyph(renderer, large, outline);
+        QVERIFY(struck != ordinary);
+        QVERIFY(outlined != ordinary);
+        QVERIFY(enlarged != outlined);
+
+        QCOMPARE(renderGlyph(renderer, small, plain), ordinary);
+        QCOMPARE(renderGlyph(renderer, small, strikeOut), struck);
+        QCOMPARE(renderGlyph(renderer, small, outline), outlined);
+        QCOMPARE(renderGlyph(renderer, large, outline), enlarged);
+
+        renderer.clearCache();
+        const auto resolved = renderer.fontForCharacter(font, U'A');
+        QCOMPARE(renderGlyph(renderer, resolved, outline), enlarged);
+    }
+
+    void glyphBatchesMatchIndividualDrawing_data() {
+        QTest::addColumn<int>("pixelRatio");
+        QTest::newRow("standard") << 1;
+        QTest::newRow("high-dpi") << 2;
+    }
+
+    void glyphBatchesMatchIndividualDrawing() {
+        QFETCH(int, pixelRatio);
+        auto font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+        font.setPixelSize(17);
+        GlyphRenderer renderer;
+        const auto rawFont = renderer.fontForCharacter(font, U'A');
+        QVERIFY(rawFont.isValid());
+
+        QImage individual(280 * pixelRatio, 42 * pixelRatio,
+                          QImage::Format_ARGB32_Premultiplied);
+        individual.setDevicePixelRatio(pixelRatio);
+        individual.fill(Qt::white);
+        auto grouped = individual;
+        QPainter individualPainter(&individual);
+        individualPainter.translate(0.4, 0.25);
+        individualPainter.setRenderHint(QPainter::Antialiasing);
+        individualPainter.setRenderHint(QPainter::TextAntialiasing);
+        QPainter groupedPainter(&grouped);
+        groupedPainter.translate(0.4, 0.25);
+        groupedPainter.setRenderHint(QPainter::Antialiasing);
+        groupedPainter.setRenderHint(QPainter::TextAntialiasing);
+        GlyphRenderer::Batch batch(&groupedPainter);
+        const GlyphStyle styles[]{
+            {Qt::black, {}, false},
+            {Qt::blue, Qt::red, false},
+            {Qt::darkGreen, {}, true},
+            {QColor(55, 70, 90, 110), {}, false},
+        };
+
+        for (int i = 0; i < 12; ++i) {
+            // Exercise adjacent runs, overlapping glyph bounds and fallbacks.
+            const QRectF rect(i * 23 - (i == 2 ? 15 : 0), 0, 24, 39);
+            const auto &style = styles[i / 3];
+            const auto codepoint = char32_t(U'A' + i);
+            individualPainter.save();
+            renderer.drawGlyph(&individualPainter, rect, rawFont, codepoint,
+                               style);
+            individualPainter.restore();
+            const bool queued =
+                renderer.queueGlyph(batch, rect, rawFont, codepoint, style);
+            QCOMPARE(queued, i < 6);
+            if (!queued) {
+                batch.flush();
+                groupedPainter.save();
+                renderer.drawGlyph(&groupedPainter, rect, rawFont, codepoint,
+                                   style);
+                groupedPainter.restore();
+            }
+        }
+        batch.flush();
+        groupedPainter.end();
+        individualPainter.end();
+        QCOMPARE(grouped, individual);
+    }
+
+    void selectionFormatsHandleRangeBoundariesAndPreview() {
+        QHexView view;
+        auto doc = document();
+        QVERIFY(doc->insert(doc->length(), QByteArray(32, 'z')));
+        view.setDocument(doc);
+        auto *renderer = view.renderer();
+        renderer->setCursorVisible(false);
+        renderer->setSelBackgroundColor(Qt::cyan);
+        auto *cursor = view.cursor();
+        cursor->setPos(2, 0);
+        cursor->select(3, QHexCursor::SelectionNormal);
+        cursor->setPos(14, 0);
+        cursor->select(5, QHexCursor::SelectionAdd);
+        cursor->setPos(22, 0);
+        cursor->select(1, QHexCursor::SelectionAdd);
+        QCOMPARE(cursor->firstSelectionIntersecting(16), 1);
+        QCOMPARE(cursor->firstSelectionIntersecting(24),
+                 cursor->selectionCount());
+
+        for (const bool ascii : {false, true}) {
+            QCOMPARE(backgroundAt(view, 0, 1, ascii), QColor(Qt::cyan));
+            QCOMPARE(backgroundAt(view, 2, 1, ascii), QColor(Qt::cyan));
+            QCOMPARE(backgroundAt(view, 3, 1, ascii),
+                     renderer->bytesBackground());
+            QCOMPARE(backgroundAt(view, 6, 1, ascii), QColor(Qt::cyan));
+        }
+
+        cursor->setPos(17, 0);
+        cursor->select(1, 3, 1,
+                       QHexCursor::SelectionModes(QHexCursor::SelectionRemove) |
+                           QHexCursor::SelectionPreview);
+        QCOMPARE(backgroundAt(view, 0, 1), QColor(Qt::cyan));
+        QCOMPARE(backgroundAt(view, 1, 1).rgba(),
+                 QColor(Qt::cyan).darker().rgba());
+        QCOMPARE(backgroundAt(view, 3, 1).rgba(),
+                 QColor(Qt::cyan).darker().rgba());
+        QCOMPARE(backgroundAt(view, 4, 1), renderer->bytesBackground());
     }
 
     void numberPreviewAvoidsFontFallback() {
@@ -450,6 +596,147 @@ private slots:
                  first.renderer()->bytesAlterBackground());
         first.setDocument(secondDoc);
         QCOMPARE(backgroundAt(first), first.renderer()->bytesAlterBackground());
+    }
+
+    void metadataWholeRangeOverwriteAndUndo() {
+        QHexView view;
+        auto doc = document();
+        view.setDocument(doc);
+        auto *metadata = doc->metadata();
+        QVERIFY(metadata->background(2, 3, Qt::red));
+        QVERIFY(metadata->background(5, 7, Qt::blue));
+        const auto original = metadata->getAllMetadata();
+
+        QVERIFY(metadata->Metadata(0, 9, {}, Qt::green, {}));
+        QCOMPARE(metadata->size(), 1);
+        QCOMPARE(metadata->getIndex(9), 0);
+        for (const bool ascii : {false, true}) {
+            QCOMPARE(backgroundAt(view, 5, 0, ascii), QColor(Qt::green));
+        }
+        doc->undo();
+        QCOMPARE(metadata->getAllMetadata(), original);
+        doc->redo();
+
+        QVERIFY(metadata->Metadata(9, 10, {}, Qt::red, {}));
+        QCOMPARE(metadata->at(0).end, 8);
+        QCOMPARE(metadata->at(metadata->getIndex(9)).background,
+                 QColor(Qt::red));
+
+        const auto old = metadata->at(1);
+        const QHexMetadataItem replacement(4, 5, Qt::blue, {}, {});
+        QVERIFY(metadata->ModifyMetadata(replacement, old));
+        QCOMPARE(metadata->size(), 3);
+        QCOMPARE(metadata->at(metadata->getIndex(5)), replacement);
+        doc->undo();
+        QCOMPARE(metadata->size(), 2);
+        QCOMPARE(metadata->at(1), old);
+        doc->redo();
+        QCOMPARE(metadata->at(metadata->getIndex(5)), replacement);
+        const QColor transparent(40, 80, 120, 128);
+        QVERIFY(metadata->Metadata(4, 5, {}, transparent, {}));
+        const auto &item = metadata->at(metadata->getIndex(5));
+        QCOMPARE(item.background, transparent);
+        QVERIFY(!item.foreground.isValid());
+
+        const auto beforeBatch = metadata->getAllMetadata();
+        const QVector<QHexMetadataItem> batch{
+            QHexMetadataItem(12, 12, {}, Qt::yellow, {}),
+            QHexMetadataItem(14, 14, {}, Qt::yellow, {})};
+        QVERIFY(metadata->Metadata(batch));
+        const auto afterBatch = metadata->getAllMetadata();
+        QCOMPARE(afterBatch.size(), beforeBatch.size() + 2);
+        doc->undo();
+        QCOMPARE(metadata->getAllMetadata(), beforeBatch);
+        doc->redo();
+        QCOMPARE(metadata->getAllMetadata(), afterBatch);
+    }
+
+    void metadataCoalescenceAndByteRemovalUndo() {
+        QHexView view;
+        auto doc = document();
+        view.setDocument(doc);
+        auto *metadata = doc->metadata();
+        QVERIFY(metadata->background(0, 3, Qt::red));
+        QVERIFY(metadata->background(8, 11, Qt::red));
+        const auto original = metadata->getAllMetadata();
+        QVERIFY(metadata->Metadata(4, 7, {}, Qt::red, {}));
+        QCOMPARE(metadata->size(), 1);
+        QCOMPARE(metadata->at(0).end, 11);
+        doc->undo();
+        QCOMPARE(metadata->getAllMetadata(), original);
+        doc->redo();
+        QCOMPARE(metadata->size(), 1);
+
+        metadata->clear();
+        QVERIFY(metadata->background(2, 2, Qt::red));
+        QVERIFY(metadata->background(5, 10, Qt::green));
+        const auto beforeRemoval = metadata->getAllMetadata();
+        QVERIFY(doc->Remove(view.cursor(), 3, 2, 0));
+        QVERIFY(doc->Remove(view.cursor(), 3, 2, 0));
+        QCOMPARE(metadata->at(0), beforeRemoval.constFirst());
+        QCOMPARE(metadata->at(1).begin, 3);
+        QCOMPARE(metadata->at(1).end, 6);
+        doc->undo();
+        QCOMPARE(metadata->getAllMetadata(), beforeRemoval);
+        doc->redo();
+        QCOMPARE(metadata->at(1).begin, 3);
+        QCOMPARE(metadata->at(1).end, 6);
+    }
+
+    void metadataLargeRangeAndLimit() {
+        QUndoStack undo;
+        QHexMetadata metadata(&undo);
+        constexpr qsizetype End = (qsizetype(1) << 30) - 1;
+        QVERIFY(metadata.background(0, End, Qt::red));
+        QVERIFY(metadata.lineHasMetadata(End / 16));
+        metadata.setLineWidth(32);
+        QCOMPARE(metadata.get(End / 32).constFirst().length, 32);
+        QVERIFY(!metadata.lineHasMetadata(End / 32 + 1));
+        QVERIFY(metadata.removeMetadata(End));
+        QVERIFY(metadata.get(0).isEmpty());
+        QVERIFY(!metadata.lineHasMetadata(0));
+
+        QVector<QHexMetadataItem> ranges;
+        ranges.append(QHexMetadataItem(0, 2, {}, Qt::red, {}));
+        for (qsizetype i = 1; i < QHexMetadata::RangeLimit - 1; ++i) {
+            ranges.append(QHexMetadataItem(4 * i, 4 * i, {}, Qt::red, {}));
+        }
+        metadata.applyMetas(ranges);
+        QCOMPARE(metadata.getAllMetadata(), ranges);
+        QVERIFY(!metadata.Metadata(1, 1, {}, Qt::green, {}));
+        QCOMPARE(metadata.getAllMetadata(), ranges);
+        const QVector<QHexMetadataItem> oversizedBatch{
+            QHexMetadataItem(1, 2, {}, Qt::green, {}),
+            QHexMetadataItem(3, 3, {}, Qt::blue, {})};
+        QVERIFY(!metadata.Metadata(oversizedBatch));
+        QCOMPARE(metadata.getAllMetadata(), ranges);
+        QVERIFY(!undo.canUndo());
+        QVERIFY(metadata.Metadata(1, 2, {}, Qt::green, {}));
+        QCOMPARE(metadata.size(), QHexMetadata::RangeLimit);
+        QVERIFY(metadata.Metadata(1, 2, {}, Qt::blue, {}));
+        QCOMPARE(metadata.size(), QHexMetadata::RangeLimit);
+    }
+
+    void selectionUnionAndEndpointRemoval() {
+        QHexCursor cursor;
+        cursor.setPos(2, 1);
+        cursor.select(0, 4, 0, QHexCursor::SelectionNormal);
+        cursor.setPos(6, 1);
+        cursor.select(0, 8, 0, QHexCursor::SelectionAdd);
+        cursor.setPos(5, 1);
+        cursor.select(0, 5, 0, QHexCursor::SelectionAdd);
+        QCOMPARE(cursor.selectionCount(), 1);
+        QCOMPARE(cursor.selectionStart(0).offset(), 2);
+        QCOMPARE(cursor.selectionEnd(0).offset(), 8);
+
+        cursor.setPos(8, 1);
+        cursor.select(0, 8, 0, QHexCursor::SelectionRemove);
+        QCOMPARE(cursor.selectionEnd(0).offset(), 7);
+        cursor.setPos(4, 1);
+        cursor.select(0, 5, 0, QHexCursor::SelectionRemove);
+        QCOMPARE(cursor.selectionCount(), 2);
+        QCOMPARE(cursor.selectionEnd(0).offset(), 3);
+        QCOMPARE(cursor.selectionStart(1).offset(), 6);
     }
 
     void metadataBackgroundRemainsVisible_data() {

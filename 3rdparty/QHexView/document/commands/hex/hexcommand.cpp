@@ -26,3 +26,11 @@ HexCommand::HexCommand(const QString &text, QHexDocument *doc,
                        QUndoCommand *parent)
     : UndoCommandBase(text, parent), m_doc(doc), m_cursor(cursor), m_offset(0),
       m_length(0), m_nibbleindex(nibbleindex) {}
+
+void HexCommand::captureMetadata() {
+    m_metadataBefore = m_doc->metadata()->getAllMetadata();
+}
+
+void HexCommand::restoreMetadata() {
+    m_doc->metadata()->setMetadata(m_metadataBefore);
+}

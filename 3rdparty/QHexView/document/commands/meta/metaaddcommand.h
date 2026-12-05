@@ -22,13 +22,15 @@
 #ifndef METAADDCOMMAND_H
 #define METAADDCOMMAND_H
 
-#include <QObject>
-
 #include "metacommand.h"
 
 class MetaAddCommand : public MetaCommand {
 public:
     explicit MetaAddCommand(QHexMetadata *hexmeta, const QHexMetadataItem &meta,
+                            QUndoCommand *parent = nullptr);
+
+    explicit MetaAddCommand(QHexMetadata *hexmeta,
+                            const QVector<QHexMetadataItem> &items,
                             QUndoCommand *parent = nullptr);
 
     // QUndoCommand interface
@@ -37,10 +39,9 @@ public:
     virtual void redo() override;
 
     virtual int id() const override;
-    virtual bool mergeWith(const QUndoCommand *other) override;
 
 private:
-    QVector<QHexMetadataItem> m_brokenMetas;
+    QVector<QHexMetadataItem> m_items;
 };
 
 #endif // METAADDCOMMAND_H

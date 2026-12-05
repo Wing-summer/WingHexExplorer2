@@ -170,25 +170,30 @@ protected:
 private:
     friend class QHexView;
     void copyVisualState(const QHexRenderer &other);
-    void finalizeCellFormat(CellFormat &format, qsizetype line, int column,
-                            bool hasMetadata) const;
+    enum class SelectionStyle { None, Selected, Overlap, Removed };
+
+    void finalizeCellFormat(CellFormat &fmt, const QColor &base,
+                            SelectionStyle selection, bool hasMetadata) const;
 
 private:
     void drawAddress(QPainter *painter, const QRectF &linerect, qsizetype line);
     void drawHex(QPainter *painter, const QRectF &linerect,
+                 const QByteArray &rawline,
                  const QVector<CellFormat> &lineFormats, qsizetype line);
     void drawString(QPainter *painter, const QRectF &linerect,
+                    const QByteArray &rawline,
                     const QVector<CellFormat> &lineFormats, qsizetype line);
     void drawHeader(QPainter *painter);
 
     void drawCursorBlock(QPainter *painter, const QRectF &cursorRect,
                          const AsciiCell &cell, qsizetype line, int col,
-                         const CellFormat &fmt) const;
+                         const CellFormat &fmt,
+                         GlyphRenderer::Batch &batch) const;
 
 private:
     bool drawCursor(QPainter *painter, const QRectF &cursorRect,
                     const QString &cursorText, qsizetype line, int col,
-                    Areas area) const;
+                    Areas area, GlyphRenderer::Batch *batch = nullptr) const;
     void drawCursor(QPainter *painter, const QRectF &cursorRect,
                     const QString &cursorText) const;
 
@@ -199,24 +204,20 @@ private:
                          int nibble) const;
 
 private:
-    QVector<AsciiCell> buildAsciiCells(qsizetype line) const;
+    QVector<AsciiCell> buildAsciiCells(qsizetype line,
+                                       const QByteArray &rawline) const;
     QVector<AsciiCell> buildAsciiCellsLatin1(const QByteArray &rawline) const;
     QVector<AsciiCell> buildAsciiCellsUtf8(const QByteArray &rawline) const;
     QVector<AsciiCell> buildAsciiCellsUnicode(const QByteArray &rawline,
                                               int unitSize, bool littleEndian,
                                               bool useBom) const;
-    CellFormat cellFormat(qsizetype line, int column,
-                          const QHexMetadataItem *meta) const;
+    CellFormat cellFormat(qsizetype line, const QHexMetadataItem *meta) const;
 
     QVector<CellFormat> buildUpLineFormats(qsizetype line) const;
 
 private:
-    bool selectionCoversByte(const QHexSelection &selection, qsizetype line,
-                             int column) const;
     bool asciiCellNeedsByteFallback(qsizetype line, const AsciiCell &cell,
                                     const QVector<CellFormat> &formats) const;
-    bool isStrByteSelected(qsizetype line, int column, bool *strikeOut,
-                           bool *hasSelection) const;
     bool hasBookmark(qsizetype line, int column) const;
 
 private:
@@ -239,7 +240,8 @@ private:
     void applyBookmark(QPainter *painter, const QRectF &rect,
                        const QColor &fallbackColor) const;
     void drawText(QPainter *painter, const QRectF &rect, const QString &text,
-                  const CellFormat &fmt) const;
+                  const CellFormat &fmt,
+                  GlyphRenderer::Batch *batch = nullptr) const;
     void drawBackgrounds(QPainter *painter, const QVector<CellFormat> &formats,
                          const std::function<QRectF(int)> &rectAt) const;
     void drawUnderLine(

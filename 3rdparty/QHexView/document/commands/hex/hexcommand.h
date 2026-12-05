@@ -33,6 +33,9 @@ public:
                         QUndoCommand *parent = nullptr);
 
 protected:
+    void captureMetadata();
+    void restoreMetadata();
+
     QHexDocument *m_doc;
     QHexCursor *m_cursor;
 
@@ -41,6 +44,9 @@ protected:
     QFileBuffer::Fragment m_data;
 
     int m_nibbleindex;
+
+private:
+    QVector<QHexMetadataItem> m_metadataBefore;
 };
 
 #endif // HEXCOMMAND_H

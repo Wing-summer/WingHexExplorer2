@@ -26,6 +26,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "QHexView/document/qhexdocument.h"
+
 #include "class/file/workspaceformat.h"
 #include "legacyworkspace.h"
 
@@ -205,18 +207,20 @@ private slots:
         const auto path = dir.filePath(QStringLiteral("p.wingpro"));
         auto data = sample(dir.filePath(QStringLiteral("source.bin")));
         const auto good = binary({{0, QString()}});
-        auto badVersion = good;
-        badVersion[8] = 2;
+        auto unknownVersion = good;
+        unknownVersion[8] = 2;
         auto badMagic = good;
         badMagic[0] = 'X';
         const QList<QByteArray> invalid{
             QByteArray("{}"),
-            badVersion,
+            unknownVersion,
             badMagic,
             good + 'x',
             binary({{0, QString()}, {0, QStringLiteral("duplicate")}}),
             binary({{std::numeric_limits<quint64>::max(), QString()}}),
             binary({}, {{5, 4, QColor(), QColor(), QString()}}),
+            binary({}, {{0, 4, {}, Qt::red, {}}, {4, 5, {}, Qt::blue, {}}}),
+            binary({}, {{4, 5, {}, Qt::red, {}}, {0, 3, {}, Qt::blue, {}}}),
             binary({}, {}, {{QString(), QByteArray()}}),
             binary({}, {}, {{QStringLiteral("p"), QStringLiteral("bad")}}),
             binary({}, {}, {}, QString()),
@@ -252,28 +256,55 @@ private slots:
         WorkSpaceData data;
         data.file =
             QUrl::fromLocalFile(dir.filePath(QStringLiteral("source.bin")));
-        for (qsizetype i = 0; i < QHEXVIEW_BOOKMARK_LIMIT; ++i) {
+        for (qsizetype i = 0; i < QHexDocument::BookmarkLimit; ++i) {
             data.bookmarks.insert(
                 i, QString(QHEXVIEW_COMMENT_LIMIT, QLatin1Char('a')));
         }
-        for (qsizetype i = 0; i < QHEXVIEW_METADATA_LIMIT; ++i) {
+        for (qsizetype i = 0; i < QHexMetadata::RangeLimit; ++i) {
             data.metas.append(
                 QHexMetadataItem(i, i, QColor(), QColor(), QString()));
         }
         QVERIFY(WorkSpaceManager::saveWorkSpace(path, data));
         const auto original = read(path);
-        data.bookmarks.insert(QHEXVIEW_BOOKMARK_LIMIT, QString());
+        data.bookmarks.insert(QHexDocument::BookmarkLimit, QString());
         QVERIFY(!WorkSpaceManager::saveWorkSpace(path, data));
         QCOMPARE(read(path), original);
-        data.bookmarks.remove(QHEXVIEW_BOOKMARK_LIMIT);
-        data.metas.append(
-            QHexMetadataItem(0, 1, QColor(), QColor(), QString()));
+        data.bookmarks.remove(QHexDocument::BookmarkLimit);
+        const auto extra = QHexMetadata::RangeLimit;
+        data.metas.emplaceBack(extra, extra, QColor(), QColor(), QString());
+        QVERIFY(!WorkSpaceManager::saveWorkSpace(path, data));
+        QCOMPARE(read(path), original);
+
+        data.metas = {QHexMetadataItem(0, 2, {}, Qt::red, {}),
+                      QHexMetadataItem(2, 3, {}, Qt::blue, {})};
         QVERIFY(!WorkSpaceManager::saveWorkSpace(path, data));
         QCOMPARE(read(path), original);
         data.metas.clear();
         QVERIFY(!WorkSpaceManager::saveWorkSpace(
             dir.filePath(QStringLiteral("missing/p.wingpro")), data));
         QCOMPARE(read(path), original);
+    }
+
+    void metadataAtRangeLimitRoundTrips() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("p.wingpro"));
+        auto value = sample(dir.filePath(QStringLiteral("source.bin")));
+        value.metas.clear();
+        for (qsizetype offset = 0; offset < QHexMetadata::RangeLimit;
+             ++offset) {
+            value.metas.emplaceBack(offset, offset, QColor(),
+                                    QColor(offset % 2 ? Qt::green : Qt::red),
+                                    QString());
+        }
+        QVERIFY(WorkSpaceManager::saveWorkSpace(path, value));
+        WorkSpaceData loaded;
+        QVERIFY(WorkSpaceManager::loadWorkSpace(path, loaded));
+        QCOMPARE(loaded.metas, value.metas);
+
+        QUndoStack undo;
+        QHexMetadata metadata(&undo);
+        metadata.applyMetas(loaded.metas);
+        QCOMPARE(metadata.getAllMetadata(), value.metas);
     }
 
     void legacyConversion() {

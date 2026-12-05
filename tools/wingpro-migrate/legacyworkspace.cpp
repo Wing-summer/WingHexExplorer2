@@ -27,6 +27,8 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+#include "QHexView/document/qhexdocument.h"
+
 namespace {
 
 bool fail(QString *error, const QString &field) {
@@ -83,7 +85,7 @@ bool readMetadata(const QJsonValue &value, WorkSpaceData &data,
     if (value.isUndefined()) {
         return true;
     }
-    if (!value.isArray() || value.toArray().size() > QHEXVIEW_METADATA_LIMIT) {
+    if (!value.isArray() || value.toArray().size() > QHexMetadata::RangeLimit) {
         return fail(error, QStringLiteral("metas"));
     }
     const auto items = value.toArray();
@@ -121,7 +123,8 @@ bool readBookmarks(const QJsonValue &value, WorkSpaceData &data,
     if (value.isUndefined()) {
         return true;
     }
-    if (!value.isArray() || value.toArray().size() > QHEXVIEW_BOOKMARK_LIMIT) {
+    if (!value.isArray() ||
+        value.toArray().size() > QHexDocument::BookmarkLimit) {
         return fail(error, QStringLiteral("bookmarks"));
     }
     const auto items = value.toArray();

@@ -30,19 +30,16 @@ inline QString constructText(qsizetype pos) {
 
 MetaRemovePosCommand::MetaRemovePosCommand(QHexMetadata *hexmeta, qsizetype pos,
                                            QUndoCommand *parent)
-    : MetaCommand(constructText(pos), hexmeta, {}, parent), m_pos(pos) {
-    auto idx = m_hexmeta->getIndex(pos);
-    if (idx >= 0) {
-        m_meta = m_hexmeta->at(idx);
-    } else {
-        setObsolete(true);
-    }
-}
+    : MetaCommand(constructText(pos), hexmeta, {}, parent), m_pos(pos) {}
 
 void MetaRemovePosCommand::redo() {
-    if (!m_hexmeta->removeMetadata(m_pos)) {
+    const auto index = m_hexmeta->getIndex(m_pos);
+    if (index < 0) {
         setObsolete(true);
+        return;
     }
+    m_meta = m_hexmeta->at(index);
+    m_hexmeta->removeMetadata(m_pos);
 }
 
 int MetaRemovePosCommand::id() const { return UndoID_MetaRemovePos; }
@@ -56,6 +53,7 @@ bool MetaRemovePosCommand::mergeWith(const QUndoCommand *other) {
 }
 
 void MetaRemovePosCommand::undo() {
-    m_hexmeta->metadata(m_meta.begin, m_meta.end, m_meta.foreground,
-                        m_meta.background, m_meta.comment);
+    if (!isObsolete()) {
+        m_hexmeta->applyMetas({m_meta});
+    }
 }

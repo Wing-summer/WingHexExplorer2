@@ -30,7 +30,7 @@ BookMarkAddCommand::BookMarkAddCommand(QHexDocument *doc, qsizetype pos,
                                        const QString &comment,
                                        QUndoCommand *parent)
     : BookMarkCommand(constructText(pos), doc, pos, comment, parent) {
-    if (m_doc->bookMarksCount() >= QHEXVIEW_BOOKMARK_LIMIT) {
+    if (m_doc->bookMarksCount() >= QHexDocument::BookmarkLimit) {
         setObsolete(true);
     }
 }

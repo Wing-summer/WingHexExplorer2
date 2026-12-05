@@ -72,8 +72,7 @@ add_library(
 set_target_properties(QHexView PROPERTIES AUTOMOC ON)
 
 target_compile_definitions(
-    QHexView PUBLIC QHEXVIEW_FIND_LIMIT=1000 QHEXVIEW_BOOKMARK_LIMIT=100
-                    QHEXVIEW_METADATA_LIMIT=800 QHEXVIEW_COMMENT_LIMIT=100)
+    QHexView PUBLIC QHEXVIEW_FIND_LIMIT=1000 QHEXVIEW_COMMENT_LIMIT=100)
 
 target_link_libraries(
     QHexView PRIVATE Qt6::Widgets Qt6::Gui

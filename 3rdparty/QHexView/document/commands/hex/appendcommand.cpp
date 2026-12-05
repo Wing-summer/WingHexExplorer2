@@ -40,7 +40,7 @@ void AppendCommand::undo() {
     auto offset = m_doc->length() - m_length;
     m_doc->removeInternal(offset, m_length);
     m_doc->insertBookMarkAdjustRevert(offset, m_length);
-    m_doc->metadata()->insertAdjustRevert(offset, m_length);
+    restoreMetadata();
     m_cursor->setPos(offset, m_nibbleindex);
 }
 
@@ -52,6 +52,7 @@ void AppendCommand::redo() {
         return;
     }
     m_doc->insertBookMarkAdjust(offset, m_length);
+    captureMetadata();
     m_doc->metadata()->insertAdjust(offset, m_length);
     if (HexStorage::length(m_data) == 1 && m_nibbleindex) {
         m_cursor->setPos(offset, 0);

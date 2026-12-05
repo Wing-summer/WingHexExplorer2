@@ -13,8 +13,11 @@
 | 4 | `QList<MetaData>` | 每项为 `quint64 begin`、`quint64 end`、`QColor foreground`、`QColor background`、`QString comment` / Each item streams these fields in order |
 | 5 | `QVariantMap` | `plugindata`，插件 ID 到原始字节 / Plugin IDs mapped to raw bytes |
 
-集合直接使用 Qt 的容器流操作符，包含元素数量。条目类型只定义字段的流操作符，不注册 QVariant 自定义类型，不转换为逐条 QVariantMap。颜色保留 alpha 和无效状态，运行时 `adjflag` 不落盘。
-Lists use Qt's native container stream operators, including their element counts. Item types define field stream operators without custom QVariant registration or per-item QVariant maps. Colors retain alpha and invalid states; the runtime `adjflag` is not persisted.
+集合直接使用 Qt 的容器流操作符，包含元素数量。条目类型只定义字段的流操作符，不注册 QVariant 自定义类型，不转换为逐条 QVariantMap。颜色保留 alpha 和无效状态。
+Lists use Qt's native container stream operators, including their element counts. Item types define field stream operators without custom QVariant registration or per-item QVariant maps. Colors retain alpha and invalid states.
+
+标注区间使用包含首尾的字节偏移，必须按起点递增且互不重叠，最多 1,599 段。书签最多 100 条。读写均执行这些规则。独立迁移工具转换符合这些规则的旧 JSON。
+Metadata uses inclusive byte offsets. Ranges must be ordered by start and disjoint, with a maximum of 1,599 ranges. Workspaces can contain up to 100 bookmarks. Reading and writing enforce these rules. The standalone migrator converts legacy JSON that meets these rules.
 
 工作区的源是实际编辑的普通文件或设备，不能是 `wingpro:` URL；`wingpro:` 是外部打开工作区的入口，不允许工作区嵌套。读取本地相对路径时，以工作区目录为基准并清理路径。
 A workspace references the actual local file or device being edited. It cannot reference a `wingpro:` URL: that scheme is an external workspace-opening entry point, not a nested source. Relative local paths resolve against the workspace directory and are normalized.

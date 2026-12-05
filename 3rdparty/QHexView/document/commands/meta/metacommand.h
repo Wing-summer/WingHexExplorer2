@@ -34,8 +34,20 @@ public:
                          QUndoCommand *parent = nullptr);
 
 protected:
+    void redoOverlay(const QVector<QHexMetadataItem> &items,
+                     const QHexMetadataItem *replaced = nullptr);
+    void undoOverlay();
+
     QHexMetadata *m_hexmeta;
     QHexMetadataItem m_meta;
+
+private:
+    void replaceRanges(const QVector<QHexMetadataItem> &removed,
+                       const QVector<QHexMetadataItem> &inserted);
+
+    qsizetype m_firstChanged = -1;
+    QVector<QHexMetadataItem> m_before;
+    QVector<QHexMetadataItem> m_after;
 };
 
 #endif // METACOMMAND_H

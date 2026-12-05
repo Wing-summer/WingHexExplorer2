@@ -2471,6 +2471,11 @@ bool EditorView::metadata(const QObject *caller, qsizetype begin,
         }
     }
 
+    if (begin < 0 || length <= 0 ||
+        length > std::numeric_limits<qsizetype>::max() - begin) {
+        return false;
+    }
+
     auto doc = m_hex->document();
     auto cmd = doc->metadata()->MakeMetadata(nullptr, begin, begin + length - 1,
                                              fgcolor, bgcolor, comment);

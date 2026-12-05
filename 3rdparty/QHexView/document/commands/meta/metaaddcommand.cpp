@@ -44,40 +44,20 @@ inline QString constructText(const QHexMetadataItem &meta) {
 MetaAddCommand::MetaAddCommand(QHexMetadata *hexmeta,
                                const QHexMetadataItem &meta,
                                QUndoCommand *parent)
-    : MetaCommand(constructText(meta), hexmeta, meta, parent) {
-    if (hexmeta->size() >= QHEXVIEW_METADATA_LIMIT) {
-        setObsolete(true);
-    } else {
-        m_brokenMetas = m_hexmeta->mayBrokenMetaData(meta.begin, meta.end);
-    }
-}
+    : MetaCommand(constructText(meta), hexmeta, meta, parent), m_items{meta} {}
+
+MetaAddCommand::MetaAddCommand(QHexMetadata *hexmeta,
+                               const QVector<QHexMetadataItem> &items,
+                               QUndoCommand *parent)
+    : MetaCommand(QStringLiteral("[M+G] {cnt: %1}").arg(items.size()), hexmeta,
+                  {}, parent),
+      m_items(items) {}
 
 void MetaAddCommand::redo() {
-    if (!m_hexmeta->metadata(m_meta.begin, m_meta.end, m_meta.foreground,
-                             m_meta.background, m_meta.comment)) {
-        setObsolete(true);
-    }
+    redoOverlay(m_items);
+    m_items.clear();
 }
 
 int MetaAddCommand::id() const { return UndoID_MetaAdd; }
 
-bool MetaAddCommand::mergeWith(const QUndoCommand *other) {
-    auto ucmd = static_cast<const MetaAddCommand *>(other);
-    if (ucmd) {
-        if (this->m_meta.isSameMeta(ucmd->m_meta)) {
-            if (this->m_meta.contains(ucmd->m_meta)) {
-                return true;
-            }
-        }
-        return false;
-    }
-    return false;
-}
-
-void MetaAddCommand::undo() {
-    m_hexmeta->removeMetadata(m_meta.begin, m_meta.end);
-    for (const auto &meta : std::as_const(m_brokenMetas)) {
-        m_hexmeta->metadata(meta.begin, meta.end, meta.foreground,
-                            meta.background, meta.comment);
-    }
-}
+void MetaAddCommand::undo() { undoOverlay(); }

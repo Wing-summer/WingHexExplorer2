@@ -17,8 +17,13 @@
 #ifndef QHEXREGIONOBJECT_H
 #define QHEXREGIONOBJECT_H
 
+#include <algorithm>
 #include <type_traits>
 #include <utility>
+
+#include <QMutex>
+#include <QVarLengthArray>
+#include <QVector>
 
 namespace REQUIRE_CHECK {
 
@@ -72,10 +77,6 @@ struct has_not_equal<
 
 } // namespace REQUIRE_CHECK
 
-#include <variant>
-
-#include <QMutex>
-
 template <typename T, typename P>
 struct QHexRegionObject {
     static_assert(REQUIRE_CHECK::has_greater<T>::value,
@@ -92,10 +93,6 @@ struct QHexRegionObject {
 
     using Super = QHexRegionObject<T, P>;
 
-private:
-    bool m_valid = true;
-
-public:
     inline static T next(const T &obj) {
         T ret(obj);
         ++ret;
@@ -113,7 +110,6 @@ public:
     T end{};
 
     inline void normalize(QMutex *locker = nullptr) {
-        Q_ASSERT(isValid());
         if (locker) {
             locker->lock();
         }
@@ -125,33 +121,24 @@ public:
         }
     }
 
-    inline qsizetype length() const {
-        Q_ASSERT(isValid());
-        return qAbs(end - begin) + 1;
-    }
+    inline qsizetype length() const { return qAbs(end - begin) + 1; }
 
     inline bool contains(const P &sel) const {
         static_assert(std::is_base_of_v<QHexRegionObject<T, P>, P>);
-        Q_ASSERT(isValid());
         Q_ASSERT(isNormalized());
         return this->begin <= sel.begin && this->end >= sel.end;
     }
 
     inline bool contains(const T &offset) const {
-        Q_ASSERT(isValid());
         Q_ASSERT(isNormalized());
         return this->begin <= offset && this->end >= offset;
     }
 
-    inline bool isNormalized() const {
-        Q_ASSERT(isValid());
-        return end >= begin;
-    }
+    inline bool isNormalized() const { return end >= begin; }
 
     inline P normalized() const {
         static_assert(std::is_base_of_v<QHexRegionObject<T, P>, P>);
-        Q_ASSERT(isValid());
-        P sel = *reinterpret_cast<const P *>(this);
+        P sel = *static_cast<const P *>(this);
         if (end < begin) {
             std::swap(sel.begin, sel.end);
         }
@@ -160,20 +147,25 @@ public:
 
     inline bool isIntersected(const P &sel) const {
         static_assert(std::is_base_of_v<QHexRegionObject<T, P>, P>);
-        Q_ASSERT(isValid());
         Q_ASSERT(isNormalized());
         return !(sel.end < begin || sel.begin > end);
     }
 
     inline bool canMerge(const P &sel) const {
-        Q_ASSERT(isValid());
         Q_ASSERT(isNormalized());
-        return !(next(sel.end) < this->begin || sel.begin > next(this->end));
+        if (end < sel.begin) {
+            return !(next(end) < sel.begin);
+        }
+        if (sel.end < begin) {
+            return !(next(sel.end) < begin);
+        }
+        return true;
     }
+
+    inline bool hasSamePayload(const P &) const { return true; }
 
     inline bool intersect(const P &sel, QMutex *locker = nullptr) {
         static_assert(std::is_base_of_v<QHexRegionObject<T, P>, P>);
-        Q_ASSERT(isValid());
         Q_ASSERT(isNormalized());
         if (!isIntersected(sel)) {
             return false;
@@ -192,275 +184,97 @@ public:
         return true;
     }
 
-    inline virtual std::variant<bool, P>
-    removeRegion(const P &sel, QMutex *locker = nullptr) {
-        Q_ASSERT(isValid());
-        Q_ASSERT(isNormalized());
-        Q_ASSERT(sel.isNormalized());
-
-        std::variant<bool, P> result = false;
-
-        if (locker) {
-            locker->lock();
-        }
-
-        if (sel.begin <= this->begin) {
-            if (sel.end >= this->begin) {
-                if (sel.end < this->end) {
-                    this->begin = sel.end;
-                    ++this->begin;
-                } else {
-                    // makes it invalid, delete later
-                    m_valid = false;
-                }
-                result = true;
-            }
-        } else if (sel.begin > this->begin && sel.begin < this->end) {
-            auto oldend = this->end;
-
-            this->end = sel.begin;
-            --this->end;
-            result = true;
-
-            if (sel.end < oldend) {
-                // break into two ranges
-                P s = *static_cast<const P *>(this);
-                s.begin = next(sel.end);
-                s.end = oldend;
-
-                if (locker) {
-                    locker->unlock();
-                }
-
-                return s.normalized();
-            }
-        }
-
-        if (locker) {
-            locker->unlock();
-        }
-        return result;
-    }
-
-    inline virtual std::variant<bool, P> mergeRegion(const P &sel,
-                                                     QMutex *locker = nullptr) {
-        Q_ASSERT(isValid());
-        Q_ASSERT(isNormalized());
-        if (!canMerge(sel)) {
-            return false;
-        }
-
-        if (locker) {
-            locker->lock();
-        }
-
-        this->begin = qMin(this->begin, sel.begin);
-        this->end = qMax(this->end, sel.end);
-
-        if (locker) {
-            locker->unlock();
-        }
-        return true;
-    };
-
-    inline bool isValid() const { return m_valid; }
-
     inline bool operator<(const Super &item) const {
         return begin < item.begin;
     }
 };
-
-#include <QtConcurrent/QtConcurrentMap>
 
 template <typename T, typename P>
 class QHexRegionObjectList : public QVector<P> {
     static_assert(std::is_base_of_v<QHexRegionObject<T, P>, P>);
 
 public:
-    struct MergeAddItem {
-        // original indices (in the list BEFORE this call) that were removed.
-        QVector<qsizetype> removed;
-        // indices in the final list (AFTER this call) of newly inserted.
-        QVector<qsizetype> inserted;
-    };
-
-public:
-    inline QHexRegionObjectList() = default;
+    // The list is ordered by start, with disjoint inclusive intervals.
+    inline qsizetype firstIntersectingIndex(const T &begin) const {
+        const auto it = std::lower_bound(
+            this->cbegin(), this->cend(), begin,
+            [](const P &item, const T &value) { return item.end < value; });
+        return it - this->cbegin();
+    }
 
     inline void mergeRemove(const P &sel) {
         Q_ASSERT(sel.isNormalized());
-
-        QVector<P> buffer;
-        QMutex mutex;
-        QtConcurrent::blockingMap(*this, [&](P &s) {
-            auto r = s.removeRegion(sel);
-            if (std::holds_alternative<P>(r)) {
-                QMutexLocker lock(&mutex);
-                buffer.append(std::get<P>(r));
-            }
-        });
-
-        this->removeIf([](const P &s) { return !s.isValid(); });
-        for (const auto &fragment : std::as_const(buffer)) {
-            mergeAdd(fragment);
+        const auto first = firstIntersectingIndex(sel.begin);
+        auto last = first;
+        while (last < this->size() && this->at(last).begin <= sel.end) {
+            ++last;
+        }
+        if (first != last) {
+            replaceRange(first, last, sel, nullptr);
         }
     }
 
-    inline MergeAddItem mergeAdd(const P &sel, QMutex *locker = nullptr) {
+    inline void mergeAdd(const P &sel, QMutex *locker = nullptr) {
         Q_ASSERT(sel.isNormalized());
-        if (locker) {
-            QMutexLocker lock(locker);
-            return mergeAddImpl(sel);
+        const QMutexLocker lock(locker);
+        if (this->isEmpty() || this->constLast().end < sel.begin) {
+            if (!this->isEmpty() && this->constLast().hasSamePayload(sel) &&
+                this->constLast().canMerge(sel)) {
+                this->last().end = sel.end;
+            } else {
+                this->append(sel);
+            }
+            return;
         }
-        return mergeAddImpl(sel);
+
+        auto first = firstIntersectingIndex(sel.begin);
+        if (first > 0) {
+            const auto &previous = this->at(first - 1);
+            if (previous.hasSamePayload(sel) && previous.canMerge(sel)) {
+                --first;
+            }
+        }
+
+        auto merged = sel;
+        auto last = first;
+        while (last < this->size()) {
+            const auto &item = this->at(last);
+            const bool joins =
+                item.hasSamePayload(sel) && item.canMerge(merged);
+            if (item.begin > merged.end && !joins) {
+                break;
+            }
+            if (joins) {
+                merged.begin = qMin(item.begin, merged.begin);
+                merged.end = qMax(item.end, merged.end);
+            }
+            ++last;
+        }
+        replaceRange(first, last, merged, &merged);
     }
 
 private:
-    inline MergeAddItem mergeAddImpl(const P &sel) {
-        MergeAddItem ret;
-        const qsizetype n = this->size();
-        if (n == 0) {
-            this->append(sel);
-            ret.inserted.append(0);
-            return ret;
+    inline void replaceRange(qsizetype first, qsizetype last, const P &removed,
+                             const P *added) {
+        QVarLengthArray<P, 3> fragments;
+        if (first < last && this->at(first).begin < removed.begin) {
+            auto left = this->at(first);
+            left.end = P::prev(removed.begin);
+            fragments.append(left);
         }
-
-        auto it = std::lower_bound(
-            this->begin(), this->end(), sel,
-            [](const P &a, const P &b) { return a.begin < b.begin; });
-        qsizetype pos = std::distance(this->begin(), it);
-
-        P merged = sel;
-        qsizetype left = pos, right = pos;
-        QVector<bool> touched(n, false);
-
-        bool changed = true;
-        while (changed) {
-            changed = false;
-            while (left > 0) {
-                qsizetype i = left - 1;
-                const P &candidate = this->at(i);
-                if (candidate.end < P::prev(merged.begin)) {
-                    break;
-                }
-                P tmp = candidate;
-                auto res = tmp.mergeRegion(merged, nullptr);
-                if (std::holds_alternative<bool>(res) && std::get<bool>(res) &&
-                    tmp.isValid()) {
-                    merged = tmp.normalized();
-                    touched[i] = true;
-                    --left;
-                    changed = true;
-                } else {
-                    break;
-                }
-            }
-            while (right < n) {
-                qsizetype i = right;
-                const P &candidate = this->at(i);
-                if (candidate.begin > P::next(merged.end)) {
-                    break;
-                }
-                P tmp = candidate;
-                auto res = tmp.mergeRegion(merged, nullptr);
-                if (std::holds_alternative<bool>(res) && std::get<bool>(res) &&
-                    tmp.isValid()) {
-                    merged = tmp.normalized();
-                    touched[i] = true;
-                    ++right;
-                    changed = true;
-                } else {
-                    break;
-                }
-            }
+        if (added) {
+            fragments.append(*added);
         }
-
-        qsizetype anchor = -1;
-        for (qsizetype i = left; i < right; ++i) {
-            if (this->at(i).begin == merged.begin &&
-                this->at(i).end == merged.end) {
-                anchor = i;
-                break;
-            }
+        if (last > first && removed.end < this->at(last - 1).end) {
+            auto right = this->at(last - 1);
+            right.begin = P::next(removed.end);
+            fragments.append(right);
         }
-
-        qsizetype carveLeft = left;
-        qsizetype carveRight = right;
-        if (left > 0 && this->at(left - 1).isIntersected(merged)) {
-            --carveLeft;
+        this->remove(first, last - first);
+        auto pos = this->begin() + first;
+        for (const auto &fragment : std::as_const(fragments)) {
+            pos = this->insert(pos, fragment) + 1;
         }
-        if (right < n && this->at(right).isIntersected(merged)) {
-            ++carveRight;
-        }
-
-        struct Node {
-            P item;
-            bool inserted;
-        };
-
-        QVector<Node> leftFrag, rightFrag;
-
-        for (qsizetype i = carveLeft; i < carveRight; ++i) {
-            if (i >= left && i < right && touched[i]) {
-                if (i != anchor) {
-                    ret.removed.append(i);
-                }
-                continue;
-            }
-
-            const P old = this->at(i);
-            if (old.end < merged.begin) {
-                leftFrag.append({old, false});
-            } else if (old.begin > merged.end) {
-                rightFrag.append({old, false});
-            } else {
-                P cur = old;
-                auto r = cur.removeRegion(merged, nullptr);
-                ret.removed.append(i);
-                if (cur.isValid()) {
-                    leftFrag.append({cur, true});
-                }
-                if (std::holds_alternative<P>(r)) {
-                    rightFrag.append({std::get<P>(r), true});
-                }
-            }
-        }
-
-        QVector<P> out;
-        out.reserve(carveLeft + leftFrag.size() + 1 + rightFrag.size() +
-                    (n - carveRight));
-
-        for (qsizetype i = 0; i < carveLeft; ++i) {
-            out.append(this->at(i));
-        }
-
-        for (const auto &node : leftFrag) {
-            if (node.inserted) {
-                ret.inserted.append(out.size());
-            }
-            out.append(node.item);
-        }
-
-        if (anchor >= 0) {
-            out.append(this->at(anchor));
-        } else {
-            ret.inserted.append(out.size());
-            out.append(merged);
-        }
-
-        for (const auto &node : rightFrag) {
-            if (node.inserted) {
-                ret.inserted.append(out.size());
-            }
-            out.append(node.item);
-        }
-
-        for (qsizetype i = carveRight; i < n; ++i) {
-            out.append(this->at(i));
-        }
-
-        this->swap(out);
-        return ret;
     }
 };
 

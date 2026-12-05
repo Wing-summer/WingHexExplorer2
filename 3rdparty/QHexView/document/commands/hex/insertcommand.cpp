@@ -43,7 +43,7 @@ InsertCommand::InsertCommand(QHexDocument *doc, QHexCursor *cursor,
 void InsertCommand::undo() {
     m_doc->removeInternal(m_offset, m_length);
     m_doc->insertBookMarkAdjustRevert(m_offset, m_length);
-    m_doc->metadata()->insertAdjustRevert(m_offset, m_length);
+    restoreMetadata();
     m_cursor->setPos(m_offset, m_nibbleindex);
 }
 
@@ -54,6 +54,7 @@ void InsertCommand::redo() {
         return;
     }
     m_doc->insertBookMarkAdjust(m_offset, m_length);
+    captureMetadata();
     m_doc->metadata()->insertAdjust(m_offset, m_length);
     if (HexStorage::length(m_data) == 1 && m_nibbleindex) {
         m_cursor->setPos(m_offset, 0);

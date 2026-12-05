@@ -96,6 +96,8 @@ public:
     bool lockKeepSize() const;
 
     //----------------------------------
+    static constexpr qsizetype BookmarkLimit = 100;
+
     bool AddBookMark(qsizetype pos, const QString &comment);
     bool RemoveBookMark(qsizetype pos);
     bool RemoveBookMarks(const QList<qsizetype> &pos);

@@ -62,6 +62,7 @@ bool MetaRemoveCommand::mergeWith(const QUndoCommand *other) {
 }
 
 void MetaRemoveCommand::undo() {
-    m_hexmeta->metadata(m_meta.begin, m_meta.end, m_meta.foreground,
-                        m_meta.background, m_meta.comment);
+    if (!isObsolete()) {
+        m_hexmeta->applyMetas({m_meta});
+    }
 }

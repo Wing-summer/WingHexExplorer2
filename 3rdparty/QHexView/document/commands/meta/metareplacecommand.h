@@ -37,7 +37,6 @@ public:
     virtual void redo() override;
 
     virtual int id() const override;
-    virtual bool mergeWith(const QUndoCommand *other) override;
 
 private:
     QHexMetadataItem m_old;

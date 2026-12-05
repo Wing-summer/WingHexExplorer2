@@ -22,31 +22,45 @@
 #include "qhexmetadata.h"
 
 #include <cmath>
-
-#include <QtAlgorithms>
-#include <QtConcurrent/QtConcurrentMap>
+#include <limits>
+#include <utility>
 
 #include "commands/meta/metaaddcommand.h"
 #include "commands/meta/metaclearcommand.h"
 #include "commands/meta/metaremovecommand.h"
 #include "commands/meta/metaremoveposcommand.h"
 #include "commands/meta/metareplacecommand.h"
+#include "qhexcursor.h"
+
+namespace {
+
+constexpr auto LastOffset = std::numeric_limits<qsizetype>::max() - 1;
+
+} // namespace
 
 QHexMetadata::QHexMetadata(QUndoStack *undo, QObject *parent)
-    : QObject(parent), m_undo(undo) {}
+    : QObject(parent), m_lineWidth(DEFAULT_HEX_LINE_LENGTH), m_undo(undo) {}
 
 QHexLineMetadata QHexMetadata::get(qsizetype line) const {
-    if (!m_linemeta.contains(line)) {
-        return {};
+    QHexLineMetadata result;
+    if (line < 0 || line > LastOffset / m_lineWidth) {
+        return result;
     }
 
-    QHexLineMetadata ret;
-    const auto &lms = m_linemeta[line];
-    for (const auto &item : lms) {
-        ret.append(item);
+    const auto begin = line * m_lineWidth;
+    const auto end =
+        begin + qMin<qsizetype>(m_lineWidth - 1, LastOffset - begin);
+    for (auto index = firstIntersectingIndex(begin); index < m_metadata.size();
+         ++index) {
+        const auto &item = m_metadata.at(index);
+        if (item.begin > end) {
+            break;
+        }
+        const auto start = qMax(begin, item.begin);
+        result.append({start - begin, qMin(end, item.end) - start + 1,
+                       item.foreground, item.background, item.comment});
     }
-
-    return ret;
+    return result;
 }
 
 /*==================================*/
@@ -97,13 +111,28 @@ bool QHexMetadata::RemoveMetadata(qsizetype offset) {
     return false;
 }
 
-void QHexMetadata::Metadata(qsizetype begin, qsizetype end,
+bool QHexMetadata::Metadata(qsizetype begin, qsizetype end,
                             const QColor &fgcolor, const QColor &bgcolor,
                             const QString &comment) {
     auto cmd = MakeMetadata(nullptr, begin, end, fgcolor, bgcolor, comment);
-    if (cmd) {
-        m_undo->push(cmd);
+    if (!cmd) {
+        return false;
     }
+    m_undo->push(cmd);
+    return true;
+}
+
+bool QHexMetadata::Metadata(const QVector<QHexMetadataItem> &items) {
+    if (items.size() == 1) {
+        const auto &item = items.constFirst();
+        return Metadata(item.begin, item.end, item.foreground, item.background,
+                        item.comment);
+    }
+    if (items.isEmpty() || !metadataAfter(items)) {
+        return false;
+    }
+    m_undo->push(new MetaAddCommand(this, items));
+    return true;
 }
 
 void QHexMetadata::Clear() {
@@ -117,7 +146,8 @@ QUndoCommand *
 QHexMetadata::MakeModifyMetadata(QUndoCommand *parent,
                                  const QHexMetadataItem &newmeta,
                                  const QHexMetadataItem &oldmeta) {
-    if (m_metadata.contains(oldmeta) && checkValidMetadata(newmeta)) {
+    if (m_metadata.contains(oldmeta) && checkValidMetadata(newmeta) &&
+        (parent || canApply(newmeta, &oldmeta))) {
         return new MetaReplaceCommand(this, newmeta, oldmeta, parent);
     }
     return nullptr;
@@ -142,7 +172,9 @@ QUndoCommand *QHexMetadata::MakeMetadata(QUndoCommand *parent, qsizetype begin,
                                          const QString &comment) {
     if (checkValidMetadata(begin, end, fgcolor, bgcolor, comment)) {
         QHexMetadataItem absi(begin, end, fgcolor, bgcolor, comment);
-        return new MetaAddCommand(this, absi, parent);
+        if (parent || canApply(absi)) {
+            return new MetaAddCommand(this, absi, parent);
+        }
     }
     return nullptr;
 }
@@ -159,59 +191,46 @@ QUndoCommand *QHexMetadata::MakeClear(QUndoCommand *parent) {
 
 bool QHexMetadata::modifyMetadata(const QHexMetadataItem &newmeta,
                                   const QHexMetadataItem &oldmeta) {
-    if (removeMetadata(oldmeta)) {
-        metadata(newmeta.begin, newmeta.end, newmeta.foreground,
-                 newmeta.background, newmeta.comment);
-        return true;
+    auto result = metadataAfter({newmeta}, &oldmeta);
+    if (!result) {
+        return false;
     }
-    return false;
+    setMetadata(std::move(*result));
+    return true;
 }
 
 bool QHexMetadata::removeMetadata(const QHexMetadataItem &item) {
-    auto index = m_metadata.indexOf(item);
-    if (index < 0) {
+    const auto index = getIndex(item.begin);
+    if (index < 0 || !(m_metadata.at(index) == item)) {
         return false;
     }
-
-    m_metadata.takeAt(index);
-    auto ret = removeLineMetadata(item);
-    return ret;
+    m_metadata.removeAt(index);
+    Q_EMIT sigOnMetadataChanged();
+    return true;
 }
 
 bool QHexMetadata::removeMetadata(qsizetype begin, qsizetype end) {
-    const auto broken = mayBrokenMetaData(begin, end);
-    bool r = false;
-    for (const auto &item : broken) {
-        r |= removeMetadata(item);
+    const auto first = firstIntersectingIndex(begin);
+    auto last = first;
+    while (last < m_metadata.size() && m_metadata.at(last).begin <= end) {
+        ++last;
     }
-    return r;
-}
-
-bool QHexMetadata::removeLineMetadata(const QHexMetadataItem &item) {
-    for (auto &l : m_linemeta) {
-        l.remove(item);
+    if (begin > end || first == last) {
+        return false;
     }
-    auto r = m_linemeta.removeIf(
-        [](const QPair<qsizetype, QHash<QHexMetadataItem, QHexLineMetadata>>
-               &item) { return item.second.isEmpty(); });
+    m_metadata.remove(first, last - first);
     Q_EMIT sigOnMetadataChanged();
-    return r > 0;
+    return true;
 }
 
 bool QHexMetadata::removeMetadata(qsizetype offset) {
-    auto rmfn = [offset, this](const QHexMetadataItem &item) {
-        auto r = offset >= item.begin && offset <= item.end;
-        if (r) {
-            for (auto &l : m_linemeta) {
-                l.remove(item);
-            }
-        }
-        return r;
-    };
-
-    auto r = m_metadata.removeIf(rmfn);
+    const auto index = getIndex(offset);
+    if (index < 0) {
+        return false;
+    }
+    m_metadata.removeAt(index);
     Q_EMIT sigOnMetadataChanged();
-    return r > 0;
+    return true;
 }
 
 const QHexMetadataItem &QHexMetadata::at(qsizetype index) const {
@@ -222,72 +241,50 @@ const QVector<QHexMetadataItem> &QHexMetadata::getAllMetadata() const {
     return m_metadata;
 }
 
-qsizetype QHexMetadata::getIndex(qsizetype offset) {
-    auto it =
-        std::lower_bound(m_metadata.begin(), m_metadata.end(), offset,
-                         [](const QHexMetadataItem &item, qsizetype value) {
-                             return item.begin < value;
-                         });
-    if (it != m_metadata.end() && it->begin == offset && offset <= it->end) {
-        return std::distance(m_metadata.begin(), it);
-    }
-    if (it != m_metadata.begin()) {
-        --it;
-        if (offset <= it->end) {
-            return std::distance(m_metadata.begin(), it);
-        }
-    }
-    return -1;
+qsizetype QHexMetadata::firstIntersectingIndex(qsizetype begin) const {
+    return m_metadata.firstIntersectingIndex(begin);
 }
 
-QHexLineMetadata QHexMetadata::gets(qsizetype line) {
-    QHexLineMetadata ret;
-
-    if (!m_linemeta.contains(line)) {
-        return {};
-    }
-
-    const auto &lms = m_linemeta[line];
-    for (const auto &l : lms) {
-        ret.append(l);
-    }
-
-    return ret;
+qsizetype QHexMetadata::getIndex(qsizetype offset) const {
+    const auto index = firstIntersectingIndex(offset);
+    return index < m_metadata.size() && m_metadata.at(index).begin <= offset
+               ? index
+               : -1;
 }
+
+QHexLineMetadata QHexMetadata::gets(qsizetype line) { return get(line); }
 
 QVector<QHexMetadata::MetaInfo> QHexMetadata::getRealMetaRange(qsizetype begin,
                                                                qsizetype end) {
     Q_ASSERT(begin <= end);
-
-    QVector<MetaInfo> ret;
-    MetaInfo g(begin, end);
-    for (const auto &meta : std::as_const(m_metadata)) {
-        if (!(end < meta.begin || begin > meta.end)) {
-            auto m = MetaInfo(meta.begin, meta.end, meta.foreground,
-                              meta.background, meta.comment);
-            if (m.intersect(g)) {
-                ret.insert(std::distance(ret.constBegin(),
-                                         std::upper_bound(ret.constBegin(),
-                                                          ret.constEnd(), m)),
-                           m);
-            }
+    QVector<MetaInfo> result;
+    for (auto index = firstIntersectingIndex(begin); index < m_metadata.size();
+         ++index) {
+        const auto &item = m_metadata.at(index);
+        if (item.begin > end) {
+            break;
         }
+        result.emplaceBack(qMax(begin, item.begin), qMin(end, item.end),
+                           item.foreground, item.background, item.comment);
     }
-
-    return ret;
+    return result;
 }
 
 void QHexMetadata::applyMetas(const QVector<QHexMetadataItem> &metas) {
-    if (metas.size() > QHEXVIEW_METADATA_LIMIT) {
+    if (metas.size() > RangeLimit) {
         return;
     }
-    for (const auto &meta : metas) {
-        m_metadata.mergeAdd(meta);
+
+    auto result = m_metadata;
+    for (const auto &item : metas) {
+        if (item.begin < 0 || item.begin > item.end || item.end > LastOffset) {
+            return;
+        }
+        result.mergeAdd(item);
     }
-    for (const auto &meta : std::as_const(m_metadata)) {
-        addMetaLines(meta);
+    if (result.size() <= RangeLimit) {
+        setMetadata(std::move(result));
     }
-    Q_EMIT sigOnMetadataChanged();
 }
 
 bool QHexMetadata::hasMetadata() const { return m_metadata.count() > 0; }
@@ -316,7 +313,13 @@ QColor QHexMetadata::generateContrastingColor(const QColor &backgroundColor) {
 /*==================================*/
 
 bool QHexMetadata::lineHasMetadata(qsizetype line) const {
-    return m_linemeta.contains(line);
+    if (line < 0 || line > LastOffset / m_lineWidth) {
+        return false;
+    }
+    const auto begin = line * m_lineWidth;
+    const auto index = firstIntersectingIndex(begin);
+    return index < m_metadata.size() &&
+           m_metadata.at(index).begin / m_lineWidth <= line;
 }
 
 qsizetype QHexMetadata::size() const { return m_metadata.size(); }
@@ -325,157 +328,110 @@ void QHexMetadata::beginMarco(const QString &text) { m_undo->beginMacro(text); }
 
 void QHexMetadata::endMarco() { m_undo->endMacro(); }
 
-void QHexMetadata::clear() {
-    m_linemeta.clear();
-    m_metadata.clear();
-    Q_EMIT sigOnMetadataChanged();
+void QHexMetadata::setMetadata(QVector<QHexMetadataItem> metas) {
+    if (m_metadata != metas) {
+        m_metadata.swap(metas);
+        Q_EMIT sigOnMetadataChanged();
+    }
+}
+
+void QHexMetadata::clear() { setMetadata({}); }
+
+bool QHexMetadata::canApply(const QHexMetadataItem &item,
+                            const QHexMetadataItem *replaced) const {
+    return m_metadata.size() <= RangeLimit - 2 ||
+           metadataAfter({item}, replaced).has_value();
 }
 
 bool QHexMetadata::metadata(qsizetype begin, qsizetype end,
                             const QColor &fgcolor, const QColor &bgcolor,
                             const QString &comment) {
-    if (checkValidMetadata(begin, end, fgcolor, bgcolor, comment)) {
-        QHexMetadataItem absi(begin, end, fgcolor, bgcolor, comment);
-        addMetadata(absi);
-        Q_EMIT sigOnMetadataChanged();
-        return true;
+    auto result = metadataAfter(
+        {QHexMetadataItem(begin, end, fgcolor, bgcolor, comment)});
+    if (!result) {
+        return false;
     }
-    return false;
+    setMetadata(std::move(*result));
+    return true;
+}
+
+std::optional<QHexMetadata::MetadataRanges>
+QHexMetadata::metadataAfter(const QVector<QHexMetadataItem> &items,
+                            const QHexMetadataItem *replaced) const {
+    auto result = m_metadata;
+    if (replaced) {
+        const auto index = getIndex(replaced->begin);
+        if (index < 0 || !(m_metadata.at(index) == *replaced)) {
+            return std::nullopt;
+        }
+        result.removeAt(index);
+    }
+    for (const auto &item : items) {
+        if (!checkValidMetadata(item)) {
+            return std::nullopt;
+        }
+        result.mergeAdd(item);
+    }
+    if (result.size() > RangeLimit) {
+        return std::nullopt;
+    }
+    return result;
 }
 
 void QHexMetadata::setLineWidth(quint8 width) {
-    if (width != m_lineWidth) {
+    if (width && width != m_lineWidth) {
         m_lineWidth = width;
-
-        m_linemeta.clear();
-        for (const auto &item : std::as_const(m_metadata)) {
-            addMetaLines(item);
-        }
-
         Q_EMIT sigOnMetadataChanged();
     }
 }
 
 void QHexMetadata::insertAdjust(qsizetype offset, qsizetype length) {
-    m_linemeta.clear();
-
-    QtConcurrent::blockingMap(
-        m_metadata, [offset, length](QHexMetadataItem &meta) {
-            if (meta.end < offset) {
-                return;
-            }
-            if (meta.begin <= offset && meta.end >= offset) {
-                meta.end += length;
-            } else {
-                meta.begin += length;
-                meta.end += length;
-            }
-        });
-
-    for (const auto &meta : std::as_const(m_metadata)) {
-        addMetaLines(meta);
+    if (length <= 0 || offset < 0 ||
+        firstIntersectingIndex(offset) == m_metadata.size()) {
+        return;
     }
-
-    Q_EMIT sigOnMetadataChanged();
-}
-
-void QHexMetadata::insertAdjustRevert(qsizetype offset, qsizetype length) {
-    m_linemeta.clear();
-
-    QtConcurrent::blockingMap(
-        m_metadata, [offset, length](QHexMetadataItem &meta) {
-            if (meta.end < offset) {
-                return;
-            }
-            if (meta.begin <= offset && meta.end >= offset) {
-                meta.end -= length;
-            } else {
-                meta.begin -= length;
-                meta.end -= length;
-            }
-        });
-
-    for (const auto &meta : std::as_const(m_metadata)) {
-        addMetaLines(meta);
-    }
-
-    Q_EMIT sigOnMetadataChanged();
-}
-
-QVector<QHexMetadataItem> QHexMetadata::removeAdjust(qsizetype offset,
-                                                     qsizetype length) {
-    QVector<QHexMetadataItem> rmmetas;
-
-    if (!m_metadata.isEmpty()) {
-        m_linemeta.clear();
-
-        QtConcurrent::blockingMap(
-            m_metadata, [offset, length](QHexMetadataItem &meta) {
-                if (meta.end < offset) {
-                    return;
+    MetadataRanges result;
+    result.reserve(m_metadata.size());
+    for (auto item : std::as_const(m_metadata)) {
+        if (item.end >= offset) {
+            if (item.begin > offset) {
+                if (item.begin > LastOffset - length) {
+                    break;
                 }
-                if (meta.begin <= offset && meta.end > offset) {
-                    if (meta.begin > meta.end - length) {
-                        meta.adjflag = true;
-                    } else {
-                        meta.end -= length;
-                    }
-                } else {
-                    meta.begin -= length;
-                    meta.end -= length;
-                }
-            });
-
-        auto rmfn = [](const QHexMetadataItem &meta) { return meta.adjflag; };
-
-        std::copy_if(m_metadata.constBegin(), m_metadata.constEnd(),
-                     std::back_inserter(rmmetas), rmfn);
-
-        m_metadata.removeIf(rmfn);
-
-        for (const auto &meta : std::as_const(m_metadata)) {
-            addMetaLines(meta);
+                item.begin += length;
+            }
+            item.end = qMin(item.end, LastOffset - length) + length;
         }
-
-        Q_EMIT sigOnMetadataChanged();
-
-        QtConcurrent::blockingMap(
-            rmmetas, [](QHexMetadataItem &meta) { meta.adjflag = false; });
+        result.mergeAdd(item);
     }
-
-    return rmmetas;
+    setMetadata(std::move(result));
 }
 
-void QHexMetadata::removeAdjustRevert(const QVector<QHexMetadataItem> &metas,
-                                      qsizetype offset, qsizetype length) {
-    m_linemeta.clear();
-
-    QtConcurrent::blockingMap(
-        m_metadata, [offset, length](QHexMetadataItem &meta) {
-            if (meta.end < offset) {
-                return;
+void QHexMetadata::removeAdjust(qsizetype offset, qsizetype length) {
+    if (length <= 0 || offset < 0 ||
+        firstIntersectingIndex(offset) == m_metadata.size()) {
+        return;
+    }
+    const auto lastRemoved = offset + qMin(length - 1, LastOffset - offset);
+    MetadataRanges result;
+    result.reserve(m_metadata.size());
+    for (auto item : std::as_const(m_metadata)) {
+        if (item.end >= offset) {
+            if (item.begin >= offset && item.end <= lastRemoved) {
+                continue;
             }
-            if (meta.begin <= offset && meta.end > offset) {
-                meta.end += length;
+            if (item.end <= lastRemoved) {
+                item.end = offset - 1;
             } else {
-                meta.begin += length;
-                meta.end += length;
+                item.end -= length;
             }
-        });
-
-    for (const auto &meta : metas) {
-        m_metadata.insert(
-            std::distance(m_metadata.constBegin(),
-                          std::upper_bound(m_metadata.constBegin(),
-                                           m_metadata.constEnd(), meta)),
-            meta);
+            if (item.begin >= offset) {
+                item.begin = qMax(item.begin, lastRemoved + 1) - length;
+            }
+        }
+        result.mergeAdd(item);
     }
-
-    for (const auto &meta : std::as_const(m_metadata)) {
-        addMetaLines(meta);
-    }
-
-    Q_EMIT sigOnMetadataChanged();
+    setMetadata(std::move(result));
 }
 
 bool QHexMetadata::areColorsContrast(const QColor &color1,
@@ -536,61 +492,7 @@ bool QHexMetadata::comment(qsizetype begin, qsizetype end,
     return this->metadata(begin, end, QColor(), QColor(), comment);
 }
 
-QVector<QHexMetadataItem> QHexMetadata::mayBrokenMetaData(qsizetype begin,
-                                                          qsizetype end) {
-    QVector<QHexMetadataItem> ret;
-    std::copy_if(m_metadata.constBegin(), m_metadata.constEnd(),
-                 std::back_inserter(ret),
-                 [begin, end](const QHexMetadataItem &item) {
-                     return !(end < item.begin || begin > item.end);
-                 });
-    return ret;
-}
-
-void QHexMetadata::addMetadata(const QHexMetadataItem &mi) {
-    auto old = m_metadata;
-    const auto r = m_metadata.mergeAdd(mi);
-    for (const auto &idx : r.removed) {
-        removeLineMetadata(old.at(idx));
-    }
-    for (const auto &idx : r.inserted) {
-        addMetaLines(m_metadata.at(idx));
-    }
-}
-
-void QHexMetadata::addMetaLines(const QHexMetadataItem &mi) {
-    const auto firstRow = mi.begin / m_lineWidth;
-    const auto lastRow = mi.end / m_lineWidth;
-
-    for (auto row = firstRow; row <= lastRow; ++row) {
-        qsizetype start, length;
-        if (row == firstRow) {
-            Q_ASSERT(m_lineWidth > 0);
-            start = mi.begin % m_lineWidth;
-        } else {
-            start = 0;
-        }
-        if (row == lastRow) {
-            Q_ASSERT(m_lineWidth > 0);
-            const int lastChar = mi.end % m_lineWidth;
-            length = lastChar - start + 1;
-        } else {
-            // fix the bug by wingsummer
-            if (firstRow != lastRow) {
-                length = m_lineWidth - start;
-            } else {
-                length = m_lineWidth;
-            }
-        }
-
-        if (length > 0) {
-            m_linemeta[row][mi].append(
-                {start, length, mi.foreground, mi.background, mi.comment});
-        }
-    }
-}
-
-bool QHexMetadata::checkValidMetadata(const QHexMetadataItem &mi) {
+bool QHexMetadata::checkValidMetadata(const QHexMetadataItem &mi) const {
     return checkValidMetadata(mi.begin, mi.end, mi.foreground, mi.background,
                               mi.comment);
 }
@@ -598,17 +500,12 @@ bool QHexMetadata::checkValidMetadata(const QHexMetadataItem &mi) {
 bool QHexMetadata::checkValidMetadata(qsizetype begin, qsizetype end,
                                       const QColor &fgcolor,
                                       const QColor &bgcolor,
-                                      const QString &comment) {
-    if (begin > end || begin < 0) {
+                                      const QString &comment) const {
+    if (begin > end || begin < 0 || end > LastOffset ||
+        comment.size() > QHEXVIEW_COMMENT_LIMIT) {
         return false;
     }
 
-    if (!fgcolor.isValid() || fgcolor.alpha() != 255) {
-        if (!bgcolor.isValid() || bgcolor.alpha() != 255) {
-            if (comment.isEmpty()) {
-                return false;
-            }
-        }
-    }
-    return true;
+    return (fgcolor.isValid() && fgcolor.alpha() > 0) ||
+           (bgcolor.isValid() && bgcolor.alpha() > 0) || !comment.isEmpty();
 }

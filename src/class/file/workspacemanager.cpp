@@ -24,6 +24,8 @@
 #include <QFileInfo>
 #include <QSaveFile>
 
+#include "QHexView/document/qhexdocument.h"
+
 #include "workspaceformat.h"
 
 namespace {
@@ -128,8 +130,8 @@ bool WorkSpaceManager::validateWorkSpace(const WorkSpaceData &data,
         return fail(
             error, QStringLiteral("Source must be a local file or device URL"));
     }
-    if (data.bookmarks.size() > QHEXVIEW_BOOKMARK_LIMIT ||
-        data.metas.size() > QHEXVIEW_METADATA_LIMIT) {
+    if (data.bookmarks.size() > QHexDocument::BookmarkLimit ||
+        data.metas.size() > QHexMetadata::RangeLimit) {
         return fail(error, QStringLiteral("Too many bookmarks or metadata"));
     }
     for (auto it = data.bookmarks.cbegin(); it != data.bookmarks.cend(); ++it) {
@@ -139,6 +141,7 @@ bool WorkSpaceManager::validateWorkSpace(const WorkSpaceData &data,
                         QStringLiteral("Invalid bookmark at %1").arg(it.key()));
         }
     }
+    qsizetype previousEnd = -1;
     for (qsizetype i = 0; i < data.metas.size(); ++i) {
         const auto &item = data.metas.at(i);
         if (!validPosition(quint64(item.begin)) ||
@@ -146,6 +149,12 @@ bool WorkSpaceManager::validateWorkSpace(const WorkSpaceData &data,
             item.comment.size() > QHEXVIEW_COMMENT_LIMIT) {
             return fail(error, QStringLiteral("Invalid metadata at %1").arg(i));
         }
+        if (item.begin <= previousEnd) {
+            return fail(
+                error, QStringLiteral("Overlapping or unordered metadata at %1")
+                           .arg(i));
+        }
+        previousEnd = item.end;
     }
     for (auto it = data.plugindata.cbegin(); it != data.plugindata.cend();
          ++it) {
@@ -253,8 +262,8 @@ bool WorkSpaceManager::loadWorkSpace(const QString &filename,
     QList<WorkspaceFormat::MetaData> metas;
     stream >> file >> value.infos;
     if (stream.status() != QDataStream::Ok ||
-        !readList(stream, bookmarks, QHEXVIEW_BOOKMARK_LIMIT) ||
-        !readList(stream, metas, QHEXVIEW_METADATA_LIMIT)) {
+        !readList(stream, bookmarks, QHexDocument::BookmarkLimit) ||
+        !readList(stream, metas, QHexMetadata::RangeLimit)) {
         return fail(error,
                     QStringLiteral("Invalid workspace contents or list size"));
     }

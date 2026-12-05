@@ -44,16 +44,10 @@ PreviewText prepareText(const GlyphRenderer &renderer, const QFont &font,
             codepoint = U'.';
             rawFont = renderer.fontForCharacter(font, codepoint);
         }
-        const auto indexes =
-            rawFont.glyphIndexesForString(QString::fromUcs4(&codepoint, 1));
-        qreal width = 0;
-        for (auto &advance : rawFont.advancesForGlyphIndexes(indexes)) {
-            width += advance.x();
-        }
-        const auto height = rawFont.ascent() + rawFont.descent();
-        result.glyphs.append({rawFont, codepoint, {width, height}});
-        result.size.rwidth() += width;
-        result.size.setHeight(qMax(result.size.height(), height));
+        const auto size = renderer.glyphSize(rawFont, codepoint);
+        result.glyphs.append({rawFont, codepoint, size});
+        result.size.rwidth() += size.width();
+        result.size.setHeight(qMax(result.size.height(), size.height()));
     }
     return result;
 }

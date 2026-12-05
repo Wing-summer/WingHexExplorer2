@@ -72,22 +72,8 @@ MetaReplaceCommand::MetaReplaceCommand(QHexMetadata *hexmeta,
     : MetaCommand(constructText(meta, oldmeta), hexmeta, meta, parent),
       m_old(oldmeta) {}
 
-void MetaReplaceCommand::undo() { m_hexmeta->modifyMetadata(m_old, m_meta); }
+void MetaReplaceCommand::undo() { undoOverlay(); }
 
-void MetaReplaceCommand::redo() {
-    if (!m_hexmeta->modifyMetadata(m_meta, m_old)) {
-        setObsolete(true);
-    }
-}
+void MetaReplaceCommand::redo() { redoOverlay({m_meta}, &m_old); }
 
 int MetaReplaceCommand::id() const { return UndoID_MetaReplace; }
-
-bool MetaReplaceCommand::mergeWith(const QUndoCommand *other) {
-    auto ucmd = static_cast<const MetaReplaceCommand *>(other);
-    if (ucmd) {
-        if (this->m_meta == ucmd->m_meta) {
-            return true;
-        }
-    }
-    return false;
-}

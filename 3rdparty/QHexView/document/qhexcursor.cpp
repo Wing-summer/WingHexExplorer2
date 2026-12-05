@@ -63,6 +63,14 @@ QHexCursor::InsertionMode QHexCursor::insertionMode() const {
     return m_insertionmode;
 }
 
+qsizetype QHexCursor::firstSelectionIntersecting(qsizetype offset) const {
+    QHexPosition position;
+    position.line = offset / m_lineWidth;
+    position.column = int(offset % m_lineWidth);
+    position.lineWidth = m_lineWidth;
+    return m_sels.firstIntersectingIndex(position);
+}
+
 qsizetype QHexCursor::selectionLength(qsizetype index) const {
     return m_sels.at(index).length();
 }

@@ -2781,7 +2781,7 @@ void MainWindow::on_bookmark() {
         return;
     }
     auto doc = hexeditor->document();
-    if (doc->bookMarksCount() >= QHEXVIEW_BOOKMARK_LIMIT) {
+    if (doc->bookMarksCount() >= QHexDocument::BookmarkLimit) {
         Toast::toast(this,
                      ThemeManager::instance().standardPixmap(
                          ThemeManager::StandardIcon::Bookmark),
@@ -2880,35 +2880,28 @@ void MainWindow::on_metadata() {
     auto doc = hexeditor->document();
     auto meta = doc->metadata();
 
-    if (meta->size() >= QHEXVIEW_METADATA_LIMIT) {
-        Toast::toast(this,
-                     ThemeManager::instance().standardPixmap(
-                         ThemeManager::StandardIcon::Metadata),
-                     tr("The annotation limit has been reached"));
-        return;
-    }
-
     if (hexeditor->documentBytes() > 0) {
         MetaDialog m(this);
         auto cur = hexeditor->cursor();
         if (cur->hasSelection()) {
             if (m.exec()) {
-                auto total = cur->selectionCount();
-                if (total == 1) {
-                    auto begin = cur->selectionStart(0).offset();
-                    auto end = cur->selectionEnd(0).offset();
-                    meta->Metadata(begin, end, m.foreGroundColor(),
-                                   m.backGroundColor(), m.comment());
-                } else {
-                    meta->beginMarco(
-                        QStringLiteral("[M+G] {cnt: %1}").arg(total));
-                    for (int i = 0; i < total; ++i) {
-                        auto begin = cur->selectionStart(i).offset();
-                        auto end = cur->selectionEnd(i).offset();
-                        meta->Metadata(begin, end, m.foreGroundColor(),
-                                       m.backGroundColor(), m.comment());
-                    }
-                    meta->endMarco();
+                const auto total = cur->selectionCount();
+                const auto foreground = m.foreGroundColor();
+                const auto background = m.backGroundColor();
+                const auto comment = m.comment();
+                QVector<QHexMetadataItem> items;
+                items.reserve(total);
+                for (int i = 0; i < total; ++i) {
+                    items.emplaceBack(cur->selectionStart(i).offset(),
+                                      cur->selectionEnd(i).offset(), foreground,
+                                      background, comment);
+                }
+                if (!meta->Metadata(items)) {
+                    Toast::toast(this,
+                                 ThemeManager::instance().standardPixmap(
+                                     ThemeManager::StandardIcon::Metadata),
+                                 tr("The annotation limit has been reached"));
+                    return;
                 }
                 cur->clearSelection();
             }
@@ -2949,7 +2942,7 @@ void MainWindow::on_metadataedit() {
                 o.foreground = m.foreGroundColor();
                 o.background = m.backGroundColor();
                 o.comment = m.comment();
-                mi->ModifyMetadata(meta, o);
+                mi->ModifyMetadata(o, meta);
             }
         } else {
             Toast::toast(this,
@@ -3727,63 +3720,14 @@ void MainWindow::swapEditor(EditorView *old, EditorView *cur) {
     m_curConnections << connect(cur, &EditorView::sigOnGoToLine, this,
                                 &MainWindow::on_gotoline);
     m_curConnections << connect(cur, &EditorView::sigOnMetadata, this, [this] {
-        auto hexeditor = currentHexView();
-        if (hexeditor == nullptr) {
+        auto *hexeditor = currentHexView();
+        if (hexeditor == nullptr || hexeditor->documentBytes() <= 0) {
             return;
         }
-        auto doc = hexeditor->document();
-        if (hexeditor->documentBytes() > 0) {
-            MetaDialog m(this);
-            auto cur = hexeditor->cursor();
-            if (cur->hasSelection()) {
-                auto total = hexeditor->selectionCount();
-                if (m.exec()) {
-                    auto meta = doc->metadata();
-                    if (total == 1) {
-                        auto begin = cur->selectionStart(0).offset();
-                        auto end = cur->selectionEnd(0).offset();
-                        meta->Metadata(begin, end, m.foreGroundColor(),
-                                       m.backGroundColor(), m.comment());
-                    } else {
-                        meta->beginMarco(
-                            QStringLiteral("[M+G] {cnt: %1}").arg(total));
-                        for (int i = 0; i < total; ++i) {
-                            auto begin = cur->selectionStart(i).offset();
-                            auto end = cur->selectionEnd(i).offset();
-                            meta->Metadata(begin, end, m.foreGroundColor(),
-                                           m.backGroundColor(), m.comment());
-                        }
-                        meta->endMarco();
-                    }
-                    cur->clearSelection();
-                }
-            } else {
-                auto mt = doc->metadata();
-                auto idx = mt->getIndex(cur->position().offset());
-                if (idx >= 0) {
-                    auto meta = mt->at(idx);
-                    auto begin = meta.begin;
-                    auto end = meta.end;
-                    m.setForeGroundColor(meta.foreground);
-                    m.setBackGroundColor(meta.background);
-                    m.setComment(meta.comment);
-                    if (m.exec()) {
-                        auto mi = hexeditor->document()->metadata();
-                        QHexMetadataItem o;
-                        o.begin = begin;
-                        o.end = end;
-                        o.foreground = m.foreGroundColor();
-                        o.background = m.backGroundColor();
-                        o.comment = m.comment();
-                        mi->ModifyMetadata(o, meta);
-                    }
-                } else {
-                    Toast::toast(this,
-                                 ThemeManager::instance().standardPixmap(
-                                     ThemeManager::StandardIcon::Metadata),
-                                 tr("Select some bytes first"));
-                }
-            }
+        if (hexeditor->hasSelection()) {
+            on_metadata();
+        } else {
+            on_metadataedit();
         }
     });
     m_curConnections << connect(cur, &EditorView::sigOnPasteHex, this,

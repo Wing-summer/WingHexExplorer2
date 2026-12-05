@@ -22,21 +22,20 @@
 #ifndef QHEXMETADATA_H
 #define QHEXMETADATA_H
 
+#include <optional>
+
 #include <QColor>
-#include <QHash>
-#include <QMap>
+#include <QList>
 #include <QObject>
+#include <QString>
 #include <QUndoStack>
 #include <QVector>
 
 #include "qhexregionobject.h"
 
-using qhash_result_t = size_t;
-
 struct QHexMetadataItem final : QHexRegionObject<qsizetype, QHexMetadataItem> {
     QColor foreground, background;
     QString comment;
-    bool adjflag = false;
 
     inline QHexMetadataItem() {
         this->begin = -1;
@@ -52,59 +51,16 @@ struct QHexMetadataItem final : QHexRegionObject<qsizetype, QHexMetadataItem> {
         this->end = end;
     }
 
-    inline bool isSameMeta(const QHexMetadataItem &item) const {
+    inline bool hasSamePayload(const QHexMetadataItem &item) const {
         return foreground == item.foreground && background == item.background &&
                comment == item.comment;
     }
 
     // added by wingsummer
     inline bool operator==(const QHexMetadataItem &item) const {
-        return begin == item.begin && end == item.end && isSameMeta(item);
-    }
-
-    // QHexRegionObject interface
-public:
-    // true: merged successfully
-    // false: cannot merge yet
-    // QHexMetadataItem: merge is ok, but cut a slice to be re-inserted
-    inline std::variant<bool, QHexMetadataItem>
-    mergeRegion(const QHexMetadataItem &sel,
-                QMutex *locker = nullptr) override {
-        if (sel.foreground == this->foreground &&
-            sel.background == this->background &&
-            sel.comment == this->comment) {
-            if (mergeRegionWithoutMetaCheck(sel, locker)) {
-                return true;
-            }
-            return false;
-        } else {
-            auto ret = removeRegion(sel, locker);
-            if (std::holds_alternative<QHexMetadataItem>(ret)) {
-                return std::get<QHexMetadataItem>(ret);
-            } else {
-                return false;
-            }
-        }
-    }
-
-    inline bool mergeRegionWithoutMetaCheck(const QHexMetadataItem &sel,
-                                            QMutex *locker = nullptr) {
-        Q_ASSERT(sel.foreground == this->foreground &&
-                 sel.background == this->background &&
-                 sel.comment == this->comment);
-        auto ret = Super::mergeRegion(sel, locker);
-        if (std::holds_alternative<bool>(ret)) {
-            return std::get<bool>(ret);
-        }
-        return false;
+        return begin == item.begin && end == item.end && hasSamePayload(item);
     }
 };
-
-inline qhash_result_t qHash(const QHexMetadataItem &c,
-                            qhash_result_t seed) noexcept {
-    return qHashMulti(seed, c.begin, c.end, c.foreground.rgba(),
-                      c.background.rgba(), c.comment);
-}
 
 // only for rendering
 struct QHexLineMetadataItem {
@@ -125,18 +81,19 @@ public:
         QColor background;
         QString comment;
 
-        explicit MetaInfo() {
+        explicit inline MetaInfo() {
             this->begin = -1;
             this->end = -1;
         }
 
-        explicit MetaInfo(qsizetype begin, qsizetype end) {
+        explicit inline MetaInfo(qsizetype begin, qsizetype end) {
             this->begin = begin;
             this->end = end;
         }
 
-        explicit MetaInfo(qsizetype begin, qsizetype end, QColor foreground,
-                          QColor background, QString comment)
+        explicit inline MetaInfo(qsizetype begin, qsizetype end,
+                                 QColor foreground, QColor background,
+                                 QString comment)
             : foreground(foreground), background(background), comment(comment) {
             this->begin = begin;
             this->end = end;
@@ -144,6 +101,8 @@ public:
     };
 
 public:
+    static constexpr qsizetype RangeLimit = 1599;
+
     explicit QHexMetadata(QUndoStack *undo, QObject *parent = nullptr);
     QHexLineMetadata get(qsizetype line) const;
     bool lineHasMetadata(qsizetype line) const; // modified by wingsummer
@@ -161,8 +120,9 @@ public:
     void RemoveMetadatas(const QList<QHexMetadataItem> &items);
     bool RemoveMetadata(const QHexMetadataItem &item);
     bool RemoveMetadata(qsizetype offset);
-    void Metadata(qsizetype begin, qsizetype end, const QColor &fgcolor,
+    bool Metadata(qsizetype begin, qsizetype end, const QColor &fgcolor,
                   const QColor &bgcolor, const QString &comment);
+    bool Metadata(const QVector<QHexMetadataItem> &items);
     void Clear();
 
     QUndoCommand *MakeModifyMetadata(QUndoCommand *parent,
@@ -182,13 +142,13 @@ public:
                         const QHexMetadataItem &oldmeta);
     bool removeMetadata(const QHexMetadataItem &item);
     bool removeMetadata(qsizetype begin, qsizetype end);
-    bool removeLineMetadata(const QHexMetadataItem &item);
     bool removeMetadata(qsizetype offset);
 
     const QHexMetadataItem &at(qsizetype index) const;
     const QVector<QHexMetadataItem> &getAllMetadata() const;
 
-    qsizetype getIndex(qsizetype offset);
+    qsizetype getIndex(qsizetype offset) const;
+    qsizetype firstIntersectingIndex(qsizetype begin) const;
     QHexLineMetadata gets(qsizetype line);
     QVector<MetaInfo> getRealMetaRange(qsizetype begin, qsizetype end);
 
@@ -215,10 +175,7 @@ public:
     void setLineWidth(quint8 width);
 
     void insertAdjust(qsizetype offset, qsizetype length);
-    void insertAdjustRevert(qsizetype offset, qsizetype length);
-    QVector<QHexMetadataItem> removeAdjust(qsizetype offset, qsizetype length);
-    void removeAdjustRevert(const QVector<QHexMetadataItem> &metas,
-                            qsizetype offset, qsizetype length);
+    void removeAdjust(qsizetype offset, qsizetype length);
 
 public:
     // new interface with begin, end
@@ -231,27 +188,30 @@ public:
     bool background(qsizetype begin, qsizetype end, const QColor &bgcolor);
     bool comment(qsizetype begin, qsizetype end, const QString &comment);
 
-    QVector<QHexMetadataItem> mayBrokenMetaData(qsizetype begin, qsizetype end);
-
 private:
-    void addMetadata(const QHexMetadataItem &mi);
+    friend class HexCommand;
+    friend class MetaCommand;
 
-    void addMetaLines(const QHexMetadataItem &mi);
+    void setMetadata(QVector<QHexMetadataItem> metas);
+    using MetadataRanges = QHexRegionObjectList<qsizetype, QHexMetadataItem>;
 
-    bool checkValidMetadata(const QHexMetadataItem &mi);
+    std::optional<MetadataRanges>
+    metadataAfter(const QVector<QHexMetadataItem> &items,
+                  const QHexMetadataItem *replaced = nullptr) const;
+    bool canApply(const QHexMetadataItem &item,
+                  const QHexMetadataItem *replaced = nullptr) const;
+
+    bool checkValidMetadata(const QHexMetadataItem &mi) const;
     bool checkValidMetadata(qsizetype begin, qsizetype end,
                             const QColor &fgcolor, const QColor &bgcolor,
-                            const QString &comment);
+                            const QString &comment) const;
 
 signals:
     void sigOnMetadataChanged();
 
 private:
     quint8 m_lineWidth;
-
-    QMap<qsizetype, QHash<QHexMetadataItem, QHexLineMetadata>> m_linemeta;
-
-    QHexRegionObjectList<qsizetype, QHexMetadataItem> m_metadata;
+    MetadataRanges m_metadata;
 
     QUndoStack *m_undo = nullptr; // added by wingsummer
 };

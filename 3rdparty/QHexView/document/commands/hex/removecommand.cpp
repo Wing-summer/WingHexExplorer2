@@ -39,7 +39,7 @@ RemoveCommand::RemoveCommand(QHexDocument *doc, qsizetype offset,
 void RemoveCommand::undo() {
     m_doc->insertFragmentInternal(m_offset, m_data);
     m_doc->removeBookMarkAdjustRevert(m_rmbms, m_offset, m_length);
-    m_doc->metadata()->removeAdjustRevert(m_rmMetas, m_offset, m_length);
+    restoreMetadata();
     if (m_length > 1) {
         m_cursor->setPos(m_offset + m_length - 1, 1);
     } else {
@@ -65,7 +65,8 @@ void RemoveCommand::redo() {
         return;
     }
     m_rmbms = m_doc->removeBookMarkAdjust(m_offset, m_length);
-    m_rmMetas = m_doc->metadata()->removeAdjust(m_offset, m_length);
+    captureMetadata();
+    m_doc->metadata()->removeAdjust(m_offset, m_length);
 }
 
 int RemoveCommand::id() const { return UndoID_HexRemove; }
@@ -79,12 +80,6 @@ bool RemoveCommand::mergeWith(const QUndoCommand *other) {
             for (const auto &&b : bms.asKeyValueRange()) {
                 this->m_rmbms.insert(b.first + this->m_length, b.second);
             }
-            auto metas = ucmd->m_rmMetas;
-            for (auto &m : metas) {
-                m.begin += this->m_length;
-                m.end += this->m_length;
-            }
-            this->m_rmMetas.append(ucmd->m_rmMetas);
             this->m_length += ucmd->m_length;
             setText(constructText(this->m_offset, this->m_length));
             return true;
