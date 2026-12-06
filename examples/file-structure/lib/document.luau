@@ -1,5 +1,6 @@
 -- Copyright (C) 2026 WingSummer
 -- SPDX-License-Identifier: BSD-3-Clause
+local qt = require("@qt")
 local Binary = require("@s/binaryreader")
 local I18n = require("./i18n")
 local Document = {}
@@ -15,7 +16,8 @@ function Document.run(title, icon, callback, language)
     local i18n = I18n.new(language)
     local ok, message, statusIcon = pcall(Document.current, callback, i18n)
     local iconName = if ok then statusIcon or icon else Icons.Id.Error
-    local pixmap = Icons.pixmap(iconName)
+    local pixmap = qt.QPixmap.new()
+    pixmap:load_from_data(Icons.data(iconName))
     if not ok then message = i18n:text("Execution failed: %s", i18n:diagnostic(message)) end
     toast.show(pixmap, i18n:text("%s: %s", i18n:text(title), tostring(message)))
     if not ok then error(message, 0) end

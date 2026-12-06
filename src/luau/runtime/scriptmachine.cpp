@@ -27,7 +27,9 @@
 #include <optional>
 #include <utility>
 
+#include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
 #include <QLibraryInfo>
 #include <QMetaEnum>
 #include <QScopeGuard>
@@ -342,7 +344,11 @@ void ScriptMachine::finishScriptRegistration() {
     opts.definitionsFiles = ScriptMachineBindings::definitions();
     opts.pluginDefinitionFiles = m_bindings->definitionFiles();
     opts.builtinModuleFiles = builtinModuleDefinitionFiles();
-    opts.symbolCatalogFile = bindings::symbolCatalogFile();
+    opts.symbolCatalogFile =
+        QStringLiteral(":/winghex/luau/symbols/WingLuauBind_symbols.json");
+    const QDir appDirectory(QCoreApplication::applicationDirPath());
+    opts.symbolDefinitionDirectory = appDirectory.absoluteFilePath(
+        QStringLiteral(WINGHEX_LUAU_DEFINITIONS_DIR));
     startupPhases.checkpoint("scripting.lsp_options");
     lsp.initialize(opts);
     startupPhases.checkpoint("scripting.lsp_initialize");

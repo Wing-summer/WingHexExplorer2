@@ -116,10 +116,14 @@ Generated files in the build directory:
 构建目录中的报告：
 
 - `manifest.json`: module entry paths, preload order, component dependencies and sizes / 模块路径、预加载顺序、依赖和体积。
-- `module_api_report.json` and `definitions/*_symbols*.json`: full current API directory and direct-member pages / 当前完整 API 目录及直接成员页。
+- `module_api_report.json` and `generated/symbol-catalog/*.json`: full API catalog and member pages / 完整 API 目录及成员页。
 - `definition_report.json`: SCC dependencies and per-component byte sizes / 分片依赖和体积。
 - `exclusion_report.json`: configured exclusions and discovery rejection reasons / 排除策略及扫描拒绝原因。
 - `lua_c_api_report.json`: fixed cffi factory/instance/callback exports, fields and contract coverage / cffi 固定导出、字段及契约覆盖。
+
+The installed `luaudef/` directory contains Luau declarations. The symbol catalog is compiled into the executable and read on demand by the symbol browser.
+
+安装后的 `luaudef/` 目录存放 Luau 声明。符号目录编入可执行文件，由符号浏览器按需读取。
 
 QMdiArea, QMdiSubWindow, QWizardPage, QProcessEnvironment and QProcess remain excluded from discovery, dependencies, generated APIs and UI factories. Unsupported signatures are omitted, never converted to `any` to expose an excluded pointer.
 

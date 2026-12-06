@@ -66,6 +66,7 @@ public:
         QHash<QString, QString> definitionsFiles;
         QHash<QString, QString> builtinModuleFiles;
         QString symbolCatalogFile;
+        QString symbolDefinitionDirectory;
         QStringList pluginDefinitionFiles;
         QString userModuleRoot;
         QString systemModuleRoot;
@@ -298,6 +299,7 @@ private:
 
     QHash<QString, QString> m_builtinModuleFiles;
     QString m_symbolCatalogFile;
+    QString m_symbolDefinitionDirectory;
 
     struct DefinitionScopeSnapshot {
         decltype(Luau::Scope::bindings) bindings;

@@ -50,7 +50,8 @@ public:
         METADATA_SHOW,
         METADATA_HIDE,
         SETTING_GENERAL,
-        SETTING_PLUGIN
+        SETTING_PLUGIN,
+        DIFF_COMPARE,
     };
 
 public:

@@ -167,6 +167,9 @@ EditorView::EditorView(QWidget *parent)
     newAction(m_menu, ThemeManager::StandardIcon::Location, tr("Go to"),
               &EditorView::sigOnGoToLine,
               shortcut.keySequence(QKeySequences::Key::GOTO));
+    newAction(m_menu, ThemeManager::StandardIcon::Compare, tr("Compare"),
+              &EditorView::sigOnDiff,
+              shortcut.keySequence(QKeySequences::Key::DIFF_COMPARE));
     newAction(m_menu, ThemeManager::StandardIcon::Fill, tr("Fill"),
               &EditorView::sigOnFill,
               shortcut.keySequence(QKeySequences::Key::HEX_FILL));

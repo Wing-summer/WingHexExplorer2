@@ -24,14 +24,31 @@ python packaging/release.py package linux-x86_64 v2.3.9-rc1 --backend archive
 
 本地运行需要已安装 WingSetup 的 Python 环境和相应平台工具。单个目标的 CMake
 输出、暂存树和包分别位于 `build/packaging/<矩阵任务>/build`、`stage` 和 `dist`。
-校验通过后 GitHub 草稿只收软件包与校验清单，AUR 和管理脚本在 Actions 的
-`installation-recipes` 下载。macOS 软件包采用临时签名，未公证。
+标签构建会生成固定版本的 AUR 配方归档，里面有 `PKGBUILD` 和 `.SRCINFO`，随 GitHub 和 Gitee
+发行版提供。管理脚本可从 Actions 的 `installation-recipes` 下载。macOS 软件包采用临时签名，未公证。
 
 Local builds require WingSetup and the platform tools. Each matrix job stores the
 CMake output, staging trees and packages in `build/packaging/<job>/build`, `stage`
 and `dist`. The GitHub draft contains the verified packages and checksums.
-AUR and management recipes are in the `installation-recipes` Actions artifact.
+Tagged builds include a fixed-version AUR recipe archive with `PKGBUILD` and `.SRCINFO` on GitHub and Gitee.
+The management scripts are in the `installation-recipes` Actions artifact.
 macOS packages are ad-hoc signed and have no notarization ticket.
+
+发行包在程序目录中保留空的 `scripts/` 文件夹。示例脚本可从源码仓库的
+[`examples/`](../examples/README.md) 获取。
+
+Release packages include an empty `scripts/` directory next to the executable.
+Example scripts are available from [`examples/`](../examples/README.md) in the source repository.
+
+在安装了 `makepkg` 的环境下运行以下命令，为固定标签和跟踪 `dev` 的 `-git` 版本分别生成
+`PKGBUILD` 和 `.SRCINFO`，可将它们复制到各自的 AUR Git 仓库。
+
+Run the following command with `makepkg` installed to generate `PKGBUILD` and `.SRCINFO`
+for the fixed tag and the `-git` variant tracking `dev`. Copy each pair into its AUR Git checkout.
+
+```sh
+python packaging/release.py aur-recipes v3.0.0-rc1 build/aur-recipes/v3.0.0-rc1
+```
 
 RISC-V 暂停自动发版。标签构建和草稿汇总共同读取 `matrix.json` 的发布开关。
 本地构建仍可使用 `riscv64-ci.sh`，恢复自动发布前应以空编译缓存测量一次完整的编译、打包和校验，
@@ -149,7 +166,8 @@ GitHub 草稿使用 [`release-notes.md`](release-notes.md) 生成中英双语说
 自动填入标签、版本类型、对应的 GitHub 发行页、所选 Gitee 附件的校验和表格和 Gitee 比较链接。
 比较链接的起点是 Gitee 上较早且版本号最高的正式发行版。没有这样的版本时省略链接。
 
-附件筛选范围为 Windows x86_64 安装器、Linux x86_64 AppImage 和 macOS arm64 DMG。
+附件筛选范围为固定版本 AUR 配方、Windows x86_64 安装器、Linux x86_64 AppImage 和 macOS arm64 DMG。
+AUR 配方优先占用附件配额。
 可用仓库变量 `GITEE_ASSET_LIMIT` 与 `GITEE_REMAINING_BUDGET` 设置单件上限和实际剩余配额，
 单位为字节。超限的附件会跳过并列在任务摘要中。发布 GitHub 草稿前仍可在
 `gitee-review` 产物中审阅筛选结果。
@@ -171,7 +189,8 @@ before creating the tag. For example, use
 The checksum table lists the selected Gitee attachments. The comparison starts at the highest
 earlier stable version published on Gitee. When none exists, the link is omitted.
 
-Attachment candidates are the Windows x86_64 installer, Linux x86_64 AppImage, and macOS arm64 DMG.
+Attachment candidates are the fixed-version AUR recipe, Windows x86_64 installer, Linux x86_64 AppImage,
+and macOS arm64 DMG. The AUR recipe is checked against the quota first.
 Set the individual attachment limit and remaining repository quota in bytes with
 `GITEE_ASSET_LIMIT` and `GITEE_REMAINING_BUDGET`. Skipped files appear in the job summary.
 The `gitee-review` artifact remains available before publication.

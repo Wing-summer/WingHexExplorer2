@@ -16,13 +16,14 @@ import re
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import tomllib
 
 PACKAGING = Path(__file__).resolve().parent
 ROOT = PACKAGING.parent
 MATRIX = json.loads((PACKAGING / "matrix.json").read_text(encoding="utf-8"))
 APP = "WingHexExplorer2"
-RECIPES = {"aur", "aur-git", "script"}
+RECIPES = {"aur", "script"}
 
 
 def version(tag: str) -> str:
@@ -164,7 +165,7 @@ def configure_mac_bundle(stage: Path, qt_target: Path | None = None) -> None:
 
 
 def check_stage(stage: Path, platform: str) -> None:
-    """Require actual translations, standard modules and symbol data after CMake install."""
+    """Require translations, standard modules and declarations after CMake install."""
     from zipfile import ZipFile
 
     root = stage / f"{APP}.app/Contents/MacOS" if platform == "Darwin" else stage
@@ -184,15 +185,49 @@ def check_stage(stage: Path, platform: str) -> None:
         if not (root / "luaulib" / name).is_file():
             raise ValueError(f"Missing installed standard library file: {name}")
     definitions = root / "luaudef"
-    for index in definitions.glob("*_symbols*.json"):
-        for group in json.loads(index.read_text(encoding="utf-8")).values():
-            if isinstance(group, list):
-                for item in group:
-                    if isinstance(item, dict) and isinstance(item.get("members"), str):
-                        if not (definitions / item["members"]).is_file():
-                            raise ValueError(f"Missing symbol page: {item['members']}")
-    if not (definitions / "WingLuauBind_symbols.json").is_file():
-        raise ValueError("Missing host symbol index")
+    if not (definitions / "WingLuauBind_public.d.luau").is_file():
+        raise ValueError("Missing public Luau declarations")
+
+
+def write_aur_pkgbuild(tag: str, recipe: str, destination: Path) -> Path:
+    """Render the tagged or development AUR recipe."""
+    package_version = version(tag)
+    development = recipe == "aur-git"
+    package_name = "winghexexplorer2-git" if development else "winghexexplorer2"
+    ref = "#branch=dev" if development else "#tag=" + tag
+    template = (PACKAGING / "recipes/PKGBUILD.in").read_text(encoding="utf-8")
+    pkgbuild = destination / "PKGBUILD"
+    destination.mkdir(parents=True, exist_ok=True)
+    pkgbuild.write_text(template.replace("@NAME@", package_name)
+                        .replace("@VERSION@", package_version.replace("-", ""))
+                        .replace("@APP_VERSION@", package_version)
+                        .replace("@REF@", ref), encoding="utf-8")
+    return pkgbuild
+
+
+def export_aur_recipes(tag: str, destination: Path) -> None:
+    """Generate both local AUR Git checkout file pairs without building packages."""
+    with TemporaryDirectory(prefix="winghex-aur-") as temporary:
+        root = Path(temporary)
+        for recipe, name in (("aur", "winghexexplorer2"), ("aur-git", "winghexexplorer2-git")):
+            pkgbuild = write_aur_pkgbuild(tag, recipe, root / name)
+            command("bash", "-n", pkgbuild)
+            if recipe == "aur-git":
+                snapshot = subprocess.check_output(
+                    ["bash", "-ec", 'source "$1"; pkgver "$2" refs/remotes/origin/dev',
+                     "bash", str(pkgbuild), str(ROOT)], text=True).strip()
+                if not re.fullmatch(r"[0-9A-Za-z.]+", snapshot):
+                    raise ValueError(f"Invalid AUR development version: {snapshot}")
+                source = pkgbuild.read_text(encoding="utf-8")
+                pkgbuild.write_text(re.sub(r"(?m)^pkgver=.*$", f"pkgver={snapshot}", source, count=1),
+                                    encoding="utf-8")
+            info = subprocess.check_output(["makepkg", "--printsrcinfo"], cwd=pkgbuild.parent, text=True)
+            (pkgbuild.parent / ".SRCINFO").write_text(info, encoding="utf-8")
+        for recipe in root.iterdir():
+            output = destination / recipe.name
+            output.mkdir(parents=True, exist_ok=True)
+            for name in ("PKGBUILD", ".SRCINFO"):
+                shutil.copyfile(recipe / name, output / name)
 
 
 def package_job(job_id: str, tag: str, existing: Path | None,
@@ -241,15 +276,8 @@ def package_job(job_id: str, tag: str, existing: Path | None,
                 shutil.rmtree(portable)
             portable_tree(stage, portable / APP)
 
-    for recipe in set(job["targets"]) & {"aur", "aur-git"}:
-        template = (PACKAGING / "recipes/PKGBUILD.in").read_text(encoding="utf-8")
-        target = work / "recipe-input" / recipe / "PKGBUILD"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        package_name = "winghexexplorer2" if recipe == "aur" else "winghexexplorer2-git"
-        ref = "#tag=" + tag if recipe == "aur" else "#branch=main"
-        target.write_text(template.replace("@NAME@", package_name)
-                          .replace("@VERSION@", package_version.replace("-", ""))
-                          .replace("@REF@", ref), encoding="utf-8")
+    if "aur" in job["targets"]:
+        write_aur_pkgbuild(tag, "aur", work / "recipe-input/aur")
 
     config_path = work / "packages.json"
     config_path.write_text(json.dumps(package_config(job, stage, work, package_version, qt_target)),
@@ -271,8 +299,12 @@ def package_job(job_id: str, tag: str, existing: Path | None,
         system = {"Darwin": "macos", "Windows": "windows"}.get(job["platform"],
                                                                job["platform"].lower())
         architecture = "arm64" if job["arch"] == "aarch64" else job["arch"]
-        filename = (path.name if format_name in ("appimage", "zsync") else
-                    f"{APP}-{package_version}-{system}-{architecture}.{suffix}")
+        if format_name in ("appimage", "zsync"):
+            filename = path.name
+        elif backend == "aur":
+            filename = f"{APP}-{package_version}-aur.tar.gz"
+        else:
+            filename = f"{APP}-{package_version}-{system}-{architecture}.{suffix}"
         destination = output / filename
         if destination.exists():
             raise ValueError(f"Duplicate release attachment {filename}")
@@ -284,7 +316,7 @@ def package_job(job_id: str, tag: str, existing: Path | None,
                             mac_arch=architecture if sdk is not None else None)
         items.append({"file": filename, "sha256": digest(destination),
                       "format": format_name, "target": backend, "platform": system,
-                      "arch": job["arch"]})
+                      "arch": "any" if backend == "aur" else job["arch"]})
 
     for target, backend in zip(config.targets, job["targets"], strict=True):
         # Native package ordering and the application/release label have separate contracts.
@@ -302,7 +334,10 @@ def package_job(job_id: str, tag: str, existing: Path | None,
             for item in artifacts:
                 if item.kind != "recipe":
                     raise ValueError(f"Unexpected recipe artifact {item.path}")
-                copy(item.path, recipes / target.name / item.path.name)
+                if backend == "aur":
+                    record(item.path, item.format, backend)
+                else:
+                    copy(item.path, recipes / target.name / item.path.name)
             continue
         if backend == "macos":
             portable = work / "portable"
@@ -390,7 +425,7 @@ def collect(source: Path, destination: Path, tag: str, sha: str) -> None:
     """Build the public attachment set only from complete and verified receipts."""
     jobs = {job["id"]: job for job in release_jobs()}
     expected = {job_id: {(target, fmt) for target in job["targets"]
-                         if target not in RECIPES for fmt in formats(target)}
+                         if target != "script" for fmt in formats(target)}
                 for job_id, job in jobs.items()}
     destination.mkdir()
     attachments = []
@@ -406,7 +441,8 @@ def collect(source: Path, destination: Path, tag: str, sha: str) -> None:
             raise ValueError("Release receipt does not match the tag commit")
         for asset in data["assets"]:
             found.remove((asset["target"], asset["format"]))
-            if asset["arch"] != job["arch"] or asset["platform"] != platform:
+            expected_arch = "any" if asset["target"] == "aur" else job["arch"]
+            if asset["arch"] != expected_arch or asset["platform"] != platform:
                 raise ValueError("Receipt platform or architecture does not match its job")
             name = asset["file"]
             if Path(name).name != name or name in {"release.json", "SHA256SUMS.txt"} or name.startswith("."):
@@ -424,22 +460,25 @@ def collect(source: Path, destination: Path, tag: str, sha: str) -> None:
 
 
 def gitee_candidates(manifest: dict) -> list[dict]:
-    """Select the three configured mirror attachments from a release manifest."""
+    """Select the mirror installers and prioritize the tagged AUR recipe."""
     wanted = {("windows", "x86_64", "inno"), ("linux", "x86_64", "appimage"),
               ("macos", "aarch64", "dmg")}
     candidates = []
+    aur = None
     for asset in manifest["assets"]:
         key = (asset["platform"], asset["arch"], asset["format"])
         if key in wanted:
             wanted.remove(key)
             candidates.append(asset)
+        elif key == ("linux", "any", "aur") and asset.get("target") == "aur":
+            aur = asset
     if wanted:
         raise ValueError(f"Missing Gitee candidates: {wanted}")
-    return candidates
+    return [aur, *candidates] if aur is not None else candidates
 
 
 def prepare_gitee(source: Path, destination: Path, limit: int, budget: int) -> None:
-    """Prepare a private review artifact for the three supported mirror assets."""
+    """Prepare a private review artifact for the supported mirror assets."""
     manifest = json.loads((source / "release.json").read_text(encoding="utf-8"))
     destination.mkdir()
     selected = []
@@ -492,6 +531,9 @@ def main() -> None:
     package.add_argument("tag")
     package.add_argument("--build-dir", type=Path)
     package.add_argument("--backend", action="append")
+    aur = sub.add_parser("aur-recipes", help="Export PKGBUILD and .SRCINFO for both AUR recipes")
+    aur.add_argument("tag")
+    aur.add_argument("destination", type=Path)
     combined = sub.add_parser("collect")
     combined.add_argument("source", type=Path)
     combined.add_argument("destination", type=Path)
@@ -509,6 +551,8 @@ def main() -> None:
         prepare_system_codegen(args.clang_version)
     elif args.command == "package":
         package_job(args.job, args.tag, args.build_dir, args.backend)
+    elif args.command == "aur-recipes":
+        export_aur_recipes(args.tag, args.destination)
     elif args.command == "collect":
         collect(args.source, args.destination, args.tag, args.sha)
     else:

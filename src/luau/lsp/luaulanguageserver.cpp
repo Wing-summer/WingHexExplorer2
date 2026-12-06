@@ -2931,6 +2931,8 @@ void LuauLanguageServer::initialize(const InitializationOptions &options) {
         m_requireResolver.get());
     m_symbolCatalogFile =
         FileUtilities::normalizedPath(options.symbolCatalogFile);
+    m_symbolDefinitionDirectory =
+        FileUtilities::normalizedPath(options.symbolDefinitionDirectory);
     initializeSymbolCatalog();
     updatePluginSymbols(options.pluginSymbols);
     initializeSystemSymbols(options.systemModuleNames);

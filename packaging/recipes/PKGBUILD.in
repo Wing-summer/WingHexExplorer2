@@ -2,7 +2,7 @@
 pkgname=@NAME@
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc='YuYun hex explorer'
+pkgdesc='A free, powerful, cross-platform hex editor'
 arch=(x86_64 aarch64 riscv64)
 url=https://github.com/Wing-summer/WingHexExplorer2
 license=(AGPL-3.0-only)
@@ -11,19 +11,41 @@ makedepends=(git cmake ninja gcc clang python qt6-tools)
 source=("WingHexExplorer2::git+${url}.git@REF@")
 sha256sums=(SKIP)
 
+if [[ $pkgname == *-git ]]; then
+    provides=(winghexexplorer2)
+    conflicts=(winghexexplorer2)
+
+    pkgver() {
+        local repository=${1:-"$srcdir/WingHexExplorer2"} ref=${2:-HEAD}
+        local description revision count
+        description=$(git -C "$repository" describe --long --tags --match 'v[0-9]*' "$ref") || return
+        revision=${description##*-}
+        description=${description%-*}
+        count=${description##*-}
+        description=${description%-*}
+        description=${description#v}
+        printf '%s.r%s.%s\n' "${description//-/}" "$count" "$revision"
+    }
+fi
+
 prepare() {
     cd "$srcdir/WingHexExplorer2"
     git -c 'url.https://github.com/.insteadOf=git@github.com:' submodule update --init --recursive
 }
 
 build() {
+    local args=(-DCMAKE_BUILD_TYPE=Release)
+    if [[ $pkgname != *-git ]]; then
+        args+=(-DWINGHEX_PACKAGE_VERSION=@APP_VERSION@)
+    fi
     cmake -S "$srcdir/WingHexExplorer2" -B "$srcdir/build" -G Ninja \
-        -DCMAKE_BUILD_TYPE=Release
+        "${args[@]}"
     cmake --build "$srcdir/build"
 }
 
 package() {
     local prefix="$pkgdir/usr/lib/winghexexplorer2"
+    install -d "$prefix/scripts"
     for component in WingHexPayload LuauModules LuauDefinitions; do
         cmake --install "$srcdir/build" --prefix "$prefix" --component "$component"
     done

@@ -212,6 +212,15 @@ def emit_host_module_definitions(host: pathlib.Path, output: pathlib.Path, manif
     write(output / "manifest.json", json.dumps(manifest, indent=2) + "\n")
 
 
+def separate_symbol_catalog(output: pathlib.Path, manifest: JsonObject) -> None:
+    """Keep symbol resources out of the installable Luau definitions."""
+    catalog = output / "generated/symbol-catalog"
+    catalog.mkdir()
+    for page in (output / "definitions").glob("*_symbols*.json"):
+        page.replace(catalog / page.name)
+    manifest["symbol_catalog"] = (catalog / text(manifest, "symbol_catalog")).relative_to(output).as_posix()
+
+
 def main() -> int:
     """Generate from codegen configuration; command-line paths override defaults."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -245,6 +254,7 @@ def main() -> int:
     def postprocess(manifest: JsonObject, staging: pathlib.Path) -> None:
         emit_forwarders(manifest, forwarding, staging)
         generate_hexdoc(manifest, config, staging)
+        separate_symbol_catalog(staging, manifest)
         emit_host_module_definitions(host, staging, manifest)
 
     manifest = export_project(config, output, host, postprocess=postprocess)

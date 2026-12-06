@@ -67,7 +67,8 @@ local function copy_current()
 end
 
 local ok, message, icon = pcall(copy_current)
-local pixmap = Icons.pixmap(if ok then icon else Icons.Id.Error)
+local pixmap = qt.QPixmap.new()
+pixmap:load_from_data(Icons.data(if ok then icon else Icons.Id.Error))
 if not ok then
     local detail = string.match(tostring(message), "^.-:%d+: (.*)$") or tostring(message)
     message = tr("Execution failed: %s", tr(detail))

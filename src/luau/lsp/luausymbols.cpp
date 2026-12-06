@@ -308,7 +308,7 @@ void LuauLanguageServer::configureTypeDisplay(
                 m_typeDisplayNames.constFind(QString::fromStdString(*name));
             if (found != m_typeDisplayNames.cend() &&
                 QFileInfo(QString::fromStdString(*module)).absolutePath() ==
-                    QFileInfo(m_symbolCatalogFile).absolutePath()) {
+                    m_symbolDefinitionDirectory) {
                 return found->toStdString();
             }
         }

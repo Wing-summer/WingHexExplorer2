@@ -147,6 +147,15 @@ function(wing_configure_luau_bindings target)
     set(WINGHEX_LUAULIB_DEPLOY_DIR "" CACHE PATH
         "System Luau module deployment directory (default: beside the executable)")
     get_target_property(_binding_output_dir WingLuauBind SOURCE_DIR)
+    set(_symbol_catalog_dir "${_binding_output_dir}/generated/symbol-catalog")
+    if(NOT EXISTS "${_symbol_catalog_dir}/WingLuauBind_symbols.json")
+        message(FATAL_ERROR "WingLuauQt did not generate the host symbol catalog")
+    endif()
+    file(GLOB _symbol_catalog_files CONFIGURE_DEPENDS "${_symbol_catalog_dir}/*.json")
+    qt_add_resources("${target}" winghex_luau_symbols
+        PREFIX "/winghex/luau/symbols"
+        BASE "${_symbol_catalog_dir}"
+        FILES ${_symbol_catalog_files})
     wingluauqt_deploy_modules(
         TARGET "${target}"
         DEPLOY_TARGET WingHexSystemModules

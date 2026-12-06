@@ -59,7 +59,9 @@ local tr = require("@s/i18n").create({
 })
 print(tr("Hello %s", env.app.name))
 local icons = require("@s/icons")
-toast.show(icons.pixmap(icons.Id.CopyHex), tr("Hello %s", "Wing"))
+local pixmap = require("@qt").QPixmap.new()
+pixmap:load_from_data(icons.data(icons.Id.CopyHex))
+toast.show(pixmap, tr("Hello %s", "Wing"))
 ```
 
 语言在 VM 初始化时取宿主实际 UI 语言快照；可为 `create` 传入显式语言。

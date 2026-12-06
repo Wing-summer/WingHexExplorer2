@@ -88,7 +88,9 @@ QKeySequences::QKeySequences() {
                       Qt::KeyboardModifier::ShiftModifier | Qt::Key_G)},
         {Key::SETTING_PLUGIN,
          QKeySequence(Qt::KeyboardModifier::ControlModifier |
-                      Qt::KeyboardModifier::ShiftModifier | Qt::Key_P)}};
+                      Qt::KeyboardModifier::ShiftModifier | Qt::Key_P)},
+        {Key::DIFF_COMPARE,
+         QKeySequence(Qt::KeyboardModifier::ControlModifier | Qt::Key_D)}};
 }
 
 QKeySequence QKeySequences::keySequence(Key key) const {

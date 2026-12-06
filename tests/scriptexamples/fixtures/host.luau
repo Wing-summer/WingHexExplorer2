@@ -34,9 +34,17 @@ local ctl = {
     metadata = function() assert(active and macro); return not failMetadata end,
 }
 local color = { new = function(...) return { ... } end }
+local pixmapType = {}
+local qt = {
+    QClipboard = { set_text = function(text) assert(not failClipboard, "Clipboard unavailable"); copied = text end },
+    QPixmap = { new = function()
+        return setmetatable({ load_from_data = function(self, data) self.data = data end }, pixmapType)
+    end },
+}
 local toast = { show = function(icon, message)
     assert(not active and not macro, "Toast shown before cleanup")
-    table.insert(notifications, { icon = icon, message = message })
+    assert(getmetatable(icon) == pixmapType, "Toast requires a native QPixmap")
+    table.insert(notifications, { icon = icon.data, message = message })
 end }
 local function expect_toast(icon, text)
     local notification = notifications[#notifications]
@@ -75,14 +83,14 @@ local function load_analysis()
 -- INSERT_ANALYSIS
 end
 local Analysis = load_analysis()
-local Icons = { Id = {Warning = "warning", CopyHex = "copy-hex", Error = "error", ColorPalette = "color-palette"}, pixmap = function(id) return ":/com.wingsummer.winghex/images/" .. id .. ".svg" end }
+local Icons = { Id = {Warning = "warning", CopyHex = "copy-hex", Error = "error", ColorPalette = "color-palette"}, data = function(id) return ":/com.wingsummer.winghex/images/" .. id .. ".svg" end }
 local Document
 require = function(name)
     if name == "@s/binary" then return Structures end
     if name == "@s/i18n" then return StandardI18n end
     if name == "@s/icons" then return Icons end
     if name == "@s/analysis" then return Analysis end
-    if name == "@qt" then return { QClipboard = { set_text = function(text) assert(not failClipboard, "Clipboard unavailable"); copied = text end } } end
+    if name == "@qt" then return qt end
     if string.find(name, "i18n", 1, true) then return I18n end
     if string.find(name, "binary", 1, true) then return Binary end
     if string.find(name, "document", 1, true) then return Document end

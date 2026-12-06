@@ -119,6 +119,10 @@ ScriptingDialog::ScriptingDialog(SettingDialog *setdlg,
       m_setdialog(setdlg) {
     this->setUpdatesEnabled(false);
 
+    m_projectActions.reserve(4);
+    m_editStateWidgets.reserve(8);
+    m_curConnections.reserve(8);
+
     initializeRecentHistory();
 
     // build up UI
@@ -312,6 +316,7 @@ void ScriptingDialog::saveDockLayout() {
 void ScriptingDialog::buildUpRibbonBar() {
     m_ribbon = new Ribbon(this);
     m_tbtneditors.resize(TOOL_BUTTON_IDX_MAX, nullptr);
+
     buildFilePage(m_ribbon->addTab(tr("File")));
     m_editStateWidgets << buildEditPage(m_ribbon->addTab(tr("Edit")));
     buildViewPage(m_ribbon->addTab(tr("View")));

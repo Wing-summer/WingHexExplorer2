@@ -632,6 +632,7 @@ signals:
     void sigOnPasteHex();
     void sigOnDelete();
     void sigOnFindFile();
+    void sigOnDiff();
     void sigOnSearchResultsInvalidated();
     void sigOnGoToLine();
     void sigOnFill();

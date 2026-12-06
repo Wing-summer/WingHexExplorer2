@@ -174,7 +174,7 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
     }
 
     m_editStateWidgets.reserve(52);
-    m_curConnections.reserve(32);
+    m_curConnections.reserve(36);
 
     // build up UI
     m_recentMenu = new QMenu(this); // used in buildUpRibbonBar
@@ -1495,8 +1495,10 @@ RibbonTabContent *MainWindow::buildEditPage(RibbonTabContent *tab) {
             &MainWindow::on_gotoline,
             shortcuts.keySequence(QKeySequences::Key::GOTO));
 
-        addPannelAction(pannel, ThemeManager::StandardIcon::Compare,
-                        tr("Compare"), &MainWindow::on_compare);
+        addPannelAction(
+            pannel, ThemeManager::StandardIcon::Compare, tr("Compare"),
+            &MainWindow::on_compare,
+            shortcuts.keySequence(QKeySequences::Key::DIFF_COMPARE));
 
         m_editStateWidgets << addPannelAction(
             pannel, ThemeManager::StandardIcon::Checksum, tr("Checksum"),
@@ -3717,6 +3719,8 @@ void MainWindow::swapEditor(EditorView *old, EditorView *cur) {
                                 &MainWindow::on_copyfile);
     m_curConnections << connect(cur, &EditorView::sigOnFindFile, this,
                                 &MainWindow::on_findfile);
+    m_curConnections << connect(cur, &EditorView::sigOnDiff, this,
+                                &MainWindow::on_compare);
     m_curConnections << connect(cur, &EditorView::sigOnGoToLine, this,
                                 &MainWindow::on_gotoline);
     m_curConnections << connect(cur, &EditorView::sigOnMetadata, this, [this] {

@@ -86,11 +86,16 @@ def verify_entry(entry: Path, documentation: Path, scratch: Path,
     app = entry.parent
     for name in ("lang/zh_CN/winghex_tr.pak", "lang/zh_TW/winghex_tr.pak",
                  "luaulib/hexdoc.luau", "luaulib/hexdoc_api.luau",
-                 "luaudef/WingLuauBind_symbols.json"):
+                 "luaudef/WingLuauBind_public.d.luau"):
         if not (app / name).is_file():
             raise ValueError(f"Missing packaged runtime data: {name}")
     if any(app.rglob(".luau-modules.json")) or any(app.rglob(".wing-luaulib.json")):
         raise ValueError("A Luau build manifest is present in a release payload")
+    if any((app / "luaudef").rglob("*.json")):
+        raise ValueError("A JSON file is present in the packaged Luau definitions")
+    scripts = app / "scripts"
+    if not scripts.is_dir() or any(scripts.iterdir()):
+        raise ValueError("Expected an empty scripts directory in the release payload")
     if not executable_assets:
         return
     scratch.mkdir(parents=True, exist_ok=True)
@@ -222,6 +227,13 @@ def verify_artifact(path: Path, fmt: str, platform: str, *, execute_payload: boo
     """Inspect a packaged artifact and optionally exercise native entry points."""
     if not path.is_file() or not path.stat().st_size:
         raise ValueError(f"Missing or empty package: {path}")
+    if fmt == "aur":
+        with tarfile.open(path, "r:gz") as archive:
+            members = [member for member in archive if member.name != "."]
+            if (len(members) != 2 or any(not member.isfile() for member in members)
+                    or {member.name.removeprefix("./") for member in members} != {"PKGBUILD", ".SRCINFO"}):
+                raise ValueError(f"Invalid AUR recipe archive: {path}")
+        return
     if fmt == "zsync" or (not execute_payload and fmt in {"inno", "flatpak"}):
         return
     with TemporaryDirectory(prefix="winghex-verify-") as temporary:

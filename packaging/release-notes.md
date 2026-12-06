@@ -6,9 +6,9 @@ Hello everyone! WingHexExplorer2 {{TAG}} is now available as {{STATUS_EN}}.
 
 Thanks to everyone who supports open source.
 
-本次提供 Windows、Linux、macOS 和 FreeBSD 的发行包，均由 GitHub Actions 构建。
+本次提供 Windows、Linux、macOS 和 FreeBSD 的发行包及固定版本 AUR 配方，均由 GitHub Actions 构建。
 
-This release includes packages for Windows, Linux, macOS, and FreeBSD, built by GitHub Actions.
+This release includes packages for Windows, Linux, macOS, and FreeBSD, plus a fixed-version AUR recipe, all built by GitHub Actions.
 
 > [!TIP]
 > 如果在 Windows 上启动时提示缺少 VC++ 运行时 DLL，请安装与安装包架构匹配的运行时。

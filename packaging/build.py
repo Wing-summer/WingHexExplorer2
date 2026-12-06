@@ -25,7 +25,7 @@ APP = "WingHexExplorer2"
 APP_ID = "com.wingsummer.winghexexplorer2"
 MODES = (("WingHexDiff", "--diff", "app-diff"),
          ("WingHexScript", "--script", "app-script"))
-RECIPES = {"aur", "aur-git", "script"}
+RECIPES = {"aur", "script"}
 
 
 def run(*args: str | Path, env: dict[str, str] | None = None) -> str:
@@ -95,16 +95,12 @@ def translations(destination: Path, source: Path | None = None) -> None:
 
 
 def runtime_files(source: Path, destination: Path) -> None:
-    """Install executable-relative application files and supported examples."""
+    """Install executable-relative resources and create empty runtime directories."""
     for name in ("lang", "luaulib", "luaudef"):
         if (source / name).resolve() != (destination / name).resolve():
             copy(source / name, destination / name)
-    for name in ("plugin", "devdrv", "certs"):
+    for name in ("plugin", "devdrv", "certs", "scripts"):
         (destination / name).mkdir(parents=True, exist_ok=True)
-    copy(ROOT / "examples/copyascarray.luau",
-         destination / "scripts/general/copyascarray.luau")
-    copy(ROOT / "examples/file-structure", destination / "scripts/file-structure")
-    copy(ROOT / "examples/LICENSE", destination / "scripts/LICENSE")
 
 
 def qt_configuration(app_dir: Path, plugins: Path, catalogs: Path) -> None:
@@ -412,7 +408,7 @@ def package_config(job: dict, stage: Path, work: Path, version: str,
     executable = APP + {"Windows": ".exe", "Darwin": ".app"}.get(system, "")
     path = PACKAGING / f"{APP_ID}.desktop"
     application = {"id": APP_ID, "name": APP, "version": version,
-                   "summary": "YuYun hex explorer", "license": "AGPL-3.0-only",
+                   "summary": "A free, powerful, cross-platform hex editor", "license": "AGPL-3.0-only",
                    "executable": str(stage / executable), "desktop": str(path),
                    "icon": str(ROOT / "images/application.svg")}
     options = {
@@ -448,7 +444,6 @@ def package_config(job: dict, stage: Path, work: Path, version: str,
         "makeself": {"payload": str(work / "portable"),
                      "startup": str(PACKAGING / "self-extract.sh")},
         "aur": {"recipe": str(work / "recipe-input/aur")},
-        "aur-git": {"recipe": str(work / "recipe-input/aur-git")},
         "script": {"recipe": str(PACKAGING / "recipes/script"), "entry": "install.sh"},
     }
     if qt_target is not None:
@@ -465,7 +460,7 @@ def package_config(job: dict, stage: Path, work: Path, version: str,
     targets = {}
     for name in job["targets"]:
         target = {"arch": "any" if name in RECIPES else arch,
-                  "platform": system, "backend": "aur" if name == "aur-git" else name,
+                  "platform": system, "backend": name,
                   "options": options[name]}
         if name == "inno":
             target["installation"] = {

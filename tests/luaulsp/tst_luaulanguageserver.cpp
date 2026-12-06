@@ -1247,7 +1247,8 @@ static void testGeneratedBindings() {
             it.key(), definitions.filePath(it.value().toString()));
     }
     options.symbolCatalogFile =
-        definitions.filePath(model.value("symbol_catalog").toString());
+        output.filePath(model.value("symbol_catalog").toString());
+    options.symbolDefinitionDirectory = definitions.absolutePath();
     options.pluginDefinitionFiles.append(
         QStringLiteral(":/resources/TestPlugin/script/testplugin.d.luau"));
     using NativeSymbol = WingScriptBind::ScriptSymbol;
@@ -1557,7 +1558,8 @@ static void testHexdocModule() {
     options.systemModuleNames = {QStringLiteral("hexdoc")};
     options.systemModuleRoot = modules.path();
     options.symbolCatalogFile =
-        definitions.filePath(model.value("symbol_catalog").toString());
+        output.filePath(model.value("symbol_catalog").toString());
+    options.symbolDefinitionDirectory = definitions.absolutePath();
     LuauLanguageServer server;
     QVector<lsp::Diagnostic> diagnostics;
     QObject::connect(&server, &LuauLanguageServer::sigOnPublishDiagnostic,
