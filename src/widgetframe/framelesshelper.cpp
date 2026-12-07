@@ -39,6 +39,9 @@ FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
     auto iconButton = new QWK::WindowButton();
     iconButton->setObjectName(QStringLiteral("icon-button"));
     iconButton->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    iconButton->setIconNormal(parent->windowIcon());
+    connect(parent, &QWidget::windowIconChanged, iconButton,
+            &QWK::WindowButton::setIconNormal);
 
     auto minButton = new QWK::WindowButton();
     minButton->setObjectName(QStringLiteral("min-button"));

@@ -976,6 +976,18 @@ QComboBox:hover:pressed:!editable
     background-color: #c5e3f3;
 }
 
+/* WingCodeEdit supplies the editor palette, including selection colors. */
+WingCodeEdit,
+WingCodeEdit:hover,
+WingCodeEdit:focus,
+WingCodeEdit:hover:pressed
+{
+    background-color: none;
+    color: none;
+    selection-background-color: none;
+    selection-color: none;
+}
+
 QColumnView
 {
     border: 0.04em transparent #eff0f1;

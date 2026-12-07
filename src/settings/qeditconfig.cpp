@@ -16,6 +16,7 @@
 */
 
 #include "qeditconfig.h"
+#include "ui_qeditconfig.h"
 
 /*!
         \file qeditconfig.cpp
@@ -23,8 +24,6 @@
 
         \see QEditConfig
 */
-
-#include "ui_qeditconfig.h"
 
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -87,40 +86,6 @@ QEditConfig::QEditConfig(bool isConsole, QWidget *w)
         WingCodeEdit::syntaxRepo().definitionForName(QStringLiteral("Luau")));
 
     ui->layoutEdit->addWidget(m_edit);
-
-    connect(
-        ui->cbTheme, QOverload<int>::of(&QComboBox::currentIndexChanged),
-        m_edit, [this](int index) {
-            if (index == 0) {
-                switch (ThemeManager::instance().currentTheme()) {
-                case ThemeManager::Theme::Dark:
-                    m_edit->setTheme(WingCodeEdit::syntaxRepo().defaultTheme(
-                        KSyntaxHighlighting::Repository::DarkTheme));
-                    break;
-                case ThemeManager::Theme::System:
-                case ThemeManager::Theme::Light:
-                    m_edit->setTheme(WingCodeEdit::syntaxRepo().defaultTheme(
-                        KSyntaxHighlighting::Repository::LightTheme));
-                    break;
-                }
-            } else {
-                m_edit->setTheme(WingCodeEdit::syntaxRepo().theme(
-                    ui->cbTheme->itemText(index)));
-            }
-        });
-
-    connect(&ThemeManager::instance(), &ThemeManager::sigOnThemeChanged, this,
-            [this]() {
-                if (ui->cbTheme->currentIndex() == 0) {
-                    const auto type =
-                        ThemeManager::instance().currentTheme() ==
-                                ThemeManager::Theme::Dark
-                            ? KSyntaxHighlighting::Repository::DarkTheme
-                            : KSyntaxHighlighting::Repository::LightTheme;
-                    m_edit->setTheme(
-                        WingCodeEdit::syntaxRepo().defaultTheme(type));
-                }
-            });
 
     const auto &settings = ScriptSettings::instance();
     ui->cbFont->setFontFilters(QFontComboBox::MonospacedFonts);
@@ -194,6 +159,11 @@ QEditConfig::QEditConfig(bool isConsole, QWidget *w)
     }
 
     reload();
+    updatePreviewTheme();
+    connect(ui->cbTheme, &QComboBox::currentIndexChanged, this,
+            &QEditConfig::updatePreviewTheme);
+    connect(&theme, &ThemeManager::sigOnThemeChanged, this,
+            &QEditConfig::updatePreviewTheme);
 
     auto set = &ScriptSettings::instance();
     if (m_isConsole) {
@@ -254,6 +224,13 @@ QEditConfig::QEditConfig(bool isConsole, QWidget *w)
 }
 
 QEditConfig::~QEditConfig() { delete ui; }
+
+void QEditConfig::updatePreviewTheme() {
+    const auto name = ui->cbTheme->currentIndex() == 0
+                          ? QString()
+                          : ui->cbTheme->currentText();
+    m_edit->setTheme(ScriptSettings::syntaxTheme(name));
+}
 
 void QEditConfig::setPreviewFont(const QFont &font) {
     const QSignalBlocker fontBlocker(ui->cbFont);

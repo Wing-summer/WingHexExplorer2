@@ -10,7 +10,7 @@ case "$1" in
             libgl1-mesa-dev libegl-dev libxcb-cursor0 libx11-dev libxcb1-dev libx11-xcb-dev \
             libxcb-ewmh-dev libxcb-icccm4-dev libxcb-keysyms1-dev libxcb-util-dev \
             appstream desktop-file-utils librsvg2-bin shared-mime-info libarchive-tools fakeroot zstd makepkg pacman-package-manager \
-            patchelf rpm cpio makeself zsync flatpak xvfb weston
+            binutils pkg-config patchelf rpm cpio makeself zsync flatpak ostree xvfb weston
         flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
         flatpak install --user -y flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
         arch="$2"
@@ -39,7 +39,7 @@ case "$1" in
         printf '%s\n' "$tools" >> "$GITHUB_PATH"
         ;;
     macos)
-        brew install imagemagick makeself
+        brew install imagemagick librsvg makeself
         if [ "$2" != universal2 ]; then
             printf 'OPENSSL_ROOT_DIR=%s\n' "$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
         else

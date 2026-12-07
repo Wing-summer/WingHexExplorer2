@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -49,7 +50,8 @@ def main():
         plugin_resource = base / "plugin.rcc"
         subprocess.run([qt_tools["rcc"], "--binary", str(qrc), "-o", str(plugin_resource)], check=True)
 
-        def run(name, configured, system, expected, pack=None, damage=None, stale=False):
+        def run(name, configured, system, expected, pack=None, damage=None, stale=False,
+                preferences=""):
             directory = base / name
             directory.mkdir()
             executable = directory / ("language_probe" + executable_suffix)
@@ -72,7 +74,8 @@ def main():
                     archive.writestr("winghex_en_US.qm", packages["zh_CN"].read_bytes())
                     archive.writestr("about.md", "Stale about")
             environment = os.environ | {"WING_TEST_LANGUAGE": configured, "LC_ALL": system,
-                                        "LANG": system, "QT_QPA_PLATFORM": "offscreen",
+                                        "LANG": system, "LANGUAGE": preferences,
+                                        "QT_QPA_PLATFORM": "offscreen",
                                         "WING_TEST_PLUGIN_RESOURCE": str(plugin_resource)}
             result = subprocess.run([str(executable)], env=environment, text=True,
                                     capture_output=True, check=True)
@@ -91,11 +94,21 @@ def main():
 
         run("explicit-English-no-directory", "en_US", "zh_CN.UTF-8", "en_US")
         run("system-English", "", "en_GB.UTF-8", "en_US")
+        run("system-C", "", "C", "en_US", pack="zh_CN")
         run("system-unsupported", "", "de_DE.UTF-8", "en_US", pack="zh_CN")
         run("explicit-unsupported", "fr_FR", "zh_CN.UTF-8", "en_US", pack="zh_CN")
         run("invalid-setting", "invalid-language", "zh_CN.UTF-8", "en_US", pack="zh_CN")
         run("Chinese-without-pack", "zh_CN", "zh_CN.UTF-8", "en_US")
         run("system-simplified", "", "zh_CN.UTF-8", "zh_CN", pack="zh_CN")
+        run("system-simplified-Singapore", "", "zh_SG.UTF-8", "zh_CN", pack="zh_CN")
+        run("system-traditional-Hong-Kong", "", "zh_HK.UTF-8", "zh_TW", pack="zh_TW")
+        run("system-traditional-with-only-simplified", "", "zh_HK.UTF-8", "en_US",
+            pack="zh_CN")
+        if os.name == "posix" and sys.platform != "darwin":
+            run("system-UI-prefers-Chinese", "", "en_US.UTF-8", "zh_CN",
+                pack="zh_CN", preferences="zh_CN:en_US")
+            run("system-UI-prefers-English", "", "zh_CN.UTF-8", "en_US",
+                pack="zh_CN", preferences="en_US:zh_CN")
         run("explicit-traditional", "zh_TW", "en_US.UTF-8", "zh_TW", pack="zh_TW")
         for damage in ("zip", "qm", "missing-document"):
             run(f"corrupt-{damage}", "zh_CN", "zh_CN.UTF-8", "en_US", pack="zh_CN", damage=damage)

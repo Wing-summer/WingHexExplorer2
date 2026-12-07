@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from configparser import ConfigParser
 import hashlib
 import os
 from pathlib import Path
@@ -195,13 +196,32 @@ def verify_cross_macos_bundle(bundle: Path, name: str, architecture: str) -> Non
                               "Resources/translations/qt_zh_TW.qm"):
             if not (contents / required_path).is_file():
                 raise ValueError(f"Missing {required_path} in {bundle.name}")
+        seals = plistlib.loads(resources.read_bytes())["files2"]
+        for directory in ("lang", "luaulib", "luaudef", "scripts", "plugin", "devdrv", "certs"):
+            key = f"MacOS/{directory}"
+            link = contents / key
+            target = f"../Resources/{directory}"
+            if not link.is_symlink():
+                raise ValueError(f"Expected a resource symlink at {key} in {bundle.name}")
+            if os.readlink(link) != target or not link.is_dir():
+                raise ValueError(f"Invalid resource symlink target at {key} in {bundle.name}")
+            if seals.get(key, {}).get("symlink") != target:
+                raise ValueError(f"Invalid resource symlink seal for {key} in {bundle.name}")
+            for file in (contents / "Resources" / directory).rglob("*"):
+                if file.is_file() and not file.is_symlink():
+                    with file.open("rb") as stream:
+                        digest = hashlib.file_digest(stream, "sha256").digest()
+                    key = file.relative_to(contents).as_posix()
+                    if seals.get(key, {}).get("hash2") != digest:
+                        raise ValueError(f"Missing or invalid resource seal for {key} in {bundle.name}")
         signed.extend(contents.glob("Frameworks/*.dylib"))
         signed.extend(contents.glob("Frameworks/*.framework/Versions/A/Qt*"))
         signed.extend(contents.glob("PlugIns/**/*.dylib"))
     else:
         mode = "--diff" if name == "WingHexDiff" else "--script"
         icon = contents / f"Resources/{name}.icns"
-        if metadata.get("WingHexMode") != mode or not metadata.get("CFBundleDocumentTypes"):
+        if (metadata.get("WingHexMode") != mode or not metadata.get("CFBundleDocumentTypes")
+                or metadata.get("LSUIElement")):
             raise ValueError(f"Missing Finder mode or document types in {bundle.name}")
         if icon.read_bytes()[:4] != b"icns":
             raise ValueError(f"Invalid shortcut icon in {bundle.name}")
@@ -222,6 +242,67 @@ def verify_cross_macos_bundle(bundle: Path, name: str, architecture: str) -> Non
                     raise ValueError(f"Invalid {label} signature seal in {bundle.name}")
 
 
+def verify_flatpak_export(path: Path, workspace: Path) -> None:
+    """Read back the exported desktop entry and runtime files from the bundle."""
+    repo = workspace / "ostree"
+    ostree = ["ostree", f"--repo={repo}"]
+    execute([*ostree, "init", "--mode=archive"])
+    execute(["flatpak", "build-import-bundle", repo, path])
+    refs = subprocess.check_output([*ostree, "refs"], text=True).splitlines()
+    [ref] = [ref for ref in refs if ref.startswith(f"app/{APP_ID}/")]
+    desktop = f"share/applications/{APP_ID}.desktop"
+    for directory in ("files", "export"):
+        parser = ConfigParser(interpolation=None)
+        parser.read_string(subprocess.check_output(
+            [*ostree, "cat", ref, f"/{directory}/{desktop}"], text=True))
+        entry = parser["Desktop Entry"]
+        if (entry["Icon"] != APP_ID or entry["Exec"] != f"{APP} %F"
+                or entry.getboolean("Hidden", fallback=False)
+                or entry.getboolean("NoDisplay", fallback=False)):
+            raise ValueError(f"Invalid Flatpak main desktop entry in /{directory}")
+    execute([*ostree, "ls", ref, f"/export/share/icons/hicolor/scalable/apps/{APP_ID}.svg"])
+    execute([*ostree, "ls", ref, "/files/plugins/platformthemes/libqxdgdesktopportal.so"])
+    libraries = subprocess.check_output([*ostree, "ls", ref, "/files/lib"], text=True)
+    if ("/files/lib/libssl.so.3" in libraries) != ("/files/lib/libcrypto.so.3" in libraries):
+        raise ValueError("Flatpak contains only one member of the OpenSSL pair")
+
+
+def verify_dmg_layout(root: Path) -> None:
+    """Check the Finder installation items, background reference, and icon positions."""
+    from ds_store import DSStore
+    from mac_alias import Alias
+    from PIL import Image
+
+    applications = root / "Applications"
+    if not applications.is_symlink() or applications.readlink() != Path("/Applications"):
+        raise ValueError("DMG is missing its Applications link")
+    visible_items = {entry.name for entry in root.iterdir() if not entry.name.startswith(".")}
+    if visible_items != {APP, "Applications"}:
+        raise ValueError(f"Unexpected Finder installation items: {sorted(visible_items)}")
+    store = root / ".DS_Store"
+    if not store.is_file():
+        raise ValueError("DMG is missing its Finder layout")
+    with DSStore.open(str(store)) as layout:
+        view = layout["."]["icvp"]
+        if view.get("backgroundType") != 2 or not view.get("backgroundImageAlias"):
+            raise ValueError("DMG is missing its Finder background reference")
+        background = Alias.from_bytes(view["backgroundImageAlias"])
+        if (background.volume.name != APP
+                or background.target.posix_path != "/.background/background.tiff"):
+            raise ValueError("DMG Finder background does not point into its volume")
+        with Image.open(root / ".background/background.tiff") as image:
+            if image.format != "TIFF" or image.n_frames != 2:
+                raise ValueError("DMG Finder background must be a two-frame TIFF")
+            for frame, scale in enumerate((1, 2)):
+                image.seek(frame)
+                if image.size != (560 * scale, 300 * scale) or image.info.get("dpi") != (72 * scale, 72 * scale):
+                    raise ValueError(f"Invalid DMG Finder background at {scale}×")
+        app_x, app_y = layout[APP]["Iloc"]
+        applications_x, applications_y = layout["Applications"]["Iloc"]
+        if app_x >= applications_x or app_y != applications_y:
+            raise ValueError("DMG Finder layout must place the application folder to the left")
+
+
 def verify_artifact(path: Path, fmt: str, platform: str, *, execute_payload: bool = True,
                     mac_arch: str | None = None) -> None:
     """Inspect a packaged artifact and optionally exercise native entry points."""
@@ -234,7 +315,7 @@ def verify_artifact(path: Path, fmt: str, platform: str, *, execute_payload: boo
                     or {member.name.removeprefix("./") for member in members} != {"PKGBUILD", ".SRCINFO"}):
                 raise ValueError(f"Invalid AUR recipe archive: {path}")
         return
-    if fmt == "zsync" or (not execute_payload and fmt in {"inno", "flatpak"}):
+    if fmt == "zsync" or (not execute_payload and fmt == "inno"):
         return
     with TemporaryDirectory(prefix="winghex-verify-") as temporary:
         workspace = Path(temporary)
@@ -279,6 +360,8 @@ def verify_artifact(path: Path, fmt: str, platform: str, *, execute_payload: boo
                     execute([path, "--noexec", "--target", output])
                 group = output / APP
                 if platform == "Darwin":
+                    if fmt == "dmg":
+                        verify_dmg_layout(output)
                     for name in (APP, "WingHexDiff", "WingHexScript"):
                         bundle = group / f"{name}.app"
                         if mac_arch:
@@ -327,6 +410,9 @@ def verify_artifact(path: Path, fmt: str, platform: str, *, execute_payload: boo
                          output / "usr/share/doc/winghexexplorer2", workspace / "probe", platform,
                          executable_assets=execute_payload)
         elif fmt == "flatpak":
+            verify_flatpak_export(path, workspace)
+            if not execute_payload:
+                return
             execute(["flatpak", "install", "--user", "--noninteractive", "--bundle", path])
             try:
                 location = subprocess.check_output(

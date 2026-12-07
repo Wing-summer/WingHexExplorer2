@@ -4,7 +4,7 @@
 set -euo pipefail
 
 # CMake 3.31 bases Darwin rpath support on the host macOS version.
-python -m pip install --disable-pip-version-check 'cmake==4.1.3'
+python -m pip install --disable-pip-version-check 'cmake==4.1.3' 'ds-store==1.3.4' 'mac-alias==2.2.4' 'Pillow==13.0.0'
 cmake_bin="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
 printf '%s\n' "$cmake_bin" >> "$GITHUB_PATH"
 "$cmake_bin/cmake" --version

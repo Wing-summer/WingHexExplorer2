@@ -28,10 +28,6 @@
 #include <QTemporaryFile>
 #include <QTextBlock>
 
-#include <KSyntaxHighlighting/Definition>
-#include <KSyntaxHighlighting/Repository>
-#include <KSyntaxHighlighting/Theme>
-
 #include "class/settings/thememanager.h"
 #include "control/editor/editorlspevent.h"
 #include "control/editor/luaucompletion.h"
@@ -327,25 +323,7 @@ void ScriptingConsole::abortCurrentCode() {
 void ScriptingConsole::applyScriptSettings() {
     auto &set = ScriptSettings::instance();
 
-    auto thname = set.consoleTheme();
-    if (thname.isEmpty()) {
-        switch (ThemeManager::instance().currentTheme()) {
-        case ThemeManager::Theme::Dark:
-            setTheme(syntaxRepo().defaultTheme(
-                KSyntaxHighlighting::Repository::DarkTheme));
-            break;
-        case ThemeManager::Theme::System:
-            // should not go there
-            Q_ASSERT(false);
-            Q_FALLTHROUGH();
-        case ThemeManager::Theme::Light:
-            setTheme(syntaxRepo().defaultTheme(
-                KSyntaxHighlighting::Repository::LightTheme));
-            break;
-        }
-    } else {
-        setTheme(syntaxRepo().theme(thname));
-    }
+    setTheme(ScriptSettings::syntaxTheme(set.consoleTheme()));
 
     setDefaultFont(set.consoleFont());
     this->setTabWidth(set.consoleTabWidth());

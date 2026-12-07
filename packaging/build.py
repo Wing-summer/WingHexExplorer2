@@ -26,6 +26,7 @@ APP_ID = "com.wingsummer.winghexexplorer2"
 MODES = (("WingHexDiff", "--diff", "app-diff"),
          ("WingHexScript", "--script", "app-script"))
 RECIPES = {"aur", "script"}
+OPENSSL_SONAMES = ("libssl.so.3", "libcrypto.so.3")
 
 
 def run(*args: str | Path, env: dict[str, str] | None = None) -> str:
@@ -112,8 +113,8 @@ def qt_configuration(app_dir: Path, plugins: Path, catalogs: Path) -> None:
         encoding="utf-8")
 
 
-def flatpak_runtime_libraries(ctx: BuildContext) -> set[str]:
-    """Read the library names provided by the installed Flatpak runtime."""
+def flatpak_runtime_libraries(ctx: BuildContext) -> dict[str, Path]:
+    """Locate libraries provided by the installed Flatpak runtime."""
     options = flatpak_options(ctx)
     ref = f"{options.runtime}/{ctx.target.arch}/{options.runtime_version}"
     location = Path(run("flatpak", "info", f"--{options.installation}",
@@ -121,15 +122,55 @@ def flatpak_runtime_libraries(ctx: BuildContext) -> set[str]:
     files = location / "files"
     directories = (files / "lib", files / "lib64",
                    files / "lib" / f"{ctx.target.arch}-linux-gnu")
-    return {file.name for directory in directories for file in directory.glob("*.so*")
-            if file.is_file() or file.is_symlink()}
+    return {file.name: file for directory in directories for file in directory.glob("*.so*")
+            if file.is_file()}
+
+
+def openssl_versions(file: Path) -> tuple[set[str], dict[str, set[str]]]:
+    """Read the provided and required ELF OpenSSL symbol versions."""
+    metadata = run("readelf", "--wide", "--dynamic", "--version-info", file,
+                   env={**os.environ, "LC_ALL": "C"})
+    definitions, _, dependencies = metadata.partition("Version needs section")
+    pattern = r"\bName:\s+(OPENSSL_[A-Za-z0-9_.]+)"
+    required = {name: set() for name in re.findall(
+        r"\(NEEDED\)\s+Shared library: \[(lib(?:ssl|crypto)\.so\.[^\]]+)\]", metadata)}
+    for entry in re.split(r"\bFile:\s+", dependencies)[1:]:
+        name = entry.split(maxsplit=1)[0]
+        if name in required:
+            required[name] = set(re.findall(pattern, entry))
+    return set(re.findall(pattern, definitions)), required
+
+
+def flatpak_openssl(runtime: dict[str, Path], requirements: dict[str, set[str]]) -> tuple[Path, ...]:
+    """Use a compatible runtime pair or return a single matching host pair."""
+    def compatible(pair: tuple[Path, ...]) -> bool:
+        if not all(path.is_file() for path in pair):
+            return False
+        ssl, crypto = pair
+        ssl_versions, ssl_needs = openssl_versions(ssl)
+        crypto_versions, _ = openssl_versions(crypto)
+        return (requirements[ssl.name] <= ssl_versions
+                and (requirements[crypto.name] | ssl_needs.get(crypto.name, set())) <= crypto_versions)
+
+    if all(name in runtime for name in OPENSSL_SONAMES):
+        pair = tuple(runtime[name] for name in OPENSSL_SONAMES)
+        if compatible(pair):
+            print("Flatpak uses the runtime OpenSSL pair")
+            return ()
+
+    host = Path(run("pkg-config", "--variable=libdir", "openssl"))
+    pair = tuple(host / name for name in OPENSSL_SONAMES)
+    if not compatible(pair):
+        raise RuntimeError("Neither the Flatpak runtime nor the build host provides a compatible OpenSSL pair")
+    print(f"Flatpak bundles both OpenSSL libraries from {host}")
+    return pair
 
 
 def unix_runtime(entry: Path, app_dir: Path, libraries: Path, plugins: Path,
-                 *, flatpak_libraries: set[str] | None = None) -> None:
+                 *, flatpak_libraries: dict[str, Path] | None = None) -> None:
     """Bundle linked libraries and set relocatable ELF runpaths."""
     sdk_plugins = qt_path("PLUGINS")
-    for group, patterns in {
+    plugin_groups = {
         "platforms": ("libqxcb.so", "libqwayland*.so", "libqoffscreen.so"),
         "imageformats": ("libqsvg.so", "libqico.so", "libqjpeg.so"),
         "tls": ("libqopensslbackend.so", "libqcertonlybackend.so"),
@@ -138,12 +179,20 @@ def unix_runtime(entry: Path, app_dir: Path, libraries: Path, plugins: Path,
         "wayland-shell-integration": ("*.so",),
         "xcbglintegrations": ("*.so",),
         "printsupport": ("*.so",),
-    }.items():
+    }
+    if flatpak_libraries is not None:
+        plugin_groups["platformthemes"] = ("libqxdgdesktopportal.so",)
+        # Decide the pair after reading the application's and Qt's requirements.
+        for name in OPENSSL_SONAMES:
+            (libraries / name).unlink(missing_ok=True)
+    for group, patterns in plugin_groups.items():
         for pattern in patterns:
             files = tuple((sdk_plugins / group).glob(pattern))
             if group == "platforms" and not files and not (
                     sys.platform.startswith("freebsd") and "wayland" in pattern):
                 raise RuntimeError(f"Missing Qt platform plugin {pattern}")
+            if group == "platformthemes" and not files:
+                raise RuntimeError(f"Missing Qt desktop portal plugin in {sdk_plugins}")
             for file in files:
                 copy(file, plugins / group / file.name)
 
@@ -156,6 +205,7 @@ def unix_runtime(entry: Path, app_dir: Path, libraries: Path, plugins: Path,
     dependency_env["LD_LIBRARY_PATH"] = os.pathsep.join(search_dirs)
     objects = [entry, *libraries.glob("*.so*"), *plugins.rglob("*.so")]
     visited = set()
+    openssl_requirements: dict[str, set[str]] = {name: set() for name in OPENSSL_SONAMES}
     while objects:
         file = objects.pop()
         if file in visited or file.is_symlink():
@@ -164,11 +214,19 @@ def unix_runtime(entry: Path, app_dir: Path, libraries: Path, plugins: Path,
         dependencies = run("ldd", file, env=dependency_env)
         if "not found" in dependencies:
             raise RuntimeError(f"Unresolved dependencies for {file}:\n{dependencies}")
+        if flatpak_libraries is not None and ("libssl.so" in dependencies or "libcrypto.so" in dependencies):
+            _, required = openssl_versions(file)
+            for name, versions in required.items():
+                if name not in openssl_requirements:
+                    raise RuntimeError(f"{file} directly requires unsupported Flatpak library {name}")
+                openssl_requirements[name].update(versions)
         for line in dependencies.splitlines():
             match = re.search(r"=>\s+(/[^\s]+)", line)
             if not match:
                 continue
             dependency = Path(match[1])
+            if flatpak_libraries is not None and dependency.name.startswith(("libssl.so", "libcrypto.so")):
+                continue
             missing_from_flatpak = (
                 flatpak_libraries is not None and dependency.name not in flatpak_libraries)
             if (missing_from_flatpak
@@ -179,6 +237,11 @@ def unix_runtime(entry: Path, app_dir: Path, libraries: Path, plugins: Path,
                 if not installed.exists():
                     copy(dependency.resolve(), installed)
                     objects.append(installed)
+    if flatpak_libraries is not None:
+        for library in flatpak_openssl(flatpak_libraries, openssl_requirements):
+            installed = libraries / library.name
+            copy(library.resolve(), installed)
+            visited.add(installed)
     for file in visited:
         relative = Path(os.path.relpath(libraries, file.parent)).as_posix()
         run("patchelf", "--set-rpath", f"$ORIGIN/{relative}", file)

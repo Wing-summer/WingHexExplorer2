@@ -70,6 +70,28 @@ one copy of Qt. Linux ad-hoc signs the bundles and extracts the packages to
 check signature data, architectures, and contents. On a Mac, use
 `packaging/release.py package` for native packaging.
 
+DMG 挂载后，Finder 窗口展示 `WingHexExplorer2` 安装文件夹和 `Applications` 链接。
+将整个文件夹拖到 `Applications`。安装文件夹内有完整模式、`WingHexDiff` 和 `WingHexScript`
+三个入口，需留在同一目录。主应用的语言包、Luau 标准库和定义等数据封签在
+`Contents/Resources`，原有的可执行文件相对路径通过 bundle 内的相对符号链接访问。
+Linux 与原生 macOS 均用 `rsvg-convert` 渲染可编辑的 SVG，再用 Pillow 生成含
+1× 和 2× 两个分辨率的隐藏 TIFF，用 `ds-store` 和 `mac-alias` 写入 Finder 布局。
+发布默认使用浅色背景。将 GitHub Actions 仓库变量或本地环境变量
+`WINGHEX_DMG_APPEARANCE` 设为 `dark` 即可生成深色版。每份 DMG 使用打包时选定的背景。
+
+The mounted DMG presents the `WingHexExplorer2` installation folder and the
+`Applications` link. Drag the entire folder into `Applications`. Keep the
+full app, `WingHexDiff`, and `WingHexScript` together in that folder.
+Language packs, Luau modules and definitions are sealed under
+`Contents/Resources` in the main app. Relative symlinks inside the bundle
+preserve executable-relative lookups. Both Linux and native macOS packaging
+use `rsvg-convert` to render the editable SVG, Pillow to save a hidden
+TIFF with 1× and 2× representations, and `ds-store` and `mac-alias` to
+write the Finder layout. The light artwork is the default. Set the GitHub
+Actions repository variable or local environment variable
+`WINGHEX_DMG_APPEARANCE` to `dark` to build the dark edition. Each DMG
+uses the background chosen at packaging time.
+
 原生任务使用 Qt 6.12.1。Windows x64 直接从 Qt 官方分架构仓库安装，
 其他原生任务通过 install-qt-action 安装。RISC-V 和 FreeBSD 使用系统软件包
 提供的 Qt，绑定生成使用系统 LLVM 21。Linux ARM64 的绑定生成使用 LLVM 20。
@@ -108,6 +130,7 @@ retains `build/configure.log` on CMake configuration failures.
 | [`macos-dependencies.sh`](macos-dependencies.sh) | 准备目标 Qt、OpenSSL 源码和 Darwin 版本检查源码。 / Prepares target Qt, OpenSSL sources, and the Darwin version-check source. |
 | [`macos_cross.py`](macos_cross.py) | 在 Linux 构建两个架构、合并 universal2，并通过 WingSetup 生成各架构发行包。 / Builds both architectures on Linux, merges universal2, and creates release packages through WingSetup. |
 | [`macos-mode.m`](macos-mode.m) | 为两个 Finder 模式入口接收双击和拖入的文件，并向同目录主应用传参。 / Receives Finder launches and dropped files and forwards their arguments to the sibling main app. |
+| [`macos-dmg-background.svg`](macos-dmg-background.svg)、[`macos-dmg-background-dark.svg`](macos-dmg-background-dark.svg) | DMG 的浅色和深色可编辑 Finder 背景，包含标题、拖放箭头与中英安装提示。 / Editable light and dark Finder backgrounds with the title, drag arrow, and bilingual instructions. |
 | [`github-draft.sh`](github-draft.sh) | 创建或续传 GitHub Release 草稿，核对同名附件的摘要并上传缺失附件。 / Creates or resumes a GitHub Release draft, checks hashes for existing attachments, and uploads missing files. |
 | [`release-notes.md`](release-notes.md) | 新建 GitHub 草稿时使用的中英双语模板。`{{SHA256SUMS}}` 将校验和转成 Markdown 表格，`SHA256SUMS.txt` 留在构建产物中供流水线校验。 / Bilingual template for new GitHub drafts. `{{SHA256SUMS}}` renders the checksums as a Markdown table. `SHA256SUMS.txt` stays in the build artifacts for workflow verification. |
 | [`gitee-notes.md`](gitee-notes.md) | Gitee 的中文发行模板，自动生成 Gitee 上的版本比较链接。 / Chinese release template for Gitee, with a comparison link on Gitee. |
@@ -141,6 +164,18 @@ current user’s application menu. AppImage includes the full application entry
 and accepts `--diff` or `--script` on the command line. Packaging renders the
 256×256 PNG thumbnail for the AppImage’s root `.DirIcon` from the SVG artwork.
 Desktop entries use SVG icons.
+
+Flatpak 会随包部署 Qt 的 XDG 桌面门户插件，以便 Qt 读取宿主的深浅色偏好。
+OpenSSL 优先使用 Flatpak 运行时提供的兼容 `libssl.so.3` 和 `libcrypto.so.3`。
+需要随包部署时，两者均取自构建环境的同一个 OpenSSL 安装。
+发布校验从最终 Flatpak 回读完整模式的 desktop 文件、导出图标、Qt 门户插件和 OpenSSL 库。
+
+Flatpak ships Qt's XDG Desktop Portal plugin so Qt can read the host's color
+scheme preference. It uses the runtime's compatible `libssl.so.3` and
+`libcrypto.so.3` when available. A bundled pair comes from the same OpenSSL
+installation on the build host. Release verification reads the full-mode
+desktop entry, exported icon, Qt portal plugin and OpenSSL libraries back
+from the finished Flatpak.
 
 ### 工作流入口 / Workflow entry points
 

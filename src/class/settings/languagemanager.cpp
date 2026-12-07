@@ -17,6 +17,7 @@
 
 #include "languagemanager.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QApplication>
@@ -25,11 +26,51 @@
 #include <QFile>
 #include <QLibraryInfo>
 #include <QMap>
+#include <QSet>
 #include <QTranslator>
 #include <qmicroz.h>
 
 #include "class/file/fileutilities.h"
 #include "class/settings/settingmanager.h"
+
+namespace {
+
+QLocale systemUiLocale(const QMap<QString, QLocale> &installedLocales) {
+    const auto system = QLocale::system();
+    const auto preferences = system.uiLanguages();
+    QSet<QLocale::Language> specificLanguages;
+    for (const auto &preference : preferences) {
+        const QLocale locale(preference);
+        const auto language = locale.language();
+        if (language == QLocale::English || language == QLocale::C) {
+            return locale;
+        }
+        if (preference.contains(QLatin1Char('-'))) {
+            specificLanguages.insert(language);
+        } else if (specificLanguages.contains(language)) {
+            // Qt also lists bare language tags. Re-parsing one can change the
+            // script of a more specific preference that we already tried.
+            continue;
+        }
+        const auto installed = installedLocales.constFind(locale.name());
+        if (installed != installedLocales.cend() && *installed == locale) {
+            return *installed;
+        }
+        const auto script = locale.script();
+        const auto compatible =
+            std::find_if(installedLocales.cbegin(), installedLocales.cend(),
+                         [language, script](const QLocale &candidate) {
+                             return candidate.language() == language &&
+                                    candidate.script() == script;
+                         });
+        if (compatible != installedLocales.cend()) {
+            return *compatible;
+        }
+    }
+    return QLocale(preferences.value(0, system.name()));
+}
+
+} // namespace
 
 LanguageManager &LanguageManager::instance() {
     static LanguageManager ins;
@@ -78,7 +119,7 @@ LanguageManager::LanguageManager() {
 
     const auto configured = SettingManager::instance().defaultLang();
     const QLocale requested =
-        configured.isEmpty() ? QLocale::system() : QLocale(configured);
+        configured.isEmpty() ? systemUiLocale(localeMap) : QLocale(configured);
     if (requested.language() != QLocale::English &&
         requested.language() != QLocale::C) {
         const auto key = requested.name();

@@ -215,9 +215,14 @@ def emit_host_module_definitions(host: pathlib.Path, output: pathlib.Path, manif
 def separate_symbol_catalog(output: pathlib.Path, manifest: JsonObject) -> None:
     """Keep symbol resources out of the installable Luau definitions."""
     catalog = output / "generated/symbol-catalog"
-    catalog.mkdir()
-    for page in (output / "definitions").glob("*_symbols*.json"):
-        page.replace(catalog / page.name)
+    catalog.mkdir(exist_ok=True)
+    pages = {page.name: page for page in (output / "definitions").glob("*_symbols*.json")}
+    # The staging tree can still contain catalog pages from the previous export.
+    for previous in catalog.glob("*_symbols*.json"):
+        if previous.name not in pages:
+            previous.unlink()
+    for name, page in pages.items():
+        page.replace(catalog / name)
     manifest["symbol_catalog"] = (catalog / text(manifest, "symbol_catalog")).relative_to(output).as_posix()
 
 

@@ -826,6 +826,7 @@ private slots:
         theme.setTheme(ThemeManager::Theme::Light);
         QCOMPARE(spy.count(), 1);
         theme.setTheme(static_cast<ThemeManager::Theme>(99));
+        QCOMPARE(theme.requestedTheme(), ThemeManager::Theme::Light);
         QCOMPARE(theme.currentTheme(), ThemeManager::Theme::Light);
         QCOMPARE(spy.count(), 1);
         theme.setTheme(ThemeManager::Theme::Dark);

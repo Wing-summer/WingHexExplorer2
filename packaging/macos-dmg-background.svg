@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     width="560" height="300" viewBox="0 0 560 300"
+     aria-labelledby="title description">
+  <title id="title">WingHexExplorer2 DMG background</title>
+  <desc id="description">Drag the WingHexExplorer2 folder on the left into Applications on the right.</desc>
+
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#edf6fb"/>
+      <stop offset=".48" stop-color="#fbfdff"/>
+      <stop offset="1" stop-color="#fbf8f0"/>
+    </linearGradient>
+    <linearGradient id="arrow-ink" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#75afcb"/>
+      <stop offset="1" stop-color="#24769e"/>
+    </linearGradient>
+  </defs>
+
+  <g id="background" inkscape:groupmode="layer" inkscape:label="Background">
+    <rect width="560" height="300" fill="url(#paper)"/>
+    <path d="M0 0h560v2H0z" fill="#367ea3"/>
+    <path d="M0 0h92v2H0z" fill="#dfac64"/>
+    <path d="M23 278h27m-13-13v26m-5-13a5 5 0 1 0 10 0 5 5 0 1 0-10 0"
+          fill="none" stroke="#99bfd1" stroke-opacity=".49"/>
+    <path d="M509 278h27m-13-13v26m-5-13a5 5 0 1 0 10 0 5 5 0 1 0-10 0"
+          fill="none" stroke="#d5b785" stroke-opacity=".55"/>
+  </g>
+
+  <g id="icon-areas" inkscape:groupmode="layer" inkscape:label="Finder icon areas">
+    <!-- Finder draws the real icons at (154, 130) and (408, 130). -->
+    <rect x="103" y="80" width="102" height="100" rx="24"
+          fill="#e3f0f7" fill-opacity=".64" stroke="#d4e6f1"/>
+    <rect x="357" y="80" width="102" height="100" rx="24"
+          fill="#e3f0f7" fill-opacity=".64" stroke="#d4e6f1"/>
+  </g>
+
+  <g id="drag-arrow" inkscape:groupmode="layer" inkscape:label="Drag arrow">
+    <circle cx="280" cy="130" r="25" fill="#ffffff" stroke="#dbe9f2"/>
+    <path d="M267 130h25m-8-7 8 7-8 7"
+          fill="none" stroke="url(#arrow-ink)" stroke-width="2.5"
+          stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <g id="text" inkscape:groupmode="layer" inkscape:label="Editable text"
+     text-anchor="middle" font-family="PingFang SC, Noto Sans CJK SC, sans-serif">
+    <text x="280" y="38" fill="#17384d" font-size="23"
+          font-weight="600">羽云十六进制浏览器2</text>
+    <text x="280" y="60" fill="#4a6d81" font-size="12"
+          letter-spacing="1.2">WingHexExplorer2</text>
+    <path d="M250 215h60" stroke="#c3dbe7"/>
+    <text x="280" y="239" fill="#284c61" font-size="14"
+          font-weight="500">将整个文件夹拖到右侧的 Applications</text>
+    <text x="280" y="258" fill="#4e6c7d" font-size="11">Drag the folder into Applications.</text>
+  </g>
+</svg>

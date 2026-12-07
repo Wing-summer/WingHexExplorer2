@@ -24,6 +24,7 @@
 #include <KSyntaxHighlighting/Repository>
 #include <KSyntaxHighlighting/Theme>
 
+#include "class/settings/thememanager.h"
 #include "settings/settings.h"
 #include "wingcodeedit.h"
 
@@ -76,6 +77,18 @@ static QString fixedFontFamily(const QString &family, const QFont &fallback) {
 ScriptSettings &ScriptSettings::instance() {
     static ScriptSettings ins;
     return ins;
+}
+
+KSyntaxHighlighting::Theme ScriptSettings::syntaxTheme(const QString &name) {
+    auto &repository = WingCodeEdit::syntaxRepo();
+    if (!name.isEmpty()) {
+        return repository.theme(name);
+    }
+    const auto appearance = ThemeManager::instance().currentTheme();
+    return repository.defaultTheme(
+        appearance == ThemeManager::Theme::Dark
+            ? KSyntaxHighlighting::Repository::DarkTheme
+            : KSyntaxHighlighting::Repository::LightTheme);
 }
 
 void ScriptSettings::load() {

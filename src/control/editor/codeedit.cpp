@@ -29,10 +29,6 @@
 #include <QScrollBar>
 #include <QShortcut>
 
-#include <KSyntaxHighlighting/Definition>
-#include <KSyntaxHighlighting/Repository>
-#include <KSyntaxHighlighting/Theme>
-
 #include "class/settings/thememanager.h"
 #include "class/util/qkeysequences.h"
 #include "luau/runtime/scriptsettings.h"
@@ -181,25 +177,7 @@ void CodeEdit::addMoveLineShortcut() {
 void CodeEdit::applyEditorSetStyle() {
     auto &set = ScriptSettings::instance();
 
-    auto thname = set.editorTheme();
-    if (thname.isEmpty()) {
-        switch (ThemeManager::instance().currentTheme()) {
-        case ThemeManager::Theme::Dark:
-            this->setTheme(syntaxRepo().defaultTheme(
-                KSyntaxHighlighting::Repository::DarkTheme));
-            break;
-        case ThemeManager::Theme::System:
-            // should not go there
-            Q_ASSERT(false);
-            Q_FALLTHROUGH();
-        case ThemeManager::Theme::Light:
-            this->setTheme(syntaxRepo().defaultTheme(
-                KSyntaxHighlighting::Repository::LightTheme));
-            break;
-        }
-    } else {
-        this->setTheme(syntaxRepo().theme(thname));
-    }
+    setTheme(ScriptSettings::syntaxTheme(set.editorTheme()));
 
     setDefaultFont(set.editorFont());
     this->setTabWidth(set.editorTabWidth());

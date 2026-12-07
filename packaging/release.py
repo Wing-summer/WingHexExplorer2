@@ -6,8 +6,11 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 from dataclasses import replace
+from datetime import datetime, timezone
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -95,7 +98,8 @@ def subgroup(file: Path, payload: Path, arch: str, sdk: Path | None = None) -> N
         metadata = plistlib.loads(plist.read_bytes())
         metadata.update(CFBundleIdentifier=f"com.wingsummer.{name.lower()}",
                         CFBundleName=name, CFBundleDisplayName=name,
-                        CFBundleIconFile=f"{name}.icns", LSUIElement=True)
+                        CFBundleIconFile=f"{name}.icns")
+        metadata.pop("LSUIElement", None)
         plist.write_bytes(plistlib.dumps(metadata))
         iconset(ROOT / f"shared/{icon}.svg", contents / f"Resources/{name}.icns")
         executable = contents / "MacOS" / metadata["CFBundleExecutable"]
@@ -105,6 +109,80 @@ def subgroup(file: Path, payload: Path, arch: str, sdk: Path | None = None) -> N
         command("codesign", "--force", "--sign", "-", shortcut)
         command("codesign", "--verify", "--deep", "--strict", shortcut)
     documentation(app)
+
+
+def render_dmg_background(destination: Path) -> None:
+    """Save both Finder pixel densities in a single TIFF."""
+    from PIL import Image
+
+    appearance = os.environ.get("WINGHEX_DMG_APPEARANCE", "light")
+    if appearance not in ("light", "dark"):
+        raise ValueError("WINGHEX_DMG_APPEARANCE must be light or dark")
+    name = "macos-dmg-background-dark.svg" if appearance == "dark" else "macos-dmg-background.svg"
+    source = PACKAGING / name
+    with ExitStack() as stack:
+        images = []
+        for scale in (1, 2):
+            pixels = subprocess.check_output(["rsvg-convert", "--zoom", str(scale), source])
+            frame = BytesIO()
+            with Image.open(BytesIO(pixels)) as image:
+                image.convert("RGB").save(frame, "TIFF", dpi=(72 * scale, 72 * scale))
+            images.append(stack.enter_context(Image.open(frame)))
+        images[0].save(destination, save_all=True, append_images=images[1:],
+                       compression="tiff_deflate")
+
+
+def dmg_finder_layout(directory: Path) -> None:
+    """Render the background and position the two Finder installation items."""
+    from ds_store import DSStore
+    from mac_alias import (ALIAS_EJECTABLE_DISK, ALIAS_HFS_VOLUME_SIGNATURE,
+                           ALIAS_KIND_FILE, ALIAS_NO_CNID, Alias, TargetInfo,
+                           VolumeInfo)
+
+    background = directory / ".background/background.tiff"
+    background.parent.mkdir()
+    render_dmg_background(background)
+    image_path = background.relative_to(directory)
+    # Resolve the image by volume-relative path. Catalog IDs and timestamps from
+    # the staging filesystem do not identify anything on the new HFS+ volume.
+    alias_date = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    alias = Alias(
+        volume=VolumeInfo(APP, alias_date, ALIAS_HFS_VOLUME_SIGNATURE,
+                          ALIAS_EJECTABLE_DISK, 0, b"\0\0", posix_path=f"/Volumes/{APP}"),
+        target=TargetInfo(
+            ALIAS_KIND_FILE, background.name, ALIAS_NO_CNID, ALIAS_NO_CNID,
+            alias_date, b"\0" * 4, b"\0" * 4, posix_path=f"/{image_path.as_posix()}",
+            carbon_path=":".join((APP, *image_path.parts))))
+
+    with DSStore.open(str(directory / ".DS_Store"), "w+") as layout:
+        layout["."]["vSrn"] = ("long", 1)
+        layout["."]["icvl"] = ("type", b"icnv")
+        layout["."]["bwsp"] = {
+            "WindowBounds": "{{160, 140}, {560, 300}}",
+            "ShowToolbar": False,
+            "ShowStatusBar": False,
+            "ShowPathbar": False,
+            "ContainerShowSidebar": False,
+        }
+        layout["."]["icvp"] = {
+            "viewOptionsVersion": 1,
+            "backgroundType": 2,
+            "backgroundImageAlias": alias.to_bytes(),
+            "backgroundColorRed": 1.0,
+            "backgroundColorGreen": 1.0,
+            "backgroundColorBlue": 1.0,
+            "arrangeBy": "none",
+            "gridOffsetX": 0.0,
+            "gridOffsetY": 0.0,
+            "gridSpacing": 100.0,
+            "iconSize": 88.0,
+            "textSize": 13.0,
+            "labelOnBottom": True,
+            "showIconPreview": False,
+            "showItemInfo": False,
+        }
+        layout[APP]["Iloc"] = (154, 130)
+        layout["Applications"]["Iloc"] = (408, 130)
 
 
 def configure(job: dict, package_version: str, build: Path, stage: Path,
@@ -150,6 +228,7 @@ def configure_mac_bundle(stage: Path, qt_target: Path | None = None) -> None:
     iconset(ROOT / "images/project.svg", resources / "workspace.icns")
     plist = contents / "Info.plist"
     metadata = plistlib.loads(plist.read_bytes())
+    metadata["CFBundleDisplayName"] = APP
     metadata["CFBundleIconFile"] = "WingHexExplorer2.icns"
     metadata["CFBundleDocumentTypes"] = [{
         "CFBundleTypeName": "WingHexExplorer2 workspace", "CFBundleTypeRole": "Editor",
@@ -161,7 +240,13 @@ def configure_mac_bundle(stage: Path, qt_target: Path | None = None) -> None:
     copy(stage / "lib/libWingPlugin.dylib", contents / "Frameworks/libWingPlugin.dylib")
     copy((qt_target / "plugins" if qt_target else qt_path("PLUGINS")) / "platforms/libqoffscreen.dylib",
          contents / "PlugIns/platforms/libqoffscreen.dylib")
-    runtime_files(contents / "MacOS", contents / "MacOS")
+    executables = contents / "MacOS"
+    runtime_files(executables, executables)
+    # Keep application-relative lookups while sealing data under Resources.
+    for name in ("lang", "luaulib", "luaudef", "scripts", "plugin", "devdrv", "certs"):
+        source = executables / name
+        source.rename(resources / name)
+        source.symlink_to(f"../Resources/{name}", target_is_directory=True)
 
 
 def check_stage(stage: Path, platform: str) -> None:
@@ -358,6 +443,7 @@ def package_job(job_id: str, tag: str, existing: Path | None,
                 shutil.rmtree(dmg_root)
             copy(portable / APP, dmg_root / APP)
             (dmg_root / "Applications").symlink_to("/Applications", target_is_directory=True)
+            dmg_finder_layout(dmg_root)
             destination = work / "family.dmg"
             destination.unlink(missing_ok=True)
             if sdk is None:

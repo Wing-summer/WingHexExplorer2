@@ -20,6 +20,9 @@
 
 #include <QFont>
 #include <QObject>
+#include <QString>
+
+#include <KSyntaxHighlighting/Theme>
 
 class ScriptSettings : public QObject {
     Q_OBJECT
@@ -35,6 +38,7 @@ public:
 
 public:
     static ScriptSettings &instance();
+    static KSyntaxHighlighting::Theme syntaxTheme(const QString &name);
 
     void load();
     void reset(Settings cat = Setting::All);

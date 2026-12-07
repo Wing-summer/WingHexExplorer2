@@ -48,6 +48,7 @@ private:
     void reload();
     void loadThemes();
     void loadIndentations();
+    void updatePreviewTheme();
     void setPreviewFont(const QFont &font);
 
 private:

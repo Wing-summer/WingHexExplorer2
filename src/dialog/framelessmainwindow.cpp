@@ -22,7 +22,6 @@
 
 #ifdef WINGHEX_USE_FRAMELESS
 #include "class/settings/settingmanager.h"
-#include <widgetframe/windowbutton.h>
 #endif
 
 FramelessMainWindow::FramelessMainWindow(QWidget *parent)
@@ -38,15 +37,7 @@ FramelessMainWindow::FramelessMainWindow(QWidget *parent)
 void FramelessMainWindow::buildUpContent(QWidget *content) {
 #ifdef WINGHEX_USE_FRAMELESS
     if (m_useFrameLess) {
-        auto titlebar = m_helper->windowBar();
-        auto iconBtn =
-            qobject_cast<QWK::WindowButton *>(titlebar->iconButton());
-        Q_ASSERT(iconBtn);
-        iconBtn->setIconNormal(this->windowIcon());
-        connect(this, &FramelessMainWindow::windowIconChanged, iconBtn,
-                &QWK::WindowButton::setIconNormal);
-
-        setMenuWidget(titlebar);
+        setMenuWidget(m_helper->windowBar());
     }
 #endif
     setCentralWidget(content);

@@ -78,6 +78,7 @@
 int main(void) {
     @autoreleasepool {
         NSApplication *application = NSApplication.sharedApplication;
+        [application setActivationPolicy:NSApplicationActivationPolicyAccessory];
         __attribute__((objc_precise_lifetime)) ModeEntry *delegate =
             [[ModeEntry alloc] init];
         delegate.files = @[];

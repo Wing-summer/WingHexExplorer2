@@ -971,6 +971,18 @@ QTreeView:hover:pressed
     background-color: #202326;
 }
 
+/* WingCodeEdit supplies the editor palette, including selection colors. */
+WingCodeEdit,
+WingCodeEdit:hover,
+WingCodeEdit:focus,
+WingCodeEdit:hover:pressed
+{
+    background-color: none;
+    color: none;
+    selection-background-color: none;
+    selection-color: none;
+}
+
 QColumnView
 {
     border: 0.04em transparent #202326;

@@ -17,16 +17,13 @@
 
 #include "framelessdialogbase.h"
 
-#ifdef WINGHEX_USE_FRAMELESS
-#include <QWKWidgets/widgetwindowagent.h>
-
-#include "class/settings/settingmanager.h"
-#include "widgetframe/windowbutton.h"
-#endif
-
+#include <QEvent>
 #include <QStyle>
-#include <QTimer>
 #include <QVBoxLayout>
+
+#ifdef WINGHEX_USE_FRAMELESS
+#include "class/settings/settingmanager.h"
+#endif
 
 FramelessDialogBase::FramelessDialogBase(QWidget *parent) : QDialog(parent) {
     setWindowFlag(Qt::WindowMaximizeButtonHint, false);
@@ -54,15 +51,7 @@ void FramelessDialogBase::buildUpContent(QWidget *content) {
 
 #ifdef WINGHEX_USE_FRAMELESS
     if (m_useFrameLess) {
-        auto titlebar = m_helper->windowBar();
-        auto iconBtn =
-            qobject_cast<QWK::WindowButton *>(titlebar->iconButton());
-        Q_ASSERT(iconBtn);
-        iconBtn->setIconNormal(this->windowIcon());
-        connect(this, &FramelessDialogBase::windowIconChanged, iconBtn,
-                &QWK::WindowButton::setIconNormal);
-
-        vLayout->addWidget(titlebar);
+        vLayout->addWidget(m_helper->windowBar());
     }
 #endif
 

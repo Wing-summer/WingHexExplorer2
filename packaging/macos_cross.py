@@ -114,6 +114,8 @@ def shortcuts(directory: Path, target: str, sdk: Path) -> None:
     from build import MODES, iconset
     from tempfile import TemporaryDirectory
 
+    app_info = directory / f"{APP}.app/Contents/Info.plist"
+    app_metadata = plistlib.loads(app_info.read_bytes())
     arches = ("arm64", "x86_64") if target == "universal2" else (
         "arm64" if target == "aarch64" else target,)
     with TemporaryDirectory() as temporary:
@@ -142,7 +144,9 @@ def shortcuts(directory: Path, target: str, sdk: Path) -> None:
                 "CFBundlePackageType": "APPL", "CFBundleName": name,
                 "CFBundleDisplayName": name, "CFBundleExecutable": name,
                 "CFBundleIdentifier": f"com.wingsummer.{name.lower()}",
-                "CFBundleIconFile": f"{name}.icns", "LSUIElement": True,
+                "CFBundleIconFile": f"{name}.icns",
+                "CFBundleVersion": app_metadata["CFBundleVersion"],
+                "CFBundleShortVersionString": app_metadata["CFBundleShortVersionString"],
                 "WingHexMode": mode,
                 "CFBundleDocumentTypes": [{
                     "CFBundleTypeName": "File", "CFBundleTypeRole": "Viewer",
