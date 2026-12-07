@@ -111,7 +111,7 @@ Without standing on the shoulders of giants, it will not have powerful and stabl
 ## Screenshot
 
 <p align="center">
-<img alt="Screenshot" src="screenshot.png">
+<img alt="Screenshot" src="screenshot_en.png">
 <p align="center">WingHexExplorer2</p>
 </p>
 
@@ -140,4 +140,4 @@ Of course, there are other repositories as mirror for Chinese users (which will 
 
 ## WIKI
 
-&emsp;&emsp;If you want to learn how to use or how to develop plug-ins for the software, please go to [this link](https://wing-summer.github.io/WingHexExplorer2/docs/zh/credits.html) (Chinese only). At the same time, you are also welcome to point out errors in the Wiki and contribute high-quality content.
+&emsp;&emsp;If you want to learn how to use or how to develop plug-ins for the software, please go to [this link]("https://wing-summer.github.io/WingHexExplorer2Wiki/en/docs) . At the same time, you are also welcome to point out errors in the Wiki and contribute high-quality content.

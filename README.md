@@ -139,4 +139,4 @@
 
 ## WIKI
 
-&emsp;&emsp;如果想学习羽云十六进制浏览器2的使用以及如何开发该软件的插件，请到 [该链接](https://wing-summer.github.io/WingHexExplorer2/docs/zh/credits.html) ，同时也欢迎大家指出 Wiki 的错误以及贡献优质内容。
+&emsp;&emsp;如果想学习羽云十六进制浏览器2的使用以及如何开发该软件的插件，请到 [该链接](https://winghexexplorer2-10p3s478.maozi.io/docs) ，同时也欢迎大家指出 Wiki 的错误以及贡献优质内容。
