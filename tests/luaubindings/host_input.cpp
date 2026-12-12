@@ -304,7 +304,8 @@ static void checkFileSystem(lua_State *state) {
     });
 }
 
-static void checkPluginDefinitions(const QString &path, bool testPlugin) {
+static void checkPluginDefinitions(const QString &path,
+                                   const QString &pluginDefinition) {
     auto &server = LuauLanguageServer::instance();
     const auto uri = QUrl::fromLocalFile(path);
     QVector<lsp::Diagnostic> diagnostics;
@@ -312,6 +313,9 @@ static void checkPluginDefinitions(const QString &path, bool testPlugin) {
         "--!strict\nlocal value: boolean = NativeProbe.enabled\nlocal "
         "resource: boolean = NativeProbeResource.enabled\nprint(value, "
         "resource)\n"
+        "local echoed: ustring = AutoProbe.nested.echo('Hello')\n"
+        "local probeCount: number = AutoProbe.count\n"
+        "print(echoed, probeCount, AutoProbe.enabled)\n"
         "local function checked(candidate: string?): string\n"
         "    assert(candidate, ustring('missing text'))\n"
         "    return candidate\n"
@@ -391,7 +395,7 @@ static void checkPluginDefinitions(const QString &path, bool testPlugin) {
     if (!found) {
         throw std::runtime_error("Plugin definition completion failed");
     }
-    if (testPlugin) {
+    if (!pluginDefinition.isEmpty()) {
         document.setPlainText(QStringLiteral(
             "--!strict\nlocal result: number = TestPlugin.testAdd(2, 3)\n"
             "local text: ustring = TestPlugin.definition_echo('text')\n"
@@ -412,9 +416,7 @@ static void checkPluginDefinitions(const QString &path, bool testPlugin) {
                   1)}},
             nullptr);
         if (target.empty() ||
-            target.front().uri.toLocalFile() !=
-                QStringLiteral(
-                    ":/resources/TestPlugin/script/testplugin.d.luau")) {
+            target.front().uri.toLocalFile() != pluginDefinition) {
             throw std::runtime_error("TestPlugin definition navigation failed");
         }
         document.setPlainText(QStringLiteral("--!strict\nTestPlugin."));
@@ -545,7 +547,9 @@ static void checkSymbolTree(lua_State *state, bool testPlugin) {
         if (child->text(0) == QStringLiteral("connectToHost") ||
             child->text(1).contains(QStringLiteral("_qt_"))) {
             throw std::runtime_error(
-                "Network tree exposes native/internal names");
+                "Network tree exposes native/internal names in " +
+                child->text(0).toStdString() + " " +
+                child->text(1).toStdString());
         }
     }
     if (!foundConnect) {
@@ -849,6 +853,36 @@ assert(not ok and string.find(failure, "assertion failed!", 1, true))
             throw std::runtime_error(
                 "Definition registration was not deduplicated");
         }
+        auto *engine = static_cast<WingScriptBind::ScriptBindingEngine *>(
+            machine.scriptEngine());
+        {
+            auto probe = engine->global().beginNamespace("AutoProbe");
+            probe.addConstant("enabled", true)
+                .addProperty("count", []() -> int {
+                    throw std::runtime_error("Definition invoked a getter");
+                });
+            probe.beginNamespace("nested").addFunction(
+                "echo", [](const QString &value) { return value; });
+            probe.finalizeDefinitionFile().finalizeDefinitionFile();
+            if (engine->definitionFiles().size() != 3) {
+                throw std::runtime_error("Expected one generated definition");
+            }
+        }
+        const auto transient = QStringLiteral("TransientProbe");
+        engine->registerNamespace(
+            transient, [](WingScriptBind::ScopeBuilder scope) {
+                scope.addConstant("active", true).finalizeDefinitionFile();
+            });
+        const auto path = engine->definitionFiles().last();
+        if (!path.startsWith(QStringLiteral(":/winghex-memory/")) ||
+            !QFile::exists(path)) {
+            throw std::runtime_error("Generated definition was not mounted");
+        }
+        engine->removeNamespace(transient);
+        if (QFile::exists(path) || engine->definitionFiles().contains(path)) {
+            throw std::runtime_error("Generated definition survived unload");
+        }
+        QString pluginDefinition;
         if (testPlugin) {
             testPluginLoader.setFileName(
                 QCoreApplication::applicationDirPath() +
@@ -860,20 +894,14 @@ assert(not ok and string.find(failure, "assertion failed!", 1, true))
                     testPluginLoader.errorString().toStdString());
             }
             plugin->onRegisterScriptObj(
-                machine.scriptEngine()->global().beginNamespace(
-                    QStringLiteral("TestPlugin")));
-            if (static_cast<WingScriptBind::ScriptBindingEngine *>(
-                    machine.scriptEngine())
-                    ->definitionFiles()
-                    .size() != 3) {
-                throw std::runtime_error("TestPlugin resource definition "
-                                         "registration was not deduplicated");
+                engine->global().beginNamespace("TestPlugin"));
+            const auto files = engine->definitionFiles();
+            if (files.size() != 4) {
+                throw std::runtime_error("Missing TestPlugin definition");
             }
+            pluginDefinition = files.last();
         }
-        const auto snapshot =
-            static_cast<WingScriptBind::ScriptBindingEngine *>(
-                machine.scriptEngine())
-                ->symbolCatalog();
+        const auto snapshot = engine->symbolCatalog();
         bool foundConstant = false;
         for (const auto &symbol : snapshot) {
             foundConstant |=
@@ -900,7 +928,7 @@ assert(not ok and string.find(failure, "assertion failed!", 1, true))
                 "Definition registration remained open after initialization");
         }
         checkPluginDefinitions(directory.filePath("plugin_usage.luau"),
-                               testPlugin);
+                               pluginDefinition);
         if (testPlugin) {
             run(interactive, QStringLiteral(R"LUA(
 assert(TestPlugin.testAdd(2, 3) == 5)
@@ -916,8 +944,10 @@ local ok, err = pcall(TestPlugin.raiseScriptException)
 assert(not ok and string.find(err, "raiseScriptException", 1, true))
 )LUA"));
             std::cout
-                << "Real TestPlugin runtime and resource definitions passed\n";
+                << "Real TestPlugin runtime and generated definitions passed\n";
         }
+        // Check lazy registration before the widget tests load @b/qt.
+        checkSymbolTree(interactive, testPlugin);
         run(interactive, QStringLiteral(R"LUA(
 local qt = require("@b/qt")
 local align = qt.Qt.AlignmentFlag
@@ -949,7 +979,6 @@ button:set_icon(button:icon())
 button:set_shortcut(ustring("Ctrl+K"))
 assert(button:shortcut():equals("Ctrl+K"))
 )LUA"));
-        checkSymbolTree(interactive, testPlugin);
         checkFileSystem(interactive);
         ScriptingConsole console;
         console.init();

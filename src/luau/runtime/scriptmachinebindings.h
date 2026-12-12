@@ -151,6 +151,32 @@ public:
                                            &ScriptWindowFactory::setMenu);
         }
         Codec codec;
+        codec.typeName = [previous = fallback.typeName](
+                             const WingScriptBind::TypeInfo &type) {
+            using namespace WingScriptBind;
+            if (sameType(type, typeInfo<QColor>())) {
+                return QStringLiteral("_qt_QColor");
+            }
+            if (sameType(type, typeInfo<QFont>())) {
+                return QStringLiteral("_qt_QFont");
+            }
+            if (sameType(type, typeInfo<QChar>())) {
+                return QStringLiteral("_qt_QChar");
+            }
+            if (sameType(type, typeInfo<QUrl>())) {
+                return QStringLiteral("_qt_QUrl");
+            }
+            if (sameType(type, typeInfo<QVariant>())) {
+                return QStringLiteral("_qtluau_QVariant");
+            }
+            if (sameType(type, typeInfo<WingHex::HexPosition>())) {
+                return QStringLiteral("_ext_hex_HexPosition");
+            }
+            if (sameType(type, typeInfo<WingHex::MetadataInfo>())) {
+                return QStringLiteral("_ext_hex_MetadataInfo");
+            }
+            return previous ? previous(type) : QStringLiteral("unknown");
+        };
         codec.read = [previous = fallback.read](lua_State *state, int index,
                                                 ObjectValue &result) {
             const auto value = luabridge::LuaRef::fromStack(state, index);

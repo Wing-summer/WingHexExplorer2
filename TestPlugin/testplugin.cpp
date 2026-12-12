@@ -401,10 +401,7 @@ void TestPlugin::onRegisterScriptObj(WingScriptBind::ScopeBuilder scope) {
         .addFunction("getV", &TestObj::getV)
         .addData("value", &TestObj::m_v);
 
-    // Exercise resource definitions and duplicate-file registration.
-    const auto definitions =
-        QStringLiteral(":/resources/TestPlugin/script/testplugin.d.luau");
-    scope.addDefinitionFile(definitions).addDefinitionFile(definitions);
+    scope.finalizeDefinitionFile();
 }
 
 void TestPlugin::onPaintHexEditorView(QPainter *painter, QWidget *w,

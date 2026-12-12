@@ -81,8 +81,8 @@ set(WING_GENERATED_BINDINGS_DIR "" CACHE PATH "Existing generated binding projec
 if(WING_GENERATED_BINDINGS_DIR)
     qt_add_resources(wing_luau_lsp_tests testplugin_definitions
         PREFIX "/resources/TestPlugin"
-        BASE "${WING_SOURCE_ROOT}/TestPlugin"
-        FILES "${WING_SOURCE_ROOT}/TestPlugin/script/testplugin.d.luau")
+        BASE "${CMAKE_CURRENT_SOURCE_DIR}"
+        FILES "${CMAKE_CURRENT_SOURCE_DIR}/script/testplugin.d.luau")
     add_test(NAME wing_luau_lsp_bindings COMMAND wing_luau_lsp_tests bindings)
     set_tests_properties(wing_luau_lsp_bindings PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;WING_BINDINGS_DIR=${WING_GENERATED_BINDINGS_DIR}")

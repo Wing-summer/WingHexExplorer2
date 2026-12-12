@@ -3,7 +3,4 @@
         <file>images/device.svg</file>
         <file>images/test-bug.svg</file>
     </qresource>
-    <qresource prefix="/resources/TestPlugin">
-        <file>script/testplugin.d.luau</file>
-    </qresource>
 </RCC>

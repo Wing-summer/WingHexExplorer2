@@ -39,6 +39,7 @@ public:
         // Host codecs may adapt scalar values and argument representations.
         std::function<bool(lua_State *, int, Value &)> readValue;
         std::function<bool(lua_State *, const Value &)> pushValue;
+        std::function<QString(const TypeInfo &)> typeName;
         std::function<void(QList<Value> &, bool includeUtf8)> adaptArguments;
     };
 

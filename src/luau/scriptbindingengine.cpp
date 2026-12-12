@@ -23,14 +23,21 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMap>
+#include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSharedPointer>
 #include <QString>
 #include <QThread>
 
 #include <lua.h>
 #include <lualib.h>
 
+#include <Luau/Lexer.h>
+
 #include "WingPlugin/binding/builder.h"
+
+#include "class/file/memoryfilesystem.h"
 
 namespace WingScriptBind {
 
@@ -50,7 +57,8 @@ struct StackGuard {
 };
 } // namespace
 
-class ScriptBindingEngine::Impl final : public IRegistrationApi {
+class ScriptBindingEngine::Impl final : public IRegistrationApi,
+                                        public IDefinitionGenerator {
     struct Property {
         Callable getter;
         Callable setter;
@@ -66,6 +74,8 @@ class ScriptBindingEngine::Impl final : public IRegistrationApi {
         ScopeId parent = 0;
         QString name;
         QStringList definitions;
+        QSharedPointer<MemoryFileSystem> generatedDefinition;
+        QMap<QString, QString> constants;
         bool isClass = false;
         TypeInfo type;
         QList<BaseInfo> bases;
@@ -137,8 +147,7 @@ public:
                          ? QStringLiteral("Native property")
                          : QStringLiteral("Read-only native property")});
             }
-            const auto constants = m_constants.value(it.key());
-            for (const auto &name : constants) {
+            for (const auto &name : it->constants.keys()) {
                 result.append({id + '/' + name,
                                id,
                                name,
@@ -286,7 +295,7 @@ public:
         lua_getref(m_state, get(scope).table);
         pushValue(m_state, value, 0);
         lua_rawsetfield(m_state, -2, member.toUtf8().constData());
-        m_constants[scope].insert(member);
+        m_scopes[scope].constants.insert(member, constantType(value));
     }
 
     void collectGarbage() {
@@ -294,17 +303,26 @@ public:
         lua_gc(m_state, LUA_GCCOLLECT, 0);
     }
 
-    void registerDefinitionFile(ScopeId scope,
-                                QAnyStringView fileName) override {
-        checkThread();
-        if (lua_getreadonly(m_state, LUA_GLOBALSINDEX)) {
-            throw ScriptException(
-                Exception::RegistrationFailed,
-                QStringLiteral("Definition registration has finished"));
-        }
-        if (get(scope).isClass) {
+    void finalizeDefinitionFile(ScopeId scope) override {
+        checkDefinitionScope(scope);
+        if (!scope || get(scope).parent) {
             throw ScriptException(Exception::InvalidScopeKind);
         }
+        auto &root = m_scopes[scope];
+        if (root.generatedDefinition) {
+            return;
+        }
+        const auto name = root.name + QStringLiteral(".d.luau");
+        auto files =
+            QSharedPointer<MemoryFileSystem>::create(QHash<QString, QByteArray>{
+                {name, definitionSource(scope).toUtf8()}});
+        registerDefinitionFile(scope, files->filePath(name));
+        root.generatedDefinition = std::move(files);
+    }
+
+    void registerDefinitionFile(ScopeId scope,
+                                QAnyStringView fileName) override {
+        checkDefinitionScope(scope);
         const auto name = fileName.toString();
         const bool resource = name.startsWith(QStringLiteral(":/"));
         const QFileInfo info(name);
@@ -389,6 +407,177 @@ public:
     }
 
 private:
+    void checkDefinitionScope(ScopeId scope) const {
+        checkThread();
+        if (lua_getreadonly(m_state, LUA_GLOBALSINDEX)) {
+            throw ScriptException(
+                Exception::RegistrationFailed,
+                QStringLiteral("Definition registration has finished"));
+        }
+        if (get(scope).isClass) {
+            throw ScriptException(Exception::InvalidScopeKind);
+        }
+    }
+
+    static void checkIdentifier(const QString &name) {
+        static const QRegularExpression identifier(
+            QStringLiteral("\\A[A-Za-z_][A-Za-z0-9_]*\\z"));
+        if (!identifier.match(name).hasMatch() ||
+            Luau::Lexer::isReserved(name.toStdString())) {
+            throw ScriptException(Exception::InvalidArgument, name);
+        }
+    }
+
+    QString className(ScopeId id) const {
+        const auto &scope = get(id);
+        return QStringLiteral("WingClass_%1_%2").arg(id).arg(scope.name);
+    }
+
+    QString objectType(const TypeInfo &type) const {
+        const auto id = classScope(type);
+        if (id != invalidScope) {
+            return className(id);
+        }
+        if (sameType(type, typeInfo<QString>())) {
+            return QStringLiteral("ustring");
+        }
+        if (m_codec.typeName) {
+            return m_codec.typeName(type);
+        }
+        return QStringLiteral("unknown");
+    }
+
+    QString constantType(const Value &value) const {
+        switch (value.kind) {
+        case Value::Kind::Boolean:
+            return QStringLiteral("boolean");
+        case Value::Kind::Signed:
+            if (value.signedNumber < -MaxSafeInteger ||
+                value.signedNumber > MaxSafeInteger) {
+                return QStringLiteral("Int64");
+            }
+            return QStringLiteral("number");
+        case Value::Kind::Unsigned:
+            return value.unsignedNumber > quint64(MaxSafeInteger)
+                       ? QStringLiteral("UInt64")
+                       : QStringLiteral("number");
+        case Value::Kind::Number:
+            return QStringLiteral("number");
+        case Value::Kind::Bytes:
+            return QStringLiteral("string");
+        case Value::Kind::Object:
+        case Value::Kind::Utf8Text:
+            return objectType(value.object.type);
+        case Value::Kind::Sequence:
+            return QStringLiteral("{unknown}");
+        case Value::Kind::Table:
+            return QStringLiteral("{[unknown]: unknown}");
+        case Value::Kind::Nil:
+            return QStringLiteral("nil");
+        }
+        return QStringLiteral("unknown");
+    }
+
+    detail::CallableSignature signature(const Callable &callable) const {
+        const auto *typed =
+            dynamic_cast<const detail::DescribedCallable *>(callable.data());
+        if (!typed) {
+            throw ScriptException(Exception::RegistrationFailed,
+                                  QStringLiteral("Missing callable signature"));
+        }
+        return typed->signature(
+            [this](const TypeInfo &type) { return objectType(type); });
+    }
+
+    QString functionType(const Function &function,
+                         const QString &receiver) const {
+        QStringList overloads;
+        for (const auto &callable : function.overloads) {
+            const auto info = signature(callable);
+            QStringList parameters;
+            if (!receiver.isEmpty()) {
+                parameters.append(QStringLiteral("self: ") + receiver);
+            }
+            for (qsizetype i = 0; i < info.arguments.size(); ++i) {
+                parameters.append(QStringLiteral("arg%1: %2")
+                                      .arg(i)
+                                      .arg(info.arguments.at(i)));
+            }
+            overloads.append(
+                QStringLiteral("((%1) -> %2)")
+                    .arg(parameters.join(QStringLiteral(", ")), info.result));
+        }
+        overloads.removeDuplicates();
+        return overloads.join(QStringLiteral(" & "));
+    }
+
+    QString definitionMembers(ScopeId id, bool instance,
+                              QMap<ScopeId, QString> &classes) const {
+        const auto &scope = get(id);
+        const auto receiver = instance ? className(id) : QString();
+        QMap<QString, QString> members;
+        for (auto it = scope.functions.cbegin(); it != scope.functions.cend();
+             ++it) {
+            if (instance == (scope.isClass && !it->isStatic)) {
+                members.insert(it.key(), functionType(*it, receiver));
+            }
+        }
+        for (auto it = scope.properties.cbegin(); it != scope.properties.cend();
+             ++it) {
+            if (instance == (scope.isClass && !it->isStatic)) {
+                members.insert(it.key(), signature(it->getter).result);
+            }
+        }
+        if (!instance) {
+            members.insert(scope.constants);
+            for (auto it = m_scopes.cbegin(); it != m_scopes.cend(); ++it) {
+                if (it->parent != id) {
+                    continue;
+                }
+                members.insert(it->name,
+                               definitionMembers(it.key(), false, classes));
+            }
+            if (scope.isClass) {
+                QString base;
+                if (scope.bases.size() > 1) {
+                    throw ScriptException(
+                        Exception::RegistrationFailed,
+                        QStringLiteral("Multiple inheritance requires manual "
+                                       "definitions"));
+                }
+                if (!scope.bases.isEmpty()) {
+                    base = QStringLiteral(" extends ") +
+                           objectType(scope.bases.first().type);
+                }
+                classes.insert(
+                    id,
+                    QStringLiteral("declare extern type %1%2 with\n%3\nend\n")
+                        .arg(className(id), base,
+                             definitionMembers(id, true, classes)));
+            }
+        }
+        QStringList lines;
+        for (auto it = members.cbegin(); it != members.cend(); ++it) {
+            checkIdentifier(it.key());
+            lines.append(
+                QStringLiteral("    %1: %2").arg(it.key(), it.value()));
+        }
+        if (instance) {
+            return lines.join(u'\n');
+        }
+        return QStringLiteral("{\n%1\n}")
+            .arg(lines.join(QStringLiteral(",\n")));
+    }
+
+    QString definitionSource(ScopeId id) const {
+        const auto &name = get(id).name;
+        checkIdentifier(name);
+        QMap<ScopeId, QString> classes;
+        const auto members = definitionMembers(id, false, classes);
+        return classes.values().join(u'\n') +
+               QStringLiteral("declare %1: %2\n").arg(name, members);
+    }
+
     void removeScope(ScopeId id) {
         QList<ScopeId> children;
         for (auto it = m_scopes.cbegin(); it != m_scopes.cend(); ++it) {
@@ -418,7 +607,6 @@ private:
                 m_definitionFiles.removeAll(file);
             }
         }
-        m_constants.remove(id);
         m_leases.remove(id);
     }
 
@@ -481,10 +669,11 @@ private:
         if (isClass && classScope(type) != invalidScope) {
             throw ScriptException(Exception::DuplicateName, member);
         }
+        checkNotFinalized(parent);
         const auto &record = get(parent);
         if (record.functions.contains(member) ||
             record.properties.contains(member) ||
-            m_constants.value(parent).contains(member)) {
+            record.constants.contains(member)) {
             throw ScriptException(Exception::DuplicateName, member);
         }
         Scope recordValue;
@@ -499,11 +688,24 @@ private:
         return id;
     }
 
+    void checkNotFinalized(ScopeId scope) const {
+        while (scope) {
+            const auto &record = get(scope);
+            if (record.generatedDefinition) {
+                throw ScriptException(
+                    Exception::RegistrationFailed,
+                    QStringLiteral("Namespace definition has been finalized"));
+            }
+            scope = record.parent;
+        }
+    }
+
     void checkMember(ScopeId scope, const QString &name) const {
+        checkNotFinalized(scope);
         const auto &record = get(scope);
         if (record.functions.contains(name) ||
             record.properties.contains(name) ||
-            m_constants.value(scope).contains(name)) {
+            record.constants.contains(name)) {
             throw ScriptException(Exception::DuplicateName, name);
         }
         for (auto child = m_scopes.cbegin(); child != m_scopes.cend();
@@ -987,7 +1189,6 @@ private:
     QThread *m_thread;
     std::shared_ptr<Control> m_control;
     QHash<ScopeId, Scope> m_scopes;
-    QHash<ScopeId, QSet<QString>> m_constants;
     QHash<ScopeId, int> m_leases;
     QStringList m_definitionFiles;
     ScopeId m_nextScope = 1;
