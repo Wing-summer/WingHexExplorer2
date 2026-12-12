@@ -35,7 +35,7 @@ bool ScriptEnvironment::initializeMachine(ScriptRuntimeOptions options) {
 }
 
 bool ScriptEnvironment::finishRegistration() {
-    return PluginSystem::instance().doneRegisterScriptObj();
+    return PluginSystem::instance().doneRegisterScriptService();
 }
 
 bool ScriptEnvironment::requestClose() {

@@ -893,7 +893,7 @@ assert(not ok and string.find(failure, "assertion failed!", 1, true))
                 throw std::runtime_error(
                     testPluginLoader.errorString().toStdString());
             }
-            plugin->onRegisterScriptObj(
+            plugin->onRegisterScriptService(
                 engine->global().beginNamespace("TestPlugin"));
             const auto files = engine->definitionFiles();
             if (files.size() != 4) {

@@ -23,6 +23,7 @@
 
 #include "WingPlugin/settingpage.h"
 
+#include "class/plugin/pluginhostservices.h"
 #include "class/settings/languagemanager.h"
 #include "class/settings/settingmanager.h"
 #include "dialog/colorpickerdialog.h"
@@ -80,7 +81,9 @@ void verifyVariant(const QString &root, const QString &variant,
             "Example did not localize its display name");
     require(ordinary.init(settings), qPrintable(ordinary.runtime()->error()));
     require(device.init(settings), qPrintable(device.runtime()->error()));
-    const auto events = ordinary.registeredEvents();
+    PluginHostServices services(true);
+    ordinary.onRegisterHostService(services);
+    const auto events = services.events;
     require(events.testFlag(WingHex::IWingPlugin::RegisteredEvent::AppReady) &&
                 events.testFlag(
                     WingHex::IWingPlugin::RegisteredEvent::HexEditorViewPaint),
@@ -91,10 +94,10 @@ void verifyVariant(const QString &root, const QString &variant,
     require(ordinary.runtime()->invokeExport("ready", {}, ready) &&
                 ready.toBool(),
             "Example did not handle AppReady");
-    const auto docks = ordinary.registeredDockWidgets();
-    const auto pages = ordinary.registeredSettingPages();
-    const auto views = ordinary.registeredEditorViewWidgets();
-    auto *menu = ordinary.registeredHexContextMenu();
+    const auto docks = services.dockWidgets;
+    const auto pages = services.settingPages;
+    const auto views = services.editorViewWidgets;
+    auto *menu = services.hexContextMenu;
     require(docks.size() == 1 && pages.size() == 2 && views.size() == 1 &&
                 menu && menu->actions().size() == 2,
             "Example UI registration failed");
@@ -144,7 +147,7 @@ void verifyVariant(const QString &root, const QString &variant,
         ordinary.onPaintHexEditorView(&painter, &target, nullptr);
     }
     require(canvas != blank, "Paint event did not draw the label");
-    const auto ribbon = ordinary.registeredRibbonTools();
+    const auto ribbon = services.ribbonTools;
     require(ribbon.size() == 2 &&
                 ribbon.first().catagory == QStringLiteral("Plugin") &&
                 ribbon.last().catagory ==

@@ -35,6 +35,7 @@
     "types": "local qt = require(\"@b/qt\")\nlocal host = require(\"@b/winghex\")\nexport type ToolButton = typeof(qt.QToolButton.new())\nexport type ButtonOptions = { icon: (host.Icon | number)?, tooltip: Text?, shortcut: Text? }\nexport type ToolBox = { name: string, tools: {ToolButton} }\nexport type RibbonToolBox = { category: string, display_name: string, toolboxes: {ToolBox} }\nexport type Categories = { File: string, Edit: string, View: string, Script: string, Plugin: string, Settings: string, About: string }",
     "exports": {
       "Category": "Categories",
+      "create_button_options": "(icon: (host.Icon | number)?, tooltip: Text?, shortcut: Text?) -> ButtonOptions",
       "create_tool_button": "(text: Text, on_clicked: (() -> ())?, options: ButtonOptions?) -> ToolButton",
       "create_toolbox": "(name: Text, ...ToolButton) -> ToolBox",
       "create_ribbon_toolbox": "((category: Text, ...ToolBox) -> RibbonToolBox) & ((category: Text, display_name: Text, ...ToolBox) -> RibbonToolBox)"
@@ -48,10 +49,26 @@
       "create_dock_widget": "((id: Text, widget: Widget, area: number?) -> DockWidget) & ((id: Text, name: Text, widget: Widget, area: number?) -> DockWidget)"
     }
   },
+  "hostservice": {
+    "doc": "Build plugin event masks and UI descriptions. / 构建插件事件掩码和界面描述。",
+    "types": "local plugin = require(\"@b/plugin\")\nlocal qt = require(\"@b/qt\")\nexport type Services = plugin.HostServices\nexport type Widget = typeof(qt.QWidget.new())\nexport type Menu = typeof(qt.QMenu.new())\nexport type SettingPage = plugin.WingSettingDescription\nexport type Events = { None: number, AppReady: number, AppClosing: number, SelectionChanged: number, CursorPositionChanged: number, FileOpened: number, FileSaved: number, FileSwitched: number, FileClosed: number, PluginFileOpened: number, PluginFileClosed: number, HexEditorViewPaint: number }",
+    "exports": {
+      "Event": "Events",
+      "events": "(...number) -> number",
+      "create": "() -> Services",
+      "create_setting_page": "(id: Text, name: Text, widget: Widget) -> SettingPage",
+      "set_hex_context_menu": "(services: Services, menu: Menu) -> ()",
+      "add_ribbon_toolbox": "(services: Services, item: plugin.WingRibbonDescription) -> ()",
+      "add_dock_widget": "(services: Services, item: plugin.WingDockDescription) -> ()",
+      "add_setting_page": "(services: Services, item: plugin.WingSettingDescription) -> ()",
+      "add_editor_view_widget": "(services: Services, item: plugin.WingViewFactory) -> ()"
+    }
+  },
   "editorview": {
     "doc": "Construct a plugin editor view factory. / 构建插件编辑器视图工厂。",
-    "types": "local plugin = require(\"@b/plugin\")\nlocal host = require(\"@b/winghex\")\nexport type ViewState = plugin.WingViewState\nexport type ViewFactory = plugin.WingViewFactory\nexport type CreateView = (factory: ViewFactory, source: ViewState?) -> ViewState\nexport type Icon = host.Icon | Text",
+    "types": "local plugin = require(\"@b/plugin\")\nlocal host = require(\"@b/winghex\")\nlocal qt = require(\"@b/qt\")\nexport type Widget = typeof(qt.QWidget.new())\nexport type Document = typeof(qt.QPlainTextEdit.new():document())\nexport type ViewState = plugin.WingViewState\nexport type ViewFactory = plugin.WingViewFactory\nexport type CreateView = (factory: ViewFactory, source: ViewState?) -> ViewState\nexport type Icon = host.Icon | Text",
     "exports": {
+      "create_view_state": "(widget: Widget, document: Document?) -> ViewState",
       "create_editor_view_widget": "(id: Text, name: Text, create: CreateView, icon: Icon?) -> ViewFactory"
     }
   },

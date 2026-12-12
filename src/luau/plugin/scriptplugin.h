@@ -34,42 +34,38 @@ public:
 
 public:
     ScriptPluginResult prepare(LuauDebugger *debugger = nullptr);
-    void onRegisterScriptObj(WingScriptBind::ScopeBuilder scope) override;
-    bool init(const std::unique_ptr<QSettings> &settings) override;
-    void unload(std::unique_ptr<QSettings> &settings) override;
-    const QString pluginName() const override;
-    const QString pluginComment() const override;
-    QIcon pluginIcon() const override;
-    QString retranslate(const QString &text) override;
-    RegisteredEvents registeredEvents() const override;
-    void eventReady() override;
-    bool eventClosing() override;
-    void eventSelectionChanged(const QByteArrayList &selections,
-                               bool preview) override;
-    void
+    virtual void
+    onRegisterScriptService(WingScriptBind::ScopeBuilder scope) override;
+    virtual bool init(const std::unique_ptr<QSettings> &settings) override;
+    virtual void unload(std::unique_ptr<QSettings> &settings) override;
+    virtual const QString pluginName() const override;
+    virtual const QString pluginComment() const override;
+    virtual QIcon pluginIcon() const override;
+    virtual QString retranslate(const QString &text) override;
+    virtual void onRegisterHostService(HostServiceRegistrar &services) override;
+    virtual void eventReady() override;
+    virtual bool eventClosing() override;
+    virtual void eventSelectionChanged(const QByteArrayList &selections,
+                                       bool preview) override;
+    virtual void
     eventCursorPositionChanged(const WingHex::HexPosition &position) override;
-    void eventPluginFile(PluginFileEvent event, FileType type, const QUrl &url,
-                         int handle, const QUrl &oldUrl) override;
-    QMenu *registeredHexContextMenu() const override;
-    void onPaintHexEditorView(QPainter *painter, QWidget *widget,
-                              WingHex::HexEditorContext *context) override;
-    QList<WingHex::SettingPage *> registeredSettingPages() const override;
-    QList<QSharedPointer<WingHex::WingEditorViewWidget::Creator>>
-    registeredEditorViewWidgets() const override;
-    QList<WingHex::WingRibbonToolBoxInfo>
-    registeredRibbonTools() const override;
-    QList<WingHex::WingDockWidgetInfo> registeredDockWidgets() const override;
+    virtual void eventPluginFile(PluginFileEvent event, FileType type,
+                                 const QUrl &url, int handle,
+                                 const QUrl &oldUrl) override;
+    virtual void
+    onPaintHexEditorView(QPainter *painter, QWidget *widget,
+                         WingHex::HexEditorContext *context) override;
 
 private:
+    void collectUi(HostServiceRegistrar &services, const luabridge::LuaRef &ui);
+    WingHex::WingRibbonToolBoxInfo
+    ribbonTool(const luabridge::LuaRef &description);
+    WingHex::WingDockWidgetInfo
+    dockWidget(const luabridge::LuaRef &description);
+
     std::shared_ptr<ScriptPluginRuntime> m_runtime;
     QString m_name, m_comment;
     QIcon m_icon;
-    bool m_registered = false;
-    QPointer<QMenu> m_menu;
-    QList<WingHex::WingRibbonToolBoxInfo> m_ribbon;
-    QList<WingHex::WingDockWidgetInfo> m_docks;
-    QList<WingHex::SettingPage *> m_pages;
-    QList<QSharedPointer<WingHex::WingEditorViewWidget::Creator>> m_views;
 };
 
 class ScriptDevicePlugin final : public WingHex::IWingDevice {
@@ -83,18 +79,19 @@ public:
 
 public:
     ScriptPluginResult prepare(LuauDebugger *debugger = nullptr);
-    void onRegisterScriptObj(WingScriptBind::ScopeBuilder scope) override;
-    bool init(const std::unique_ptr<QSettings> &settings) override;
-    void unload(std::unique_ptr<QSettings> &settings) override;
-    const QString pluginName() const override;
-    const QString pluginComment() const override;
-    QIcon pluginIcon() const override;
-    QString retranslate(const QString &text) override;
-    QString supportedFileExtDisplayName() const override;
-    QIcon supportedFileIcon() const override;
-    QString onOpenFileBegin() override;
-    WingHex::WingIODevice *onOpenFile(const QString &path) override;
-    bool onCloseFile(WingHex::WingIODevice *device) override;
+    virtual void
+    onRegisterScriptService(WingScriptBind::ScopeBuilder scope) override;
+    virtual bool init(const std::unique_ptr<QSettings> &settings) override;
+    virtual void unload(std::unique_ptr<QSettings> &settings) override;
+    virtual const QString pluginName() const override;
+    virtual const QString pluginComment() const override;
+    virtual QIcon pluginIcon() const override;
+    virtual QString retranslate(const QString &text) override;
+    virtual QString supportedFileExtDisplayName() const override;
+    virtual QIcon supportedFileIcon() const override;
+    virtual QString onOpenFileBegin() override;
+    virtual WingHex::WingIODevice *onOpenFile(const QString &path) override;
+    virtual bool onCloseFile(WingHex::WingIODevice *device) override;
 
 private:
     std::shared_ptr<ScriptPluginRuntime> m_runtime;

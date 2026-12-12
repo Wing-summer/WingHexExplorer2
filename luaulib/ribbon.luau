@@ -23,6 +23,10 @@ local Ribbon = {
     }),
 }
 
+function Ribbon.create_button_options(icon: (host.Icon | number)?, tooltip: Text?, shortcut: Text?): ButtonOptions
+    return { icon = icon, tooltip = tooltip, shortcut = shortcut }
+end
+
 function Ribbon.create_tool_button(text: Text, on_clicked: (() -> ())?, options: ButtonOptions?): ToolButton
     local button = qt.QToolButton.new()
     button:set_text(text)

@@ -3741,6 +3741,10 @@ Details: %1</source>
         <source>Plugin [%1] initialization failed: %2</source>
         <translation>插件 [%1] 初始化失败：%2</translation>
     </message>
+    <message>
+        <source>Plugin [%1] returned an empty setting page or editor view factory.</source>
+        <translation>插件 [%1] 返回了空的设置页或编辑器视图工厂。</translation>
+    </message>
 </context>
 <context>
     <name>ProjectDialog</name>

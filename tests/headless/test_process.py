@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix="wing-oneshot-") as directory:
     run('println("hello"); print("tail")', output=b"hello\ntail")
     run('return', output=b"")
     run('error("failure")', code=8)
-    run('local c=require("@b/core"); local t=c.timer(); t:set_single_shot(true); '
+    run('local c=require("@b/core"); local t=c.timer.new(); t:set_single_shot(true); '
         't:connect("timeout", function() error("one-shot callback failed") end); '
         't:start(0); while true do coroutine.yield() end', code=8)
     run(') invalid syntax', code=8)

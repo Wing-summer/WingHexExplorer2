@@ -22,6 +22,7 @@
 #define TESTPLUGIN_H
 
 #include <QSharedMemory>
+#include <QWidget>
 
 #include "WingPlugin/iwingplugin.h"
 
@@ -49,25 +50,13 @@ public:
 
     // IWingPlugin interface (可选)
 public:
-    // 有关注册开头（register 开头）的函数，插件系统不保证有且只调用一次
-    // 所以最好不要为了偷懒，在实现里面 new 和做相应操作
-    virtual QList<WingHex::WingDockWidgetInfo>
-    registeredDockWidgets() const override;
-    virtual QMenu *registeredHexContextMenu() const override;
-    virtual QList<WingHex::WingRibbonToolBoxInfo>
-    registeredRibbonTools() const override;
-    virtual QList<WingHex::SettingPage *>
-    registeredSettingPages() const override;
-    virtual QList<QSharedPointer<WingHex::WingEditorViewWidget::Creator>>
-    registeredEditorViewWidgets() const override;
-
-    virtual RegisteredEvents registeredEvents() const override;
+    virtual void onRegisterHostService(HostServiceRegistrar &services) override;
     virtual void eventReady() override;
 
     // IWingPluginCoreBase interface
 public:
     virtual void
-    onRegisterScriptObj(WingScriptBind::ScopeBuilder scope) override;
+    onRegisterScriptService(WingScriptBind::ScopeBuilder scope) override;
 
     virtual void
     onPaintHexEditorView(QPainter *painter, QWidget *w,
@@ -112,16 +101,13 @@ private:
 
 private:
     QDialog *m_tform = nullptr;
-    QMenu *m_tmenu = nullptr;
 
     QSharedMemory *m_tsharemem = nullptr;
 
     bool m_enableMeta = false;
 
-    QList<WingHex::WingDockWidgetInfo> m_winfo;
-    QList<WingHex::WingRibbonToolBoxInfo> m_rtbinfo;
+    QWidget *m_dockLabel = nullptr;
     QList<WingHex::SettingPage *> m_setpages;
-    QList<QSharedPointer<WingHex::WingEditorViewWidget::Creator>> m_evws;
     WingHex::HexEditorContext *m_curContext = nullptr;
 };
 

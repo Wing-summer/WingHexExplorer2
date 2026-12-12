@@ -204,6 +204,8 @@ set(LAYOUT_SERVICE_SOURCES
     src/class/layout/layoutmanager.h)
 
 set(PLUGIN_HOST_SOURCES
+    src/class/plugin/pluginhostservices.cpp
+    src/class/plugin/pluginhostservices.h
     src/class/plugin/pluginloader.cpp
     src/class/plugin/pluginloader.h
     src/class/plugin/pluginsystem.cpp

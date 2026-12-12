@@ -18,6 +18,7 @@
 #include "WingPlugin/winghexdocument.h"
 
 #include "class/file/workspacemanager.h"
+#include "class/plugin/pluginhostservices.h"
 #include "class/plugin/pluginsystem.h"
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
@@ -51,9 +52,10 @@ public:
 
     const QString pluginComment() const override { return {}; }
 
-    RegisteredEvents registeredEvents() const override {
-        return RegisteredEvents(RegisteredEvent::PluginFileOpened) |
-               RegisteredEvent::PluginFileClosed;
+    virtual void
+    onRegisterHostService(HostServiceRegistrar &services) override {
+        services.subscribe(packupEvent(RegisteredEvent::PluginFileOpened,
+                                       RegisteredEvent::PluginFileClosed));
     }
 
     void eventPluginFile(PluginFileEvent event, FileType, const QUrl &,
@@ -813,7 +815,9 @@ public:
         ProbePlugin plugin, other;
         host.applyFunctionTables(&plugin);
         host.applyFunctionTables(&other);
-        host.registerEvents(&plugin);
+        PluginHostServices services(false);
+        plugin.onRegisterHostService(services);
+        host.registerEvents(&plugin, services.events);
         ProbeDriver driver;
         PluginInfo driverInfo;
         driverInfo.id = QStringLiteral("probedriver");

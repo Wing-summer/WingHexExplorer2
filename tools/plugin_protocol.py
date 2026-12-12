@@ -51,12 +51,17 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> str:
     definitions = ["-- Generated from codegen/plugin_protocol.json; do not edit.",
         "type WingDeviceObject = { writable: boolean?, sequential: boolean?, keep_size: boolean?, locked: boolean?, overwrite: boolean?, read: (self: WingDeviceObject, count: number) -> (string | bytearray), write: ((self: WingDeviceObject, bytes: string | bytearray) -> number)?, size: (self: WingDeviceObject) -> number, seek: ((self: WingDeviceObject, position: number) -> boolean)?, close: ((self: WingDeviceObject) -> boolean)? }"]
     definitions.extend([
-        "type WingRibbonDescription = {category: string, display_name: string, toolboxes: {{name: string, tools: {_qt_QToolButton}}}}",
-        "type WingDockDescription = {id: string, name: string, widget: _qt_QWidget, area: number?}",
-        "export type WingSettingDescription = {read id: string, read name: string, read icon: (host.Icon | Text)?, read show_in_ribbon: boolean?, read widget: _qt_QWidget, read restore: ((self: WingSettingDescription) -> ())?, read discard: ((self: WingSettingDescription) -> ())?, read contain_unsaved_changes: ((self: WingSettingDescription) -> boolean)?, read highlight_unsaved_change: ((self: WingSettingDescription) -> ())?}",
-        "export type WingViewState = {read widget: _qt_QWidget, read modified_document: _qt_QTextDocument?, read load_state: ((self: WingViewState, state: string | bytearray) -> ())?, read save_state: ((self: WingViewState) -> (string | bytearray))?, read has_unsaved_state: ((self: WingViewState) -> boolean)?, read set_saved: ((self: WingViewState) -> ())?, read toggled: ((self: WingViewState, visible: boolean) -> ())?, read on_closing: ((self: WingViewState) -> boolean)?, read on_work_space_notify: ((self: WingViewState, workspace: boolean) -> ())?}",
+        "export type WingRibbonDescription = {category: string, display_name: string, toolboxes: {{name: string, tools: {_qt_QToolButton}}}}",
+        "export type WingDockDescription = {id: string, name: string, widget: _qt_QWidget, area: number?}",
+        "export type WingSettingDescription = {id: string, name: string, icon: (host.Icon | Text)?, show_in_ribbon: boolean?, widget: _qt_QWidget, restore: ((self: WingSettingDescription) -> ())?, discard: ((self: WingSettingDescription) -> ())?, contain_unsaved_changes: ((self: WingSettingDescription) -> boolean)?, highlight_unsaved_change: ((self: WingSettingDescription) -> ())?}",
+        "export type WingViewState = {widget: _qt_QWidget, modified_document: _qt_QTextDocument?, load_state: ((self: WingViewState, state: string | bytearray) -> ())?, save_state: ((self: WingViewState) -> (string | bytearray))?, has_unsaved_state: ((self: WingViewState) -> boolean)?, set_saved: ((self: WingViewState) -> ())?, toggled: ((self: WingViewState, visible: boolean) -> ())?, on_closing: ((self: WingViewState) -> boolean)?, on_work_space_notify: ((self: WingViewState, workspace: boolean) -> ())?}",
         "export type WingViewFactory = {read id: string, read name: string, read icon: (host.Icon | Text)?, read create: (self: WingViewFactory, source: WingViewState?) -> WingViewState}",
     ])
+    definitions.append(
+        "export type HostServices = { ribbon_tools: {WingRibbonDescription}?, "
+        "dock_widgets: {WingDockDescription}?, hex_context_menu: _qt_QMenu?, "
+        "setting_pages: {WingSettingDescription}?, editor_view_widgets: {WingViewFactory}? }"
+    )
     for name in ("Plugin", "DevicePlugin"):
         definitions.append("type Wing" + name + " = {")
         for entry in callbacks:

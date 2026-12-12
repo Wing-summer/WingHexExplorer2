@@ -17,9 +17,10 @@ sources, generated `.d.luau` declarations and licenses without network access.
 | `utable` | 支持 UTF-8 文本键的表 / Tables with UTF-8 text keys |
 | `i18n` | 每脚本独立词典和 `tr` / Independent dictionaries and `tr` |
 | `icons` | `StandardIcon` 枚举及当前主题图像 / StandardIcon IDs and current-theme images |
+| `hostservice` | 组合事件、逐项登记界面服务和创建设置页 / Combine events, register UI items and create settings pages |
 | `ribbon` | 构建插件 Ribbon 标签页、按钮组和按钮 / Plugin Ribbon tabs, button groups and buttons |
 | `dock` | 构建插件停靠窗口描述 / Plugin dock descriptions |
-| `editorview` | 构建编辑器视图工厂 / Editor view factories |
+| `editorview` | 构建编辑器视图工厂和状态 / Editor view factories and states |
 | `url` | 构建文件、设备和工作区 URL / File, device and workspace URLs |
 | `binary` | 固定布局编解码、cffi 布局适配 / Fixed layouts and cffi adaptation |
 | `analysis` | 文档作用域、事务写回及标注 / Document scopes, transactional writes and annotations |

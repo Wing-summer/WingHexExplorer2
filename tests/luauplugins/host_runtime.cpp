@@ -35,6 +35,7 @@
 
 #include "qtluau/value_conversion.hpp"
 
+#include "class/plugin/pluginhostservices.h"
 #include "class/settings/languagemanager.h"
 #include "luau/lsp/luaulanguageserver.h"
 #include "luau/plugin/scriptplugin.h"
@@ -174,6 +175,10 @@ static void checkExamples(const QString &root, const QString &fixturePath) {
         require(ordinary.init(settings),
                 "Statistics example initialization failed");
         require(device.init(settings), "Tail example initialization failed");
+        PluginHostServices services(true);
+        ordinary.onRegisterHostService(services);
+        require(services.ribbonTools.size() == 1,
+                "Statistics example did not register a Ribbon tab");
         QVariant summary;
         require(ordinary.runtime()->invokeExport(
                     "byte_summary",
@@ -233,6 +238,15 @@ assert(plugin == require("@b/plugin") and table.isfrozen(plugin))
 local P = plugin.Plugin:extend()
 function P:plugin_name() return "Probe" end
 function P:plugin_comment() return "Probe VM" end
+function P:on_register_events()
+    assert(self.ran ~= nil and not self.subscribed)
+    self.subscribed = true
+    local service = require("@s/hostservice")
+    return service.events(service.Event.AppReady)
+end
+function P:on_register_host_service()
+    error("Unexpected UI registration without a main window")
+end
 function P:event_ready() self.ready_count = (self.ready_count or 0) + 1 end
 function P:init()
     assert(plugin.io == nil and plugin.DevicePlugin == nil)
@@ -297,6 +311,12 @@ return P:new()
             }
             require(second.init(settings),
                     qPrintable(second.runtime()->error()));
+            PluginHostServices noWindow(false);
+            first.onRegisterHostService(noWindow);
+            require(noWindow.events ==
+                            WingHex::IWingPlugin::RegisteredEvent::AppReady &&
+                        first.runtime()->active(),
+                    "No-window registration did not collect just events");
             first.eventReady();
             QVariant result;
             require(first.runtime()->invokeExport("sum", {2, 3}, result) &&
@@ -523,9 +543,10 @@ return P:new())",
                 "Device definition initialization failed");
         auto *engine = static_cast<WingScriptBind::ScriptBindingEngine *>(
             machine.scriptEngine());
-        declaredOrdinary.onRegisterScriptObj(engine->global().beginNamespace(
-            QStringLiteral("LuauVmProbe_definition_ordinary")));
-        declaredDevice.onRegisterScriptObj(engine->global().beginNamespace(
+        declaredOrdinary.onRegisterScriptService(
+            engine->global().beginNamespace(
+                QStringLiteral("LuauVmProbe_definition_ordinary")));
+        declaredDevice.onRegisterScriptService(engine->global().beginNamespace(
             QStringLiteral("LuauVmProbe_definition_device")));
         QVariant lateDefinition;
         require(declaredOrdinary.runtime()->invokeExport("late_definition", {},
@@ -732,11 +753,23 @@ local derived = assert(plugin.%1):extend()
                 const auto method =
                     base == QStringLiteral("DevicePlugin")
                         ? QStringLiteral("supported_file_ext_display_name")
-                        : QStringLiteral("registered_ribbon_tools");
+                        : QStringLiteral("on_register_host_service");
                 bool foundMethod = false;
+                bool foundEvents = false;
+                bool foundUi = false;
                 for (const auto &item : completion) {
                     foundMethod |= item.label == method;
+                    foundEvents |=
+                        item.label == QStringLiteral("on_register_events");
+                    foundUi |= item.label ==
+                               QStringLiteral("on_register_host_service");
+                    require(
+                        !item.label.startsWith(QStringLiteral("registered_")),
+                        "Retired callback leaked into completion");
                 }
+                const bool ordinary = base == QStringLiteral("Plugin");
+                require(foundEvents == ordinary && foundUi == ordinary,
+                        "Host callbacks must be ordinary-plugin only");
                 require(foundMethod, qPrintable(method));
                 const auto strictImports =
                     QStringLiteral("--!strict\n") + builtinImports;
@@ -748,7 +781,17 @@ local iconId: number = host.StandardIcon.Script
 local icon: "QIcon" = host.standard_icon(iconId):type_name()
 local pixmap: "QPixmap" = host.standard_pixmap(iconId):type_name()
 local info = host.bundle.info()
-return derived, id, locale, icon, pixmap, info
+local service = require("@s/hostservice")
+local qt = require("@b/qt")
+local view = require("@s/editorview")
+local mask: number = service.events(service.Event.AppReady, service.Event.FileOpened)
+local ui: plugin.HostServices = service.create()
+local page = service.create_setting_page("options", "Options", qt.QWidget.new())
+page.show_in_ribbon = true
+service.add_setting_page(ui, page)
+local state = view.create_view_state(qt.QWidget.new())
+state.save_state = function(_self: plugin.WingViewState) return "" end
+return derived, id, locale, icon, pixmap, info, mask, ui, state
 )"));
                 server.onUpdateDocument(uri, &document);
                 QCoreApplication::sendPostedEvents(&diagnosticReceiver,

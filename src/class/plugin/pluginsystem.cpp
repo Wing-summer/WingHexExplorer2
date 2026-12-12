@@ -59,6 +59,7 @@
 #include "luau/runtime/scriptdocumentregistry.h"
 #include "luau/runtime/scriptmachine.h"
 #include "luau/runtime/scriptserviceapi.h"
+#include "pluginhostservices.h"
 #include "pluginloader.h"
 
 namespace {
@@ -2407,7 +2408,7 @@ const QList<PluginSystem::BlockInfo> &PluginSystem::blockedPlugins() const {
     return m_blkplgs;
 }
 
-bool PluginSystem::doneRegisterScriptObj() {
+bool PluginSystem::doneRegisterScriptService() {
     if (!checkThreadAff()) {
         return false;
     }
@@ -2425,12 +2426,12 @@ bool PluginSystem::doneRegisterScriptObj() {
     try {
         for (auto &&plugin : plugins()) {
             currentPlugin = getPUID(plugin);
-            plugin->onRegisterScriptObj(
+            plugin->onRegisterScriptService(
                 engine->global().beginNamespace(currentPlugin));
         }
         for (auto &&device : devices()) {
             currentPlugin = getPUID(device);
-            device->onRegisterScriptObj(
+            device->onRegisterScriptService(
                 engine->global().beginNamespace(currentPlugin));
         }
         currentPlugin.clear();
@@ -3587,10 +3588,10 @@ void PluginSystem::detachPluginUi(IWingPluginBase *plugin) {
     }
 }
 
-void PluginSystem::registerEvents(IWingPlugin *plugin) {
+void PluginSystem::registerEvents(IWingPlugin *plugin,
+                                  IWingPlugin::RegisteredEvents events) {
     Q_ASSERT(plugin);
     using Event = IWingPlugin::RegisteredEvent;
-    const auto events = plugin->registeredEvents();
     for (const auto event :
          {Event::SelectionChanged, Event::CursorPositionChanged,
           Event::FileOpened, Event::FileSaved, Event::FileSwitched,
@@ -3603,13 +3604,12 @@ void PluginSystem::registerEvents(IWingPlugin *plugin) {
     }
 }
 
-void PluginSystem::registerHexContextMenu(IWingPlugin *plg) {
+void PluginSystem::registerHexContextMenu(IWingPlugin *plg, QMenu *menu) {
     if (!m_win) {
         return;
     }
 
     Q_ASSERT(plg);
-    auto menu = plg->registeredHexContextMenu();
     if (menu) {
         menu->installEventFilter(this);
         m_win->m_hexContextMenu.append(menu);
@@ -3742,35 +3742,45 @@ bool PluginSystem::loadPlugin(IWingPlugin *p, PluginInfo &meta,
         Logger::debug(tr("Plugin author:") + meta.author);
         Logger::debug(tr("Registering plugin objects..."));
 
+        PluginHostServices services(m_win != nullptr);
+        p->onRegisterHostService(services);
         if (m_win) {
-            // ensure call only once
-            registerRibbonTools(p->registeredRibbonTools(), p);
-            registerPluginDockWidgets(p);
-            registerHexContextMenu(p);
-
-            {
-                auto vieww = p->registeredEditorViewWidgets();
-                if (!vieww.isEmpty()) {
-                    if (m_win->m_initializing) {
-                        m_win->m_editorViewWidgets.insert(p, vieww);
-                    } else {
-                        m_win->registerPluginEditorWidgets(p, vieww);
-                    }
-                }
+            if (services.settingPages.contains(nullptr) ||
+                std::any_of(
+                    services.editorViewWidgets.cbegin(),
+                    services.editorViewWidgets.cend(),
+                    [](const auto &creator) { return creator.isNull(); })) {
+                throw tr("Plugin [%1] returned an empty setting page or editor "
+                         "view factory.")
+                    .arg(meta.id);
             }
 
-            registeredSettingPages(p);
+            registerRibbonTools(services.ribbonTools, p);
+            registerPluginDockWidgets(p, services.dockWidgets);
+            registerHexContextMenu(p, services.hexContextMenu);
+            const auto &views = services.editorViewWidgets;
+            if (!views.isEmpty()) {
+                if (m_win->m_initializing) {
+                    m_win->m_editorViewWidgets.insert(p, views);
+                } else {
+                    m_win->registerPluginEditorWidgets(p, views);
+                }
+            }
+            registerSettingPages(p, services.settingPages);
         }
-        registerEvents(p);
-
+        registerEvents(p, services.events);
+        return true;
     } catch (const QString &error) {
         Logger::critical(error);
-        if (pTr) {
-            pTr->deleteLater();
-        }
-        return false;
+    } catch (const std::exception &error) {
+        Logger::critical(tr("Plugin [%1] initialization failed: %2")
+                             .arg(meta.id, QString::fromUtf8(error.what())));
     }
-    return true;
+
+    if (pTr) {
+        pTr->deleteLater();
+    }
+    return false;
 }
 
 bool PluginSystem::loadPlugin(IWingDevice *p, PluginInfo &meta,
@@ -3867,12 +3877,12 @@ bool PluginSystem::loadPlugin(IWingDevice *p, PluginInfo &meta,
     return true;
 }
 
-void PluginSystem::registerPluginDockWidgets(IWingPluginBase *p) {
+void PluginSystem::registerPluginDockWidgets(
+    IWingPluginBase *p, const QList<WingDockWidgetInfo> &dockWidgets) {
     if (!m_win) {
         return;
     }
 
-    const auto dockWidgets = p->registeredDockWidgets();
     if (!dockWidgets.isEmpty()) {
         for (const auto &info : dockWidgets) {
             auto widgetName = info.widgetName.trimmed();
@@ -3976,13 +3986,13 @@ void PluginSystem::registerRibbonTools(
     }
 }
 
-void PluginSystem::registeredSettingPages(IWingPlugin *p) {
+void PluginSystem::registerSettingPages(IWingPlugin *p,
+                                        const QList<SettingPage *> &pages) {
     if (!m_win) {
         return;
     }
 
     Q_ASSERT(p);
-    const auto pages = p->registeredSettingPages();
     if (!pages.isEmpty()) {
         for (const auto &page : pages) {
             page->setProperty("__PLG__", quintptr(p));

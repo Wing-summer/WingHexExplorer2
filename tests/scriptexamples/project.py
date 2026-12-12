@@ -73,7 +73,7 @@ def main():
                 with zipfile.ZipFile(package) as archive:
                     manifest = json.loads(archive.read('bundle.json'))
                     assert manifest['kind'] == kind
-                    assert manifest['SDK'] == 22
+                    assert 'SDK' not in manifest
                     assert manifest['mode'] == mode
                     assert 'assets/LICENSE' in archive.namelist()
                     assert 'manifest.json' not in archive.namelist()

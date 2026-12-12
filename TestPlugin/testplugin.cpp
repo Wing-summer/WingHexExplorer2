@@ -20,6 +20,8 @@
 
 #include "testplugin.h"
 
+#include <utility>
+
 #include <QApplication>
 #include <QMenu>
 #include <QPainter>
@@ -46,10 +48,19 @@ bool TestPlugin::init(const std::unique_ptr<QSettings> &set) {
     // 如果你之前启动过且正常推出，这个值一定是 5
     qDebug() << v;
 
-    // 和日志与 UI 相关的接口此时可用，剩余的 API 初始化成功才可用
+    return true;
+}
+
+void TestPlugin::onRegisterHostService(HostServiceRegistrar &services) {
+    services.subscribe(packupEvent(RegisteredEvent::AppReady,
+                                   RegisteredEvent::HexEditorViewPaint));
+    if (!services.uiAvailable()) {
+        return;
+    }
+
     m_tform = createDialog(new TestForm(this));
     if (m_tform == nullptr) {
-        return false;
+        throw tr("Could not create the test dialog.");
     }
 
     m_tform->setMaximumHeight(500);
@@ -72,9 +83,9 @@ bool TestPlugin::init(const std::unique_ptr<QSettings> &set) {
 
     const QIcon btnIcon = standardIcon(WingHex::StandardIcon::Settings);
 
-    m_rtbinfo << createRibbonToolBox(
-        WingHex::WingRibbonCatagories::PLUGIN,
-        WingHex::createToolBox(tr("TestPlugin"), tb));
+    services.addRibbonToolBox(
+        createRibbonToolBox(WingHex::WingRibbonCatagories::PLUGIN,
+                            WingHex::createToolBox(tr("TestPlugin"), tb)));
 
     auto rtb = WingHex::createRibbonToolBox(QStringLiteral("TestPlugin"),
                                             tr("TestPlugin"));
@@ -92,7 +103,7 @@ bool TestPlugin::init(const std::unique_ptr<QSettings> &set) {
         }
         rtb.toolboxs.append(tbtb);
     }
-    m_rtbinfo.append(rtb);
+    services.addRibbonToolBox(rtb);
 
     m_setpages = {new TestSettingPage(QStringLiteral("Test1"),
                                       QStringLiteral("This is a Test1"), true),
@@ -100,19 +111,24 @@ bool TestPlugin::init(const std::unique_ptr<QSettings> &set) {
                                       QStringLiteral("This is a Test2"),
                                       false)};
 
+    for (auto *page : std::as_const(m_setpages)) {
+        services.addSettingPage(page);
+    }
+
     // DockWidget test
     auto lbl = new QLabel(QStringLiteral("DockTest1"));
     lbl->setAlignment(Qt::AlignCenter);
-    m_winfo << WingHex::createWingDockWidget(QStringLiteral("DockTest1"), lbl,
-                                             Qt::LeftDockWidgetArea);
+    m_dockLabel = lbl;
+    services.addDockWidget(WingHex::createWingDockWidget(
+        QStringLiteral("DockTest1"), lbl, Qt::LeftDockWidgetArea));
 
     auto ev = QSharedPointer<TestWingEditorViewWidget::Creator>::create();
-    m_evws.append(ev);
+    services.addEditorViewWidget(ev);
 
-    m_tmenu = new QMenu(QStringLiteral("TestPlugin"));
+    auto *menu = new QMenu(QStringLiteral("TestPlugin"));
     auto micon = QIcon(QStringLiteral(":/images/TestPlugin/images/device.svg"));
-    m_tmenu->setIcon(micon);
-    m_tmenu->addAction(QStringLiteral("Raise Plugin View"), this, [this]() {
+    menu->setIcon(micon);
+    menu->addAction(QStringLiteral("Raise Plugin View"), this, [this]() {
         if (m_curContext) {
             auto ws = m_curContext->currentPluginEditorWidgets();
             if (!ws.isEmpty()) {
@@ -121,17 +137,17 @@ bool TestPlugin::init(const std::unique_ptr<QSettings> &set) {
             }
         }
     });
-    m_tmenu->addSeparator();
+    menu->addSeparator();
     for (int i = 0; i < 5; ++i) {
         auto a = new QAction(
-            micon, QStringLiteral("Test - ") + QString::number(i), m_tmenu);
+            micon, QStringLiteral("Test - ") + QString::number(i), menu);
         connect(a, &QAction::triggered, this, [this, a]() {
             msgInformation(nullptr, QStringLiteral("Test"), a->text());
         });
-        m_tmenu->addAction(a);
+        menu->addAction(a);
     }
 
-    return true;
+    services.setHexContextMenu(menu);
 }
 
 void TestPlugin::unload(std::unique_ptr<QSettings> &set) {
@@ -142,12 +158,14 @@ void TestPlugin::unload(std::unique_ptr<QSettings> &set) {
         p->deleteLater();
     }
 
-    for (auto &item : m_winfo) {
-        item.widget->deleteLater();
+    if (m_dockLabel) {
+        m_dockLabel->deleteLater();
     }
 
-    m_tform->close();
-    m_tform->deleteLater();
+    if (m_tform) {
+        m_tform->close();
+        m_tform->deleteLater();
+    }
 }
 
 const QString TestPlugin::pluginName() const { return tr("TestPlugin"); }
@@ -158,26 +176,6 @@ const QString TestPlugin::pluginComment() const {
 
 QString TestPlugin::retranslate(const QString &str) {
     return QApplication::tr(str.toLatin1());
-}
-
-QList<WingHex::WingDockWidgetInfo> TestPlugin::registeredDockWidgets() const {
-    return m_winfo;
-}
-
-QMenu *TestPlugin::registeredHexContextMenu() const { return m_tmenu; }
-
-QList<WingHex::WingRibbonToolBoxInfo>
-TestPlugin::registeredRibbonTools() const {
-    return m_rtbinfo;
-}
-
-QList<WingHex::SettingPage *> TestPlugin::registeredSettingPages() const {
-    return m_setpages;
-}
-
-QList<QSharedPointer<WingHex::WingEditorViewWidget::Creator>>
-TestPlugin::registeredEditorViewWidgets() const {
-    return m_evws;
 }
 
 QVector<QColor> TestPlugin::colorTable() {
@@ -336,11 +334,6 @@ void TestPlugin::testCrash() {
     abort();
 }
 
-WingHex::IWingPlugin::RegisteredEvents TestPlugin::registeredEvents() const {
-    return packupEvent(RegisteredEvent::AppReady,
-                       RegisteredEvent::HexEditorViewPaint);
-}
-
 void TestPlugin::eventReady() {
     bool ret;
     invokeService(QStringLiteral("WingAngelAPI"), "execCode",
@@ -348,7 +341,7 @@ void TestPlugin::eventReady() {
                   QStringLiteral(R"(println("Hello, this is TestPlugin!");)"));
 }
 
-void TestPlugin::onRegisterScriptObj(WingScriptBind::ScopeBuilder scope) {
+void TestPlugin::onRegisterScriptService(WingScriptBind::ScopeBuilder scope) {
     scope.addFunction("test_a", [this] { test_a(); });
     scope.addFunction("test_b",
                       [this](const QString &value) { test_b(value); });

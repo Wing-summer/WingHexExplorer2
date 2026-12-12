@@ -1,13 +1,10 @@
 -- SPDX-License-Identifier: AGPL-3.0-only
 --!strict
 local plugin = require("@b/plugin")
-local qt = require("@b/qt")
+local hostservice = require("@s/hostservice")
+local ribbon = require("@s/ribbon")
 local host = require("@b/winghex")
 local Inspector = assert(plugin.Plugin):extend()
-
-type InspectorState = {
-    button: typeof(qt.QToolButton.new()),
-}
 
 function Inspector:plugin_name()
     return "Luau Byte Inspector"
@@ -39,23 +36,18 @@ local function summarize(bytes: string)
     return {length = #bytes, zeros = zeros, printable = printable}
 end
 
-function Inspector.init(self: InspectorState)
-    self.button = qt.QToolButton.new()
-    self.button:set_text("Inspect bytes")
-    self.button:set_icon(inspector_icon())
-    self.button:connect("clicked", function()
+function Inspector:on_register_host_service(): plugin.HostServices
+    local button = ribbon.create_tool_button("Inspect bytes", nil,
+        ribbon.create_button_options(inspector_icon()))
+    button:connect("clicked", function()
         local result = summarize("A\0B")
-        self.button:set_text(string.format("%d bytes, %d NUL", result.length, result.zeros))
+        button:set_text(string.format("%d bytes, %d NUL", result.length, result.zeros))
     end)
-    return true
-end
-
-function Inspector.registered_ribbon_tools(self: InspectorState)
-    return {{
-        category = "LuauByteInspector",
-        display_name = "Byte inspector",
-        toolboxes = {{name = "Sample", tools = {self.button}}},
-    }}
+    local services = hostservice.create()
+    hostservice.add_ribbon_toolbox(services,
+        ribbon.create_ribbon_toolbox("LuauByteInspector", "Byte inspector",
+            ribbon.create_toolbox("Sample", button)))
+    return services
 end
 
 plugin.service.export({byte_summary = function(_, bytes: string)

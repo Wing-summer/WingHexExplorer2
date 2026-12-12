@@ -30,15 +30,15 @@ class HeadlessProbe : public WingHex::IWingDevice {
                           "HeadlessDeviceProbe.json")
     Q_INTERFACES(WingHex::IWingDevice)
 public:
-    QString supportedFileExtDisplayName() const override {
+    virtual QString supportedFileExtDisplayName() const override {
         return QStringLiteral("Headless probe");
     }
 
-    WingHex::WingIODevice *onOpenFile(const QString &) override {
+    virtual WingHex::WingIODevice *onOpenFile(const QString &) override {
         return nullptr;
     }
 
-    bool onCloseFile(WingHex::WingIODevice *) override { return true; }
+    virtual bool onCloseFile(WingHex::WingIODevice *) override { return true; }
 #else
 class HeadlessProbe : public WingHex::IWingPlugin {
     Q_OBJECT
@@ -46,37 +46,35 @@ class HeadlessProbe : public WingHex::IWingPlugin {
                           "HeadlessProbe.json")
     Q_INTERFACES(WingHex::IWingPlugin)
 public:
-    RegisteredEvents registeredEvents() const override {
-        return packupEvent(RegisteredEvent::AppReady,
-                           RegisteredEvent::AppClosing);
+    virtual void
+    onRegisterHostService(HostServiceRegistrar &services) override {
+        services.subscribe(packupEvent(RegisteredEvent::AppReady,
+                                       RegisteredEvent::AppClosing));
+        if (services.uiAvailable()) {
+            record("ui");
+        }
     }
 
-    QList<WingHex::WingRibbonToolBoxInfo>
-    registeredRibbonTools() const override {
-        record("ui");
-        return {};
-    }
-
-    void eventReady() override {
+    virtual void eventReady() override {
         m_ready = true;
         record("ready");
     }
 
-    bool eventClosing() override {
+    virtual bool eventClosing() override {
         record("closing");
         return false;
     }
 #endif
 public:
-    const QString pluginName() const override {
+    virtual const QString pluginName() const override {
         return QStringLiteral("Headless probe");
     }
 
-    const QString pluginComment() const override {
+    virtual const QString pluginComment() const override {
         return QStringLiteral("Headless regression fixture");
     }
 
-    bool init(const std::unique_ptr<QSettings> &) override {
+    virtual bool init(const std::unique_ptr<QSettings> &) override {
         record("init");
         if (qEnvironmentVariableIsSet("WINGHEX_MODE_PLUGIN")) {
             return true;
@@ -92,9 +90,12 @@ public:
                QApplication::topLevelWidgets().isEmpty();
     }
 
-    void unload(std::unique_ptr<QSettings> &) override { record("unload"); }
+    virtual void unload(std::unique_ptr<QSettings> &) override {
+        record("unload");
+    }
 
-    void onRegisterScriptObj(WingScriptBind::ScopeBuilder scope) override {
+    virtual void
+    onRegisterScriptService(WingScriptBind::ScopeBuilder scope) override {
         record("register");
         if (qEnvironmentVariableIsSet(
                 "WINGHEX_HEADLESS_TEST_REGISTRATION_FAIL")) {

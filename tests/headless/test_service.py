@@ -159,7 +159,7 @@ def main():
         forever = script("forever", 'while true do end')
         input_file = script("input", 'input()')
         no_host = script("no-host", 'require("@b/host")')
-        timer = ('local c=require("@b/core"); local t=c.timer(); '
+        timer = ('local c=require("@b/core"); local t=c.timer.new(); '
                  't:set_single_shot(true); t:connect("timeout", function() %s end); t:start(10)')
         async_failure = script("async-error", timer % 'error("async failure")')
         busy_callback = script("busy-callback", timer % 'while true do end')

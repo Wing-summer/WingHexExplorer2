@@ -334,7 +334,11 @@ local Demo = plugin.Plugin:extend()
 function Demo:plugin_name() return "Development probe" end
 function Demo:plugin_comment() return "Development fixture" end
 function Demo:plugin_icon() return nil end
-function Demo:registered_events() return 1 end
+function Demo:on_register_events()
+    assert(self.ready == 0 and not self.events_registered)
+    self.events_registered = true
+    return 1
+end
 function Demo:event_ready()
     self.ready = self.ready + 1
     plugin.settings.set("ready", self.ready)
@@ -343,33 +347,28 @@ end
 function Demo:init()
     self.count = 0
     self.ready = 0
+    return true
+end
+function Demo:on_register_host_service()
+    assert(self.events_registered and not self.button)
     self.button = qt.QToolButton.new()
     self.button:set_text("Development action")
     self.button:connect("clicked", function()
         local module = require("./module")
         module.hit(self)
     end)
-    return true
-end
-function Demo:registered_ribbon_tools()
-    return {{category="DevelopmentProbe", display_name="Development probe",
-        toolboxes={{name="Probe", tools={self.button}}}}}
-end
-function Demo:registered_dock_widgets()
-    return {{id="DevelopmentPanel", name="Development panel", widget=qt.QWidget.new()}}
-end
-function Demo:registered_setting_pages()
-    return {{id="DevelopmentSettings", name="Development settings", show_in_ribbon=true,
-        widget=qt.QWidget.new()}}
-end
-function Demo:registered_editor_view_widgets()
-    return {{id="DevelopmentView", name="Development view",
-        create=function() return {widget=qt.QWidget.new()} end}}
-end
-function Demo:registered_hex_context_menu()
     local menu = qt.QMenu.new()
     menu:set_title("Development menu")
-    return menu
+    return {
+        ribbon_tools = {{category="DevelopmentProbe", display_name="Development probe",
+            toolboxes={{name="Probe", tools={self.button}}}}},
+        dock_widgets = {{id="DevelopmentPanel", name="Development panel", widget=qt.QWidget.new()}},
+        setting_pages = {{id="DevelopmentSettings", name="Development settings", show_in_ribbon=true,
+            widget=qt.QWidget.new()}},
+        editor_view_widgets = {{id="DevelopmentView", name="Development view",
+            create=function() return {widget=qt.QWidget.new()} end}},
+        hex_context_menu = menu,
+    }
 end
 plugin.service.export({
     count = function(self) return self.count end,

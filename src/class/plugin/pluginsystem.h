@@ -26,6 +26,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
+#include <QMenu>
 #include <QObject>
 #include <QPointer>
 #include <QQueue>
@@ -39,6 +40,7 @@
 #include "QWingRibbon/ribbontabcontent.h"
 #include "WingPlugin/iwingdevice.h"
 #include "WingPlugin/iwingplugin.h"
+#include "WingPlugin/settingpage.h"
 #include "WingPlugin/wingplugincalls_p.h"
 
 #include "control/editorview.h"
@@ -146,7 +148,7 @@ public:
 
     void loadAllPlugins();
     void destory();
-    bool doneRegisterScriptObj();
+    bool doneRegisterScriptService();
 
 public:
     ScriptPluginResult
@@ -238,9 +240,10 @@ private:
     void printErrorSummary(const QList<BlockInfo> &info);
 
 private:
-    void registerEvents(IWingPlugin *plg);
+    void registerEvents(IWingPlugin *plugin,
+                        IWingPlugin::RegisteredEvents events);
 
-    void registerHexContextMenu(IWingPlugin *plg);
+    void registerHexContextMenu(IWingPlugin *plugin, QMenu *menu);
 
     void applyFunctionTables(QObject *plg);
     void cleanUpPluginHandles(IWingPlugin *plg);
@@ -277,8 +280,11 @@ private:
 private:
     void registerRibbonTools(const QList<WingRibbonToolBoxInfo> &tools,
                              IWingPluginBase *owner);
-    void registeredSettingPages(IWingPlugin *p);
-    void registerPluginDockWidgets(IWingPluginBase *p);
+    void registerSettingPages(IWingPlugin *plugin,
+                              const QList<SettingPage *> &pages);
+    void
+    registerPluginDockWidgets(IWingPluginBase *plugin,
+                              const QList<WingDockWidgetInfo> &dockWidgets);
     void detachPluginUi(IWingPluginBase *plugin);
 
 public:

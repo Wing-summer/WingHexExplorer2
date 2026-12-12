@@ -53,9 +53,9 @@
       "synchronous": true
     },
     {
-      "name": "registered_events",
+      "name": "on_register_events",
       "arguments": [],
-      "returns": "number",
+      "returns": "number?",
       "required": false,
       "device_only": false,
       "synchronous": true,
@@ -120,45 +120,9 @@
       "ordinary_only": true
     },
     {
-      "name": "registered_hex_context_menu",
+      "name": "on_register_host_service",
       "arguments": [],
-      "returns": "_qt_QMenu?",
-      "required": false,
-      "device_only": false,
-      "synchronous": true,
-      "ordinary_only": true
-    },
-    {
-      "name": "registered_ribbon_tools",
-      "arguments": [],
-      "returns": "{WingRibbonDescription}",
-      "required": false,
-      "device_only": false,
-      "synchronous": true,
-      "ordinary_only": true
-    },
-    {
-      "name": "registered_dock_widgets",
-      "arguments": [],
-      "returns": "{WingDockDescription}",
-      "required": false,
-      "device_only": false,
-      "synchronous": true,
-      "ordinary_only": true
-    },
-    {
-      "name": "registered_setting_pages",
-      "arguments": [],
-      "returns": "{WingSettingDescription}",
-      "required": false,
-      "device_only": false,
-      "synchronous": true,
-      "ordinary_only": true
-    },
-    {
-      "name": "registered_editor_view_widgets",
-      "arguments": [],
-      "returns": "{WingViewFactory}",
+      "returns": "HostServices?",
       "required": false,
       "device_only": false,
       "synchronous": true,

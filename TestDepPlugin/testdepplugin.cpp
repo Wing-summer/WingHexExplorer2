@@ -53,6 +53,6 @@ void TestDepPlugin::eventReady() {
     });
 }
 
-WingHex::IWingPlugin::RegisteredEvents TestDepPlugin::registeredEvents() const {
-    return WingHex::IWingPlugin::RegisteredEvent::AppReady;
+void TestDepPlugin::onRegisterHostService(HostServiceRegistrar &services) {
+    services.subscribe(RegisteredEvent::AppReady);
 }

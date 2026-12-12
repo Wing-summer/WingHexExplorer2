@@ -1,6 +1,6 @@
 {
   "Id": "HeadlessProbe",
-  "SDK": 22,
+  "SDK": 23,
   "Version": "1.0.0",
   "Vendor": "WingCloudStudio",
   "Dependencies": [],

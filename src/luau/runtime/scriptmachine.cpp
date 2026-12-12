@@ -416,7 +416,7 @@ void ScriptMachine::registerPluginNamespace(WingHex::IWingPluginBase *plugin,
                                             const QString &id) {
     m_bindings->registerNamespace(id,
                                   [plugin](WingScriptBind::ScopeBuilder scope) {
-                                      plugin->onRegisterScriptObj(scope);
+                                      plugin->onRegisterScriptService(scope);
                                   });
     if (m_runtimeOptions.languageServer) {
         LuauLanguageServer::instance().setDevelopmentDefinitions(

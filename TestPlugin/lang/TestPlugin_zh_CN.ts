@@ -269,30 +269,35 @@
 <context>
     <name>TestPlugin</name>
     <message>
-        <location filename="../testplugin.cpp" line="65"/>
+        <location filename="../testplugin.cpp" line="63"/>
+        <source>Could not create the test dialog.</source>
+        <translation>无法创建测试对话框。</translation>
+    </message>
+    <message>
+        <location filename="../testplugin.cpp" line="76"/>
         <source>Test</source>
         <translation>测试</translation>
     </message>
     <message>
-        <location filename="../testplugin.cpp" line="77"/>
-        <location filename="../testplugin.cpp" line="80"/>
-        <location filename="../testplugin.cpp" line="83"/>
-        <location filename="../testplugin.cpp" line="153"/>
+        <location filename="../testplugin.cpp" line="88"/>
+        <location filename="../testplugin.cpp" line="91"/>
+        <location filename="../testplugin.cpp" line="94"/>
+        <location filename="../testplugin.cpp" line="171"/>
         <source>TestPlugin</source>
         <translation>测试插件</translation>
     </message>
     <message>
-        <location filename="../testplugin.cpp" line="87"/>
+        <location filename="../testplugin.cpp" line="98"/>
         <source>Button - </source>
         <translation>按钮 - </translation>
     </message>
     <message>
-        <location filename="../testplugin.cpp" line="90"/>
+        <location filename="../testplugin.cpp" line="101"/>
         <source>Click</source>
         <translation>点击</translation>
     </message>
     <message>
-        <location filename="../testplugin.cpp" line="156"/>
+        <location filename="../testplugin.cpp" line="174"/>
         <source>A Test Plugin for WingHexExplorer2.</source>
         <translation>一个用来测试羽云十六进制浏览器2的插件</translation>
     </message>

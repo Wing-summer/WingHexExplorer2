@@ -59,16 +59,16 @@ plugin.service.export({
 
 Services may be exported during entry execution or initialization, and freeze afterwards. Existing service invocation routes dispatch to script services. Qt value conversion transfers arguments and results without sharing LuaRef objects; WingLuauQt conversion limits and cycle checks remain in force. Unsupported userdata fails explicitly.
 
-UI 对象通过 WingLuauQt 创建。注册回调的描述结构如下；方法名和对象访问使用生成器的 snake_case 规则。
+普通插件的 `init` 成功后，宿主调用 `on_register_events` 取得事件掩码。仅在有主窗口时，宿主才调用 `on_register_host_service` 取得 UI 描述。两个回调都可省略，每次加载各自最多调用一次，均不可 yield。将插件专用控件的构造放在 UI 回调里。只有事件订阅的插件可以省略整个 UI 回调。
 
-Create UI objects through WingLuauQt. Registration callbacks use these description shapes:
+After a successful `init`, the host calls `on_register_events` for the event mask. It requests UI descriptions through `on_register_host_service` only when a main window is available. Both callbacks are optional, synchronous and called at most once per load. Construct plugin controls in the UI callback. Event-only plugins can omit it.
 
-- `registered_ribbon_tools`: `{category, display_name, toolboxes = {{name, tools = {QToolButton, ...}}}}` 的列表 / a list of category/toolbox descriptions.
-- `registered_dock_widgets`: `{id, name, widget, area}` 的列表 / a list of dock descriptions.
-- `registered_hex_context_menu`: QMenu 或 nil / a QMenu or nil.
-- `registered_setting_pages` 返回设置页描述列表。可选的 `icon` 提供页面图标，`show_in_ribbon = true` 在 Ribbon 设置入口中显示该页。页面支持 `restore`、`discard`、`contain_unsaved_changes` 和 `highlight_unsaved_change`。 / Returns setting-page descriptions. Optional `icon` supplies the page icon, and `show_in_ribbon = true` includes the page in the Ribbon settings menu. The same restore, discard, dirty-state, and highlight callbacks apply.
-- `registered_editor_view_widgets` 返回 `{id, name, create, icon?}` 列表。`create(self, source?)` 返回新视图状态 `{widget, modified_document?, load_state?, save_state?, has_unsaved_state?, set_saved?, toggled?, on_closing?, on_work_space_notify?}`。克隆时 `source` 是原视图状态，可用于共享文本等数据。设置 `modified_document` 后，宿主在该 QTextDocument 的修改状态改变时刷新编辑器的未保存标记。
-- `registered_editor_view_widgets` returns a list of `{id, name, create, icon?}`. `create(self, source?)` returns a fresh view state with the fields above. When cloning, `source` is the original view state and can supply shared data such as a text document. Set `modified_document` to refresh the editor's unsaved marker when that QTextDocument's modification state changes.
+- `ribbon_tools`: `{category, display_name, toolboxes = {{name, tools = {QToolButton, ...}}}}` 的列表 / a list of category/toolbox descriptions.
+- `dock_widgets`: `{id, name, widget, area}` 的列表 / a list of dock descriptions.
+- `hex_context_menu`: QMenu 或 nil / a QMenu or nil.
+- `setting_pages` 返回设置页描述列表。可选的 `icon` 提供页面图标，`show_in_ribbon = true` 在 Ribbon 设置入口中显示该页。页面支持 `restore`、`discard`、`contain_unsaved_changes` 和 `highlight_unsaved_change`。 / Returns setting-page descriptions. Optional `icon` supplies the page icon, and `show_in_ribbon = true` includes the page in the Ribbon settings menu. The same restore, discard, dirty-state, and highlight callbacks apply.
+- `editor_view_widgets` 返回 `{id, name, create, icon?}` 列表。`create(self, source?)` 返回新视图状态 `{widget, modified_document?, load_state?, save_state?, has_unsaved_state?, set_saved?, toggled?, on_closing?, on_work_space_notify?}`。克隆时 `source` 是原视图状态，可用于共享文本等数据。设置 `modified_document` 后，宿主在该 QTextDocument 的修改状态改变时刷新编辑器的未保存标记。
+- `editor_view_widgets` returns a list of `{id, name, create, icon?}`. `create(self, source?)` returns a fresh view state with the fields above. When cloning, `source` is the original view state and can supply shared data such as a text document. Set `modified_document` to refresh the editor's unsaved marker when that QTextDocument's modification state changes.
 
 从 `qt.Qt` 按枚举类型选取 Qt 常量。用 `bit32.bor` 组合标志。
 文本编辑器的 `document()` 返回 `QTextDocument`，可直接读取和更新修改状态。
@@ -95,26 +95,36 @@ end
 Use `@s/ribbon` to create tabs, groups, and buttons. Use `ribbon.Category` for built-in tabs. Pass a stable ID and display name for a custom tab. Button options support standard icons, tooltips, and shortcuts. Button creation requires a GUI.
 
 ```luau
+local hostservice = require("@s/hostservice")
 local ribbon = require("@s/ribbon")
 
-function P:registered_ribbon_tools()
+function P:on_register_events()
+    return hostservice.events(hostservice.Event.AppReady, hostservice.Event.AppClosing)
+end
+
+function P:on_register_host_service(): plugin.HostServices
     local button = ribbon.create_tool_button("Inspect", function()
         self:inspect()
     end)
-    return {
+    local services = hostservice.create()
+    hostservice.add_ribbon_toolbox(services,
         ribbon.create_ribbon_toolbox(ribbon.Category.Plugin,
-            ribbon.create_toolbox("Inspection", button)),
-    }
+            ribbon.create_toolbox("Inspection", button)))
+    return services
 end
 ```
+
+用 `hostservice.create()` 创建描述，依次调用 `add_ribbon_toolbox`、`add_dock_widget`、`set_hex_context_menu`、`add_setting_page` 或 `add_editor_view_widget`。按需使用 `ribbon.create_button_options(icon?, tooltip?, shortcut?)`、`hostservice.create_setting_page(id, name, widget)` 和 `editorview.create_view_state(widget, document?)`，在返回的对象上设置回调。完整示例见[字节摘要插件](../examples/luau-project/plugin/main.luau)。
+
+Start with `hostservice.create()`. Add UI items individually using the helpers above. Use `ribbon.create_button_options`, `hostservice.create_setting_page` and `editorview.create_view_state` to construct typed descriptions, then assign optional callbacks as shown in the [byte summary plugin](../examples/luau-project/plugin/main.luau).
 
 使用 `@s/dock` 的 `create_dock_widget(id, label, widget, area)` 创建停靠窗口描述，也可省略 `label`。使用 `dock.Area` 选择位置。`@s/url` 提供 `file_url`、`device_url` 和 `workspace_url`，返回可直接传给宿主 API 的 `QUrl`。
 
 Use `@s/dock` to create dock descriptions with `create_dock_widget(id, label, widget, area)`. The label is optional. Use `dock.Area` to choose a location. The `@s/url` functions `file_url`, `device_url`, and `workspace_url` return `QUrl` values for host APIs.
 
-使用 `@s/editorview` 的 `create_editor_view_widget(id, name, create, icon?)` 创建编辑器视图工厂，在 `registered_editor_view_widgets` 中返回工厂列表。
+使用 `@s/editorview` 的 `create_editor_view_widget(id, name, create, icon?)` 创建编辑器视图工厂，在 `editor_view_widgets` 中返回工厂列表。
 
-Use `create_editor_view_widget(id, name, create, icon?)` from `@s/editorview` to create a factory and return it in the `registered_editor_view_widgets` list.
+Use `create_editor_view_widget(id, name, create, icon?)` from `@s/editorview` to create a factory and return it in the `editor_view_widgets` list.
 
 绘制回调得到作用域受限的 PaintContext 和借用控件，提供 draw_text、draw_line、fill_rect、set_pen；PaintContext 在回调结束后失效。不得复用同一 QWidget 作为多个编辑器视图的内容。
 

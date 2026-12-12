@@ -6,6 +6,7 @@ local qt = require("@b/qt")
 local host = require("@b/winghex")
 local ribbon = require("@s/ribbon")
 local dock = require("@s/dock")
+local hostservice = require("@s/hostservice")
 local editorview = require("@s/editorview")
 local summary = require("./lib/summary")
 local inspector = require("./lib/inspector")
@@ -46,42 +47,40 @@ end
 function Demo.init(self: DemoState)
     self.clicks = 0
     self.ready = false
+    return true
+end
+
+local function create_tools(self: DemoState)
     self.status = qt.QLabel.new(tr("Inspect a sample from the Ribbon"))
     self.inspector = inspector.create(sample)
     self.button = ribbon.create_tool_button(tr("Inspect sample"), function()
         inspect_clicked(self)
-    end, {
-        icon = host.StandardIcon.Plugin,
-        tooltip = tr("Open the byte inspector"),
-        shortcut = "Ctrl+Alt+I",
-    })
+    end, ribbon.create_button_options(host.StandardIcon.Plugin,
+        tr("Open the byte inspector"), "Ctrl+Alt+I"))
     self.button:set_object_name("LuauSummaryInspect")
-    return true
 end
 
 function Demo.unload(self: DemoState)
-    self.inspector.window:close()
+    if self.inspector then
+        self.inspector.window:close()
+    end
 end
 
-function Demo.registered_ribbon_tools(self: DemoState)
+local function add_ribbon_tools(services: plugin.HostServices, self: DemoState)
     local read = ribbon.create_tool_button(tr("Inspect document"), function()
         inspect_document(self)
-    end, {
-        icon = host.StandardIcon.OpenFile,
-    })
+    end, ribbon.create_button_options(host.StandardIcon.OpenFile))
     local summary_tools = ribbon.create_toolbox(tr("Summary"), self.button)
     local document_tools = ribbon.create_toolbox(tr("Document"), read)
-    return {
-        ribbon.create_ribbon_toolbox(ribbon.Category.Plugin, summary_tools),
-        ribbon.create_ribbon_toolbox("LuauProjectExample", tr("Byte summary"), document_tools),
-    }
+    hostservice.add_ribbon_toolbox(services,
+        ribbon.create_ribbon_toolbox(ribbon.Category.Plugin, summary_tools))
+    hostservice.add_ribbon_toolbox(services,
+        ribbon.create_ribbon_toolbox("LuauProjectExample", tr("Byte summary"), document_tools))
 end
 
-local AppReady = 1
-local HexEditorViewPaint = 2 ^ 10
-
-function Demo:registered_events()
-    return bit32.bor(AppReady, HexEditorViewPaint)
+function Demo:on_register_events()
+    local event = hostservice.Event
+    return hostservice.events(event.AppReady, event.HexEditorViewPaint)
 end
 
 function Demo.event_ready(self: DemoState)
@@ -91,13 +90,7 @@ function Demo.event_ready(self: DemoState)
     end
 end
 
-function Demo.registered_dock_widgets(self: DemoState)
-    return {
-        dock.create_dock_widget("LuauSummaryDock", tr("Byte summary"), self.status, dock.Area.Left),
-    }
-end
-
-function Demo.registered_hex_context_menu(self: DemoState)
+local function hex_context_menu(self: DemoState)
     local menu = qt.QMenu.new()
     menu:set_title(tr("Byte summary"))
     menu:add_action(tr("Inspect document")):connect("triggered", function()
@@ -130,28 +123,18 @@ local function setting_page(id: string, name: string, label: string, key: string
         plugin.settings.set(key, option:is_checked())
     end)
     option:set_checked(stored())
-    return {
-        id = id,
-        name = tr(name),
-        icon = host.standard_icon(host.StandardIcon.Settings),
-        show_in_ribbon = in_ribbon,
-        widget = widget,
-        restore = restore,
-        discard = restore,
-        contain_unsaved_changes = function(_page: plugin.WingSettingDescription)
-            return option:is_checked() ~= stored()
-        end,
-        highlight_unsaved_change = function(_page: plugin.WingSettingDescription)
-            option:set_focus()
-        end,
-    }
-end
-
-function Demo:registered_setting_pages()
-    return {
-        setting_page("LuauSummarySettings", "Byte summary", "Show a label in the hex editor", "mark_editor", false, true),
-        setting_page("LuauSummaryNotifications", "Notifications", "Log when the app is ready", "log_ready", true, false),
-    }
+    local page = hostservice.create_setting_page(id, tr(name), widget)
+    page.icon = host.standard_icon(host.StandardIcon.Settings)
+    page.show_in_ribbon = in_ribbon
+    page.restore = restore
+    page.discard = restore
+    page.contain_unsaved_changes = function(_page: plugin.WingSettingDescription)
+        return option:is_checked() ~= stored()
+    end
+    page.highlight_unsaved_change = function(_page: plugin.WingSettingDescription)
+        option:set_focus()
+    end
+    return page
 end
 
 local function create_summary_view(_factory: plugin.WingViewFactory): (plugin.WingViewState)
@@ -165,37 +148,46 @@ local function create_summary_view(_factory: plugin.WingViewFactory): (plugin.Wi
     local description = qt.QLabel.new("")
     layout:add_widget(description)
     local saved = ustring("")
-    return {
-        widget = widget,
-        load_state = function(_state: plugin.WingViewState, data: string | bytearray)
-            saved = ustring(if type(data) == "string" then data else data:to_std_string())
-            notes:set_text(saved)
-        end,
-        save_state = function(_state: plugin.WingViewState)
-            return notes:text():to_bytearray()
-        end,
-        has_unsaved_state = function(_state: plugin.WingViewState)
-            return not notes:text():equals(saved)
-        end,
-        set_saved = function(_state: plugin.WingViewState)
-            saved = notes:text()
-        end,
-        on_work_space_notify = function(_state: plugin.WingViewState, workspace: boolean)
-            notes:set_placeholder_text(tr(if workspace then "Workspace notes" else "Notes"))
-        end,
-        toggled = function(_state: plugin.WingViewState, visible: boolean)
-            if visible then
-                description:set_text(inspector.describe(plugin.reader.read_bytes(0, 16)))
-            end
-        end,
-    }
+    local state = editorview.create_view_state(widget)
+    state.load_state = function(_state: plugin.WingViewState, data: string | bytearray)
+        saved = ustring(if type(data) == "string" then data else data:to_std_string())
+        notes:set_text(saved)
+    end
+    state.save_state = function(_state: plugin.WingViewState)
+        return notes:text():to_bytearray()
+    end
+    state.has_unsaved_state = function(_state: plugin.WingViewState)
+        return not notes:text():equals(saved)
+    end
+    state.set_saved = function(_state: plugin.WingViewState)
+        saved = notes:text()
+    end
+    state.on_work_space_notify = function(_state: plugin.WingViewState, workspace: boolean)
+        notes:set_placeholder_text(tr(if workspace then "Workspace notes" else "Notes"))
+    end
+    state.toggled = function(_state: plugin.WingViewState, visible: boolean)
+        if visible then
+            description:set_text(inspector.describe(plugin.reader.read_bytes(0, 16)))
+        end
+    end
+    return state
 end
 
-function Demo.registered_editor_view_widgets(_self: DemoState): ({plugin.WingViewFactory})
-    return {
+function Demo.on_register_host_service(self: DemoState): plugin.HostServices
+    create_tools(self)
+    local services = hostservice.create()
+    add_ribbon_tools(services, self)
+    hostservice.add_dock_widget(services,
+        dock.create_dock_widget("LuauSummaryDock", tr("Byte summary"), self.status, dock.Area.Left))
+    hostservice.set_hex_context_menu(services, hex_context_menu(self))
+    hostservice.add_setting_page(services,
+        setting_page("LuauSummarySettings", "Byte summary", "Show a label in the hex editor", "mark_editor", false, true))
+    hostservice.add_setting_page(services,
+        setting_page("LuauSummaryNotifications", "Notifications", "Log when the app is ready", "log_ready", true, false))
+    hostservice.add_editor_view_widget(services,
         editorview.create_editor_view_widget("LuauSummaryView", tr("Byte summary"),
-            create_summary_view, host.standard_icon(host.StandardIcon.Plugin)),
-    }
+            create_summary_view, host.standard_icon(host.StandardIcon.Plugin)))
+    return services
 end
 
 function Demo:on_paint_hex_editor_view(painter)

@@ -17,12 +17,15 @@
 
 #include "scriptplugin.h"
 
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
 #include <QMenu>
 #include <QPainter>
 #include <QToolButton>
 
 #include "WingPlugin/hexeditorcontext.h"
-#include "WingPlugin/settingpage.h"
 #include "qtluau/value_conversion.hpp"
 #include "qtluau/widget_wrappers.hpp"
 
@@ -53,12 +56,28 @@ const QList<luabridge::LuaRef> entries(const luabridge::LuaRef &array) {
     if (array.isNil()) {
         return result;
     }
-    if (!array.isTable() || array.length() > 4096) {
-        throw std::runtime_error("Invalid plugin description list");
+    constexpr int maxEntries = 4096;
+    if (!array.isTable()) {
+        throw std::runtime_error("Expected a list");
     }
-    for (int i = 1; i <= array.length(); ++i) {
-        luabridge::LuaRef item = array[i];
+    const auto count = array.length();
+    if (count > maxEntries) {
+        throw std::runtime_error("Plugin description list is too long");
+    }
+    result.reserve(count);
+    for (int i = 1; i <= count; ++i) {
+        const auto item = array.rawget(i);
+        if (item.isNil()) {
+            throw std::runtime_error("Expected a dense list");
+        }
         result.append(item);
+    }
+    int keys = 0;
+    for (luabridge::Iterator it(array); !it.isNil(); ++it) {
+        if (++keys > count) {
+            throw std::runtime_error(
+                "Unexpected key in plugin description list");
+        }
     }
     return result;
 }
@@ -88,22 +107,7 @@ ScriptPluginResult ScriptPlugin::prepare(LuauDebugger *debugger) {
 }
 
 bool ScriptPlugin::init(const std::unique_ptr<QSettings> &settings) {
-    if (!m_runtime->initialize(settings.get())) {
-        return false;
-    }
-    try {
-        m_ribbon = registeredRibbonTools();
-        m_docks = registeredDockWidgets();
-        m_menu = registeredHexContextMenu();
-        m_pages = registeredSettingPages();
-        m_views = registeredEditorViewWidgets();
-        m_registered = true;
-        return m_runtime->active();
-    } catch (const std::exception &error) {
-        m_runtime->fail(QString::fromUtf8(error.what()));
-        m_runtime->stop();
-        return false;
-    }
+    return m_runtime->initialize(settings.get());
 }
 
 void ScriptPlugin::unload(std::unique_ptr<QSettings> &) { m_runtime->stop(); }
@@ -121,17 +125,34 @@ QString ScriptPlugin::retranslate(const QString &value) {
     return translated ? *translated : value;
 }
 
-ScriptPlugin::RegisteredEvents ScriptPlugin::registeredEvents() const {
-    const auto result = m_runtime->call("registered_events");
-    if (result.isNil()) {
-        return {};
+void ScriptPlugin::onRegisterHostService(HostServiceRegistrar &services) {
+    const auto events = m_runtime->call("on_register_events");
+    if (!events.isNil()) {
+        const auto mask = events.cast<double>();
+        if (!events.isNumber() || !mask || !std::isfinite(*mask) || *mask < 0 ||
+            *mask > std::numeric_limits<uint>::max() ||
+            std::trunc(*mask) != *mask) {
+            m_runtime->fail(QStringLiteral("Invalid on_register_events mask"));
+        } else {
+            services.subscribe(
+                RegisteredEvents::fromInt(static_cast<uint>(*mask)));
+        }
     }
-    const auto mask = result.cast<unsigned int>();
-    if (!mask) {
-        m_runtime->fail(QStringLiteral("Invalid registered event mask"));
-        return {};
+    if (m_runtime->active() && services.uiAvailable()) {
+        const auto ui = m_runtime->call("on_register_host_service");
+        if (m_runtime->active() && !ui.isNil()) {
+            try {
+                collectUi(services, ui);
+            } catch (const std::exception &error) {
+                m_runtime->fail(QStringLiteral("on_register_host_service: %1")
+                                    .arg(QString::fromUtf8(error.what())));
+            }
+        }
     }
-    return RegisteredEvents::fromInt(int(*mask));
+    if (!m_runtime->active()) {
+        m_runtime->stop();
+        throw m_runtime->error();
+    }
 }
 
 void ScriptPlugin::eventReady() { m_runtime->enqueueEvent("event_ready"); }
@@ -166,101 +187,107 @@ void ScriptPlugin::eventPluginFile(PluginFileEvent event, FileType type,
          qtluau::qtToLua(m_runtime->state(), oldUrl)});
 }
 
-QMenu *ScriptPlugin::registeredHexContextMenu() const {
-    if (m_registered) {
-        return m_menu;
+void ScriptPlugin::collectUi(HostServiceRegistrar &services,
+                             const luabridge::LuaRef &ui) {
+    if (!ui.isTable()) {
+        throw std::runtime_error("Expected a host services table");
     }
-    const auto result = m_runtime->call("registered_hex_context_menu");
-    if (result.isNil()) {
-        return nullptr;
-    }
-    if (auto *menu = qobject_cast<QMenu *>(
-            ScriptPluginValue::widget(*m_runtime, result))) {
-        return menu;
-    }
-    m_runtime->fail(QStringLiteral("Context menu must be a QMenu"));
-    return nullptr;
-}
-
-QList<WingHex::WingRibbonToolBoxInfo>
-ScriptPlugin::registeredRibbonTools() const {
-    if (m_registered) {
-        return m_ribbon;
-    }
-    QList<WingHex::WingRibbonToolBoxInfo> result;
-    for (const auto &description :
-         entries(m_runtime->call("registered_ribbon_tools"))) {
-        WingHex::WingRibbonToolBoxInfo item;
-        item.catagory =
-            ScriptPluginValue::stringField(*m_runtime, description, "category");
-        item.displayName = ScriptPluginValue::stringField(
-            *m_runtime, description, "display_name");
-        for (const auto &box :
-             entries(m_runtime->field(description, "toolboxes"))) {
-            WingHex::WingRibbonToolBoxInfo::Toolbox toolbox;
-            toolbox.name =
-                ScriptPluginValue::stringField(*m_runtime, box, "name");
-            for (const auto &tool : entries(m_runtime->field(box, "tools"))) {
-                auto *button = qobject_cast<QToolButton *>(
-                    ScriptPluginValue::widget(*m_runtime, tool));
-                if (!button) {
-                    throw std::runtime_error(
-                        "Ribbon tool must be a QToolButton");
-                }
-                toolbox.tools.append(button);
-            }
-            item.toolboxs.append(toolbox);
+    for (luabridge::Iterator it(ui); !it.isNil(); ++it) {
+        const auto key = it.key();
+        if (!key.isString()) {
+            throw std::runtime_error("Expected a host service field name");
         }
-        result.append(item);
+        const auto field = qtluau::qtFromLua<QString>(key);
+        const auto value = it.value();
+        try {
+            if (field == QStringLiteral("hex_context_menu")) {
+                auto *menu = qobject_cast<QMenu *>(
+                    ScriptPluginValue::widget(*m_runtime, value));
+                if (!menu) {
+                    throw std::runtime_error("Expected a QMenu");
+                }
+                services.setHexContextMenu(menu);
+            } else if (field == QStringLiteral("ribbon_tools")) {
+                for (const auto &item : entries(value)) {
+                    services.addRibbonToolBox(ribbonTool(item));
+                }
+            } else if (field == QStringLiteral("dock_widgets")) {
+                for (const auto &item : entries(value)) {
+                    services.addDockWidget(dockWidget(item));
+                }
+            } else if (field == QStringLiteral("setting_pages")) {
+                for (const auto &item : entries(value)) {
+                    services.addSettingPage(
+                        new ScriptSettingPage(m_runtime, item));
+                }
+            } else if (field == QStringLiteral("editor_view_widgets")) {
+                for (const auto &item : entries(value)) {
+                    if (!m_runtime->field(item, "create").isFunction()) {
+                        throw std::runtime_error("Expected a create function");
+                    }
+                    services.addEditorViewWidget(
+                        QSharedPointer<ScriptViewCreator>::create(m_runtime,
+                                                                  item));
+                }
+            } else {
+                throw std::runtime_error("Unknown host service field");
+            }
+        } catch (const std::exception &error) {
+            throw std::runtime_error(
+                QStringLiteral("%1: %2")
+                    .arg(field, QString::fromUtf8(error.what()))
+                    .toStdString());
+        }
     }
-    return result;
 }
 
-QList<WingHex::WingDockWidgetInfo> ScriptPlugin::registeredDockWidgets() const {
-    if (m_registered) {
-        return m_docks;
+WingHex::WingRibbonToolBoxInfo
+ScriptPlugin::ribbonTool(const luabridge::LuaRef &description) {
+    WingHex::WingRibbonToolBoxInfo item;
+    item.catagory =
+        ScriptPluginValue::stringField(*m_runtime, description, "category");
+    item.displayName =
+        ScriptPluginValue::stringField(*m_runtime, description, "display_name");
+    for (const auto &box :
+         entries(m_runtime->field(description, "toolboxes"))) {
+        WingHex::WingRibbonToolBoxInfo::Toolbox toolbox;
+        toolbox.name = ScriptPluginValue::stringField(*m_runtime, box, "name");
+        for (const auto &tool : entries(m_runtime->field(box, "tools"))) {
+            auto *button = qobject_cast<QToolButton *>(
+                ScriptPluginValue::widget(*m_runtime, tool));
+            if (!button) {
+                throw std::runtime_error("Ribbon tool must be a QToolButton");
+            }
+            toolbox.tools.append(button);
+        }
+        item.toolboxs.append(toolbox);
     }
-    QList<WingHex::WingDockWidgetInfo> result;
-    for (const auto &description :
-         entries(m_runtime->call("registered_dock_widgets"))) {
-        WingHex::WingDockWidgetInfo item;
-        item.widgetName =
-            ScriptPluginValue::stringField(*m_runtime, description, "id");
-        item.displayName =
-            ScriptPluginValue::stringField(*m_runtime, description, "name");
-        item.widget = ScriptPluginValue::widget(
-            *m_runtime, m_runtime->field(description, "widget"));
-        const auto area = m_runtime->field(description, "area").cast<int>();
-        item.area = area ? Qt::DockWidgetArea(*area) : Qt::NoDockWidgetArea;
-        result.append(item);
-    }
-    return result;
+    return item;
 }
 
-QList<WingHex::SettingPage *> ScriptPlugin::registeredSettingPages() const {
-    if (m_registered) {
-        return m_pages;
+WingHex::WingDockWidgetInfo
+ScriptPlugin::dockWidget(const luabridge::LuaRef &description) {
+    WingHex::WingDockWidgetInfo item;
+    item.widgetName =
+        ScriptPluginValue::stringField(*m_runtime, description, "id");
+    item.displayName =
+        ScriptPluginValue::stringField(*m_runtime, description, "name");
+    item.widget = ScriptPluginValue::widget(
+        *m_runtime, m_runtime->field(description, "widget"));
+    const auto area = m_runtime->field(description, "area");
+    if (!area.isNil()) {
+        const auto number = area.cast<int>();
+        if (!number || (*number != Qt::NoDockWidgetArea &&
+                        *number != Qt::LeftDockWidgetArea &&
+                        *number != Qt::RightDockWidgetArea &&
+                        *number != Qt::TopDockWidgetArea &&
+                        *number != Qt::BottomDockWidgetArea &&
+                        *number != Qt::DockWidgetArea_Mask)) {
+            throw std::runtime_error("Invalid dock area");
+        }
+        item.area = static_cast<Qt::DockWidgetArea>(*number);
     }
-    QList<WingHex::SettingPage *> result;
-    for (const auto &description :
-         entries(m_runtime->call("registered_setting_pages"))) {
-        result.append(new ScriptSettingPage(m_runtime, description));
-    }
-    return result;
-}
-
-QList<QSharedPointer<WingHex::WingEditorViewWidget::Creator>>
-ScriptPlugin::registeredEditorViewWidgets() const {
-    if (m_registered) {
-        return m_views;
-    }
-    QList<QSharedPointer<WingHex::WingEditorViewWidget::Creator>> result;
-    for (const auto &description :
-         entries(m_runtime->call("registered_editor_view_widgets"))) {
-        result.append(
-            QSharedPointer<ScriptViewCreator>::create(m_runtime, description));
-    }
-    return result;
+    return item;
 }
 
 void ScriptPlugin::onPaintHexEditorView(QPainter *painter, QWidget *target,
@@ -461,11 +488,11 @@ ScriptPluginRuntime *scriptPluginRuntime(const QObject *object) {
     return nullptr;
 }
 
-void ScriptPlugin::onRegisterScriptObj(WingScriptBind::ScopeBuilder scope) {
+void ScriptPlugin::onRegisterScriptService(WingScriptBind::ScopeBuilder scope) {
     m_runtime->registerDefinitions(scope);
 }
 
-void ScriptDevicePlugin::onRegisterScriptObj(
+void ScriptDevicePlugin::onRegisterScriptService(
     WingScriptBind::ScopeBuilder scope) {
     m_runtime->registerDefinitions(scope);
 }

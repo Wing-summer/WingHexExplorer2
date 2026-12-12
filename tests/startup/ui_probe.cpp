@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <cstdio>
 #include <functional>
+#include <utility>
 
 #include <QApplication>
 #include <QDialog>
@@ -8,6 +9,7 @@
 #include <QSplitter>
 #include <QTimer>
 
+#include "class/plugin/pluginhostservices.h"
 #include "class/plugin/pluginsystem.h"
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
@@ -19,7 +21,10 @@
 class PluginDocumentHostProbe {
 public:
     static void registerPages(WingHex::IWingPlugin *plugin) {
-        PluginSystem::instance().registeredSettingPages(plugin);
+        PluginHostServices services(true);
+        plugin->onRegisterHostService(services);
+        PluginSystem::instance().registerSettingPages(plugin,
+                                                      services.settingPages);
     }
 };
 
@@ -55,8 +60,11 @@ public:
 
     const QString pluginComment() const override { return {}; }
 
-    QList<WingHex::SettingPage *> registeredSettingPages() const override {
-        return pages;
+    virtual void
+    onRegisterHostService(HostServiceRegistrar &services) override {
+        for (auto *page : std::as_const(pages)) {
+            services.addSettingPage(page);
+        }
     }
 };
 

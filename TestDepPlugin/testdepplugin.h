@@ -44,7 +44,7 @@ public:
 
     // IWingPlugin interface
 public:
-    virtual RegisteredEvents registeredEvents() const override;
+    virtual void onRegisterHostService(HostServiceRegistrar &services) override;
     virtual void eventReady() override;
 };
 
