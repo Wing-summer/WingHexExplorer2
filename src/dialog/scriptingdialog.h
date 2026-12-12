@@ -279,6 +279,7 @@ private:
                    const RecentFileManager::RecentInfo *recent = nullptr);
     void closeRequestedEditor();
 
+    void clearDebugLine();
     void startDebugScript(const QString &fileName);
     QString savedRunTarget();
     void warnChangedDebugSource(ScriptEditor *editor);

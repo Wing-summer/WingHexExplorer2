@@ -4756,6 +4756,42 @@ Details: %1</source>
 <context>
     <name>ScriptMachine</name>
     <message>
+        <source>Plugin stopped.</source>
+        <translation>插件已停止。</translation>
+    </message>
+    <message>
+        <source>Plugin finished.</source>
+        <translation>插件运行结束。</translation>
+    </message>
+    <message>
+        <source>Plugin loaded.</source>
+        <translation>插件已加载。</translation>
+    </message>
+    <message>
+        <source>Plugin failed.</source>
+        <translation>插件运行失败。</translation>
+    </message>
+    <message>
+        <source>Debugging started.</source>
+        <translation>调试已开始。</translation>
+    </message>
+    <message>
+        <source>Script started.</source>
+        <translation>脚本开始运行。</translation>
+    </message>
+    <message>
+        <source>Script stopped.</source>
+        <translation>脚本已停止。</translation>
+    </message>
+    <message>
+        <source>Script finished.</source>
+        <translation>脚本运行结束。</translation>
+    </message>
+    <message>
+        <source>Script failed with status %1.</source>
+        <translation>脚本运行失败，状态码为 %1。</translation>
+    </message>
+    <message>
         <location filename="../../src/luau/runtime/scriptmachine.cpp" line="+1057"/>
         <source>Plugin loaded for debugging. Trigger a plugin action to reach a breakpoint.</source>
         <translation>插件已加载并进入调试。触发插件操作可命中断点。</translation>

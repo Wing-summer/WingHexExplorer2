@@ -20,19 +20,14 @@
 
 #include <QCloseEvent>
 
-#include "class/application/startupfeedback.h"
 #include "class/application/startuptrace.h"
 #include "class/settings/thememanager.h"
 
 SplashDialog::SplashDialog(QWidget *parent)
-    : SplashDialog(DisplayMode::Immediate, 0, parent) {}
+    : SplashDialog(DisplayMode::Immediate, parent) {}
 
-SplashDialog::SplashDialog(DisplayMode mode, qint64 expectedDurationMs,
-                           QWidget *parent)
-    : QDialog(parent), ui(new Ui::SplashDialog),
-      m_expectedDurationMs(expectedDurationMs > 0
-                               ? expectedDurationMs
-                               : StartupFeedback::UnknownDurationMs) {
+SplashDialog::SplashDialog(DisplayMode mode, QWidget *parent)
+    : QDialog(parent), ui(new Ui::SplashDialog) {
     m_elapsed.start();
     ui->setupUi(this);
     // The application QSS is deferred while the main window is assembled.
@@ -55,8 +50,8 @@ SplashDialog::SplashDialog(DisplayMode mode, qint64 expectedDurationMs,
     if (mode == DisplayMode::Immediate) {
         showSplash();
     } else {
-        m_showTimer.start(int(qMax(qint64(0), StartupFeedback::ShowDelayMs -
-                                                  m_elapsed.elapsed())));
+        m_showTimer.start(
+            int(qMax(qint64(0), ShowDelayMs - m_elapsed.elapsed())));
     }
 }
 
@@ -77,19 +72,14 @@ void SplashDialog::setInfoText(const QString &text) {
         return;
     }
     ui->lblinfo->setText(text + QStringLiteral("..."));
-    if (m_elapsed.elapsed() >= StartupFeedback::ShowDelayMs) {
+    if (m_elapsed.elapsed() >= ShowDelayMs) {
         showSplash();
     }
     qApp->processEvents();
 }
 
-qint64 SplashDialog::elapsedTime() const { return m_elapsed.elapsed(); }
-
 void SplashDialog::prepareForBlockingPhase() {
-    // A timer cannot fire while the GUI thread applies QSS or runs plugin init.
-    // Paint beforehand if recent starts predict that we will miss the budget.
-    if (m_elapsed.elapsed() >= StartupFeedback::ShowDelayMs ||
-        m_expectedDurationMs >= StartupFeedback::ShowDelayMs) {
+    if (!m_shown && m_elapsed.elapsed() >= ShowDelayMs) {
         showSplash();
         if (!m_finished) {
             qApp->processEvents();

@@ -35,9 +35,12 @@
 #include <QPainter>
 #include <QPicture>
 #include <QProgressBar>
+#include <QSet>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
+#include <QTextBlock>
+#include <QTextDocument>
 #include <QTimer>
 #include <QToolTip>
 #include <QTreeView>
@@ -50,6 +53,7 @@
 #include "Qt-Advanced-Docking-System/src/DockSplitter.h"
 #include "Qt-Advanced-Docking-System/src/DockWidgetTab.h"
 #include "WingCodeEdit/wingsymbolcenter.h"
+#include "WingCodeEdit/wingsyntaxhighlighter.h"
 
 #include "aboutsoftwaredialog.h"
 #include "class/file/fileutilities.h"
@@ -562,22 +566,9 @@ RibbonTabContent *ScriptingDialog::buildDebugPage(RibbonTabContent *tab) {
 
     auto dbgShortCut = new QShortcut(dbgkey, this);
     connect(dbgShortCut, &QShortcut::activated, this, [this]() {
-        auto &runner = ScriptMachine::instance();
-        bool isRun = false;
-        bool isDbg = false;
-        bool isPaused = false;
-
-        isRun = runner.isRunning(ScriptMachine::Scripting);
-        isDbg = runner.isDebugMode();
-        if (auto debugger = runner.debugger()) {
-            isPaused = debugger->isDebugBreak();
-        }
-
-        if (isRun && isDbg && isPaused) {
-            m_tbtneditors[ToolButtonIndex::DBG_CONTINUE_ACTION]->animateClick();
-        } else {
-            m_tbtneditors[ToolButtonIndex::DBG_RUN_DBG_ACTION]->animateClick();
-        }
+        auto *resume = m_tbtneditors.at(ToolButtonIndex::DBG_CONTINUE_ACTION);
+        auto *start = m_tbtneditors.at(ToolButtonIndex::DBG_RUN_DBG_ACTION);
+        (resume->isEnabled() ? resume : start)->click();
     });
 
     return tab;
@@ -1356,26 +1347,19 @@ void ScriptingDialog::updateRecentFile(ScriptEditor *editor) {
 
 void ScriptingDialog::updateRunDebugMode(bool disable) {
     auto &runner = ScriptMachine::instance();
-    auto enable = !disable;
-    bool isRun = false;
-    bool isDbg = false;
-    bool isPaused = false;
-
-    isRun = runner.isRunning(ScriptMachine::Scripting);
-    isDbg = runner.isDebugMode();
-    if (auto debugger = runner.debugger()) {
-        isPaused = debugger->isDebugBreak();
-    }
+    const bool isRun = runner.isRunning(ScriptMachine::Scripting);
+    const bool isDbg = isRun && runner.isDebugMode();
+    auto *debugger = runner.debugger();
+    const bool isPaused = isDbg && debugger && debugger->isDebugBreak();
 
     m_tbtneditors[ToolButtonIndex::DBG_RUN_ACTION]->setEnabled(!isRun);
     m_tbtneditors[ToolButtonIndex::DBG_RUN_DBG_ACTION]->setEnabled(!isRun);
-    m_tbtneditors[ToolButtonIndex::DBG_RESTART_ACTION]->setEnabled(isRun &&
-                                                                   isDbg);
+    m_tbtneditors[ToolButtonIndex::DBG_RESTART_ACTION]->setEnabled(isDbg);
     m_tbtneditors[ToolButtonIndex::DBG_STOP_ACTION]->setEnabled(isRun);
-    m_tbtneditors[ToolButtonIndex::DBG_PAUSE_ACTION]->setEnabled(
-        isRun && isDbg && !isPaused);
+    m_tbtneditors[ToolButtonIndex::DBG_PAUSE_ACTION]->setEnabled(isDbg &&
+                                                                 !isPaused);
 
-    auto dbgop = isRun && isDbg && isPaused && enable;
+    const bool dbgop = isPaused && !disable;
     m_tbtneditors[ToolButtonIndex::DBG_CONTINUE_ACTION]->setEnabled(dbgop);
     m_tbtneditors[ToolButtonIndex::DBG_STEPINTO_ACTION]->setEnabled(dbgop);
     m_tbtneditors[ToolButtonIndex::DBG_STEPOVER_ACTION]->setEnabled(dbgop);
@@ -1384,9 +1368,11 @@ void ScriptingDialog::updateRunDebugMode(bool disable) {
     if (isRun) {
         const auto role = isDbg ? MessageColors::Role::Warning
                                 : MessageColors::Role::Information;
-        m_statusLabel->setStyleSheet(
-            QStringLiteral("color: %1;")
-                .arg(MessageColors::foreground(role).name()));
+        const auto style = QStringLiteral("color: %1;")
+                               .arg(MessageColors::foreground(role).name());
+        if (m_statusLabel->styleSheet() != style) {
+            m_statusLabel->setStyleSheet(style);
+        }
         m_statusLabel->setText(isDbg ? tr("Debugging...") : tr("Running..."));
     } else {
         m_statusLabel->setText({});
@@ -1895,20 +1881,7 @@ void ScriptingDialog::goRunFileLine(const QString &file, int lineNr) {
     const auto curSym = QStringLiteral("cur");
     const auto hitCur = QStringLiteral("curbp");
 
-    // remove the last mark
-    if (!m_lastCurLine.first.isEmpty() && m_lastCurLine.second >= 0) {
-        auto lastCur = findEditorView(m_lastCurLine.first);
-        if (lastCur) {
-            auto e = lastCur->editor();
-            auto symID = e->symbolMark(m_lastCurLine.second);
-
-            if (symID == curSym) {
-                e->removeSymbolMark(m_lastCurLine.second);
-            } else if (symID == hitCur) {
-                e->addSymbolMark(m_lastCurLine.second, bpMark);
-            }
-        }
-    }
+    clearDebugLine();
 
     auto editor = e->editor();
 
@@ -1944,12 +1917,32 @@ void ScriptingDialog::goRunFileLine(const QString &file, int lineNr) {
     }
 }
 
+void ScriptingDialog::clearDebugLine() {
+    const auto &[file, line] = m_lastCurLine;
+    if (!file.isEmpty() && line >= 0) {
+        if (auto *view = findEditorView(file)) {
+            auto *editor = view->editor();
+            const auto mark = editor->symbolMark(line);
+            if (mark == QStringLiteral("cur")) {
+                editor->removeSymbolMark(line);
+            } else if (mark == QStringLiteral("curbp")) {
+                editor->addSymbolMark(line, QStringLiteral("bp"));
+            }
+        }
+    }
+    m_lastCurLine = {QString(), -1};
+}
+
 void ScriptingDialog::startDebugScript(const QString &fileName) {
+    auto &runner = ScriptMachine::instance();
+    if (runner.isRunning(ScriptMachine::Scripting)) {
+        reportBusyScriptRun();
+        return;
+    }
     m_ribbon->setCurrentIndex(3);
     m_consoleout->clear();
     m_changedDebugSources.clear();
 
-    auto &runner = ScriptMachine::instance();
     auto *dbg = runner.debugger();
     m_callstack->attachDebugger(dbg);
     m_watchModel->attachDebugger(dbg);
@@ -1958,13 +1951,13 @@ void ScriptingDialog::startDebugScript(const QString &fileName) {
             continue;
         }
         std::unordered_map<int, BreakPoint> breakpoints;
-        auto document = editor->editor();
-        const auto breakpointMark = QStringLiteral("bp");
-        for (int line = 0; line < document->blockCount(); ++line) {
-            auto rline = line + 1;
-            const auto mark = document->symbolMark(rline);
-            if (mark == breakpointMark) {
-                breakpoints.emplace(line + 1, BreakPoint::create(rline));
+        auto *code = editor->editor();
+        auto *highlighter = code->highlighter();
+        int line = 1;
+        for (auto block = code->document()->begin(); block.isValid();
+             block = block.next(), ++line) {
+            if (highlighter->symbolMarkID(block) == QStringLiteral("bp")) {
+                breakpoints.emplace(line, BreakPoint::create(line));
             }
         }
         if (dbg) {
@@ -1972,55 +1965,25 @@ void ScriptingDialog::startDebugScript(const QString &fileName) {
         }
     }
 
-    runner.executeScript(
-        ScriptMachine::Scripting, fileName, true,
-        [this, fileName](bool isNotBusy) {
-            m_changedDebugSources.clear();
+    runner.executeScript(ScriptMachine::Scripting, fileName, true,
+                         [this, fileName](bool isNotBusy) {
+                             m_changedDebugSources.clear();
 
-            this->updateRunDebugMode();
-            m_callstack->attachDebugger(nullptr);
-            m_watchModel->attachDebugger(nullptr);
-            m_varshow->dataModel()->resetRoot();
+                             this->updateRunDebugMode();
+                             m_callstack->attachDebugger(nullptr);
+                             m_watchModel->attachDebugger(nullptr);
+                             m_varshow->dataModel()->resetRoot();
 
-            // clean up
-            if (!(m_lastCurLine.first.isEmpty() || m_lastCurLine.second < 0)) {
-                // remove the last mark
-                if (!m_lastCurLine.first.isEmpty() &&
-                    m_lastCurLine.second >= 0) {
-                    auto lastCur = findEditorView(m_lastCurLine.first);
-                    if (!lastCur) {
-                        m_lastCurLine.first.clear();
-                        m_lastCurLine.second = -1;
-                    } else {
-                        auto e = lastCur->editor();
-                        auto symID = e->symbolMark(m_lastCurLine.second);
+                             clearDebugLine();
+                             destoryFakeEditor();
 
-                        const auto bpMark = QStringLiteral("bp");
-                        const auto curSym = QStringLiteral("cur");
-                        const auto hitCur = QStringLiteral("curbp");
-
-                        if (symID == curSym) {
-                            e->removeSymbolMark(m_lastCurLine.second);
-                        } else if (symID == hitCur) {
-                            e->addSymbolMark(m_lastCurLine.second, bpMark);
-                        }
-                    }
-                }
-                m_lastCurLine.first.clear();
-                m_lastCurLine.second = -1;
-            }
-
-            destoryFakeEditor();
-
-            if (isNotBusy) {
-                if (m_needRestart) {
-                    m_needRestart = false;
-                    startDebugScript(fileName);
-                }
-            } else {
-                reportBusyScriptRun();
-            }
-        });
+                             if (!isNotBusy) {
+                                 reportBusyScriptRun();
+                             } else if (m_needRestart) {
+                                 m_needRestart = false;
+                                 startDebugScript(fileName);
+                             }
+                         });
     updateRunDebugMode();
 }
 
@@ -2758,10 +2721,10 @@ void ScriptingDialog::on_restoreLayout() {
     }
 
     // remove temperaily
-    QVector<ScriptEditor *> hiddenView;
+    QSet<ScriptEditor *> hiddenView;
     for (const auto &view : views) {
         if (view->isClosed()) {
-            hiddenView.append(view);
+            hiddenView.insert(view);
         }
         m_dock->removeDockWidget(view);
     }
@@ -2798,19 +2761,24 @@ QString ScriptingDialog::savedRunTarget() {
 }
 
 void ScriptingDialog::on_runscript() {
+    auto &runner = ScriptMachine::instance();
+    if (runner.isRunning(ScriptMachine::Scripting)) {
+        reportBusyScriptRun();
+        return;
+    }
     const auto target = savedRunTarget();
     if (target.isEmpty()) {
         return;
     }
     m_consoleout->clear();
     m_outConsole->raise();
-    ScriptMachine::instance().executeScript(ScriptMachine::Scripting, target,
-                                            false, [this](bool accepted) {
-                                                updateRunDebugMode();
-                                                if (!accepted) {
-                                                    reportBusyScriptRun();
-                                                }
-                                            });
+    runner.executeScript(ScriptMachine::Scripting, target, false,
+                         [this](bool accepted) {
+                             updateRunDebugMode();
+                             if (!accepted) {
+                                 reportBusyScriptRun();
+                             }
+                         });
     updateRunDebugMode();
 }
 

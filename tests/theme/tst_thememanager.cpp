@@ -31,7 +31,6 @@
 #include "WingPlugin/wingplugincalls_p.h"
 
 #include "TestPlugin/testform.h"
-#include "class/application/startupfeedback.h"
 #include "class/settings/thememanager.h"
 #include "class/settings/themestylesheet.h"
 #include "dialog/splashdialog.h"
@@ -579,23 +578,8 @@ private slots:
         }
     }
 
-    void startupDurationHistory() {
-        using namespace StartupFeedback;
-        QCOMPARE(estimate({}), UnknownDurationMs);
-        QCOMPARE(estimate({-1, 0, QStringLiteral("invalid"), 60001}),
-                 UnknownDurationMs);
-        QCOMPARE(estimate({400, 390, 410, 20000, 380}), qint64(400));
-        QCOMPARE(estimate({100, 200}), qint64(150));
-        const auto history = remember({10, 20, 30, 40, 50}, 60);
-        QCOMPARE(history.size(), HistoryLimit);
-        QCOMPARE(history.first().toLongLong(), qint64(20));
-        QCOMPARE(history.last().toLongLong(), qint64(60));
-        QCOMPARE(remember(history, -1), history);
-    }
-
     void automaticSplashFastStartupStaysHidden() {
-        auto splash =
-            new SplashDialog(SplashDialog::DisplayMode::Automatic, 70);
+        auto splash = new SplashDialog(SplashDialog::DisplayMode::Automatic);
         QPointer<SplashDialog> alive(splash);
         QVERIFY(!splash->isVisible());
         QVERIFY(splash->styleSheet().isEmpty());
@@ -605,7 +589,7 @@ private slots:
         splash->finish();
         QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(alive.isNull());
-        QTest::qWait(StartupFeedback::ShowDelayMs + 30);
+        QTest::qWait(SplashDialog::ShowDelayMs + 30);
         // No queued timer may resurrect a completed startup splash.
         for (auto widget : QApplication::topLevelWidgets()) {
             QVERIFY(!qobject_cast<SplashDialog *>(widget));
@@ -613,8 +597,7 @@ private slots:
     }
 
     void automaticSplashShowsOnDeadline() {
-        auto splash =
-            new SplashDialog(SplashDialog::DisplayMode::Automatic, 70);
+        auto splash = new SplashDialog(SplashDialog::DisplayMode::Automatic);
         QVERIFY(!splash->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(splash->isVisible(), 1000);
         QVERIFY(!splash->styleSheet().isEmpty());
@@ -623,10 +606,10 @@ private slots:
         QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
-    void automaticSplashShowsBeforePredictedSlowPhase() {
-        auto splash =
-            new SplashDialog(SplashDialog::DisplayMode::Automatic, 400);
+    void automaticSplashShowsAfterBlockedDeadline() {
+        auto splash = new SplashDialog(SplashDialog::DisplayMode::Automatic);
         QVERIFY(!splash->isVisible());
+        QTest::qSleep(SplashDialog::ShowDelayMs + 5);
         splash->prepareForBlockingPhase();
         QVERIFY(splash->isVisible());
         splash->finish();
@@ -636,13 +619,12 @@ private slots:
     }
 
     void automaticSplashCloseCancelsPendingShow() {
-        auto splash =
-            new SplashDialog(SplashDialog::DisplayMode::Automatic, 70);
+        auto splash = new SplashDialog(SplashDialog::DisplayMode::Automatic);
         QPointer<SplashDialog> alive(splash);
         splash->close();
         QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(alive.isNull());
-        QTest::qWait(StartupFeedback::ShowDelayMs + 30);
+        QTest::qWait(SplashDialog::ShowDelayMs + 30);
     }
 
     void splashBeforeGlobalStyleSheet_data() {

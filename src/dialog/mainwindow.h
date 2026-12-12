@@ -281,8 +281,7 @@ public:
 
 private:
     void updateNumberTable(bool force);
-    void updateSelectionLength();
-    QPair<QByteArrayList, bool> updateStringDec();
+    void updateStringDec(bool notifyPlugins = false);
     void updateUI();
 
     void createScriptDialog(SplashDialog *d);
@@ -583,7 +582,6 @@ private:
     QAction *m_aDelBookMark = nullptr;
     QAction *m_aDelMetaData = nullptr;
 
-    qsizetype m_decstrlim = 10;
     QByteArray m_defaultLayout;
     QString m_lastusedpath;
 

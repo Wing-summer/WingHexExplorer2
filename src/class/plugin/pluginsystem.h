@@ -32,6 +32,7 @@
 #include <QQueue>
 #include <QSet>
 #include <QSharedPointer>
+#include <QStringView>
 #include <QVariant>
 
 #include "lua.h"
@@ -178,6 +179,7 @@ public:
     void installPluginAPI(lua_State *L, WingHex::IWingPluginBase *plugin);
 
 public:
+    bool hasSelectionListeners() const;
     void dispatchSelectionChangedEvent(const QByteArrayList &selections,
                                        bool isPreview);
     void dispatchCursorPositionChangedEvent(const QHexPosition &pos);
@@ -217,6 +219,7 @@ public:
     static QString getPUID(IWingPluginBase *p);
 
 private:
+    WingHex::IWingPluginBase *serviceHost(QStringView id) const;
     QSharedPointer<PluginFileContext> takeHandle(IWingPlugin *plg, int handle);
     bool releaseHandle(IWingPlugin *plg, int handle);
 
@@ -300,7 +303,7 @@ public:
 
 signals:
     void sigOnDevelopmentPluginChanged();
-    void sigOnDevelopmentPluginStopped(bool succeeded);
+    void sigOnDevelopmentPluginStopped(const QString &error);
     void sigOnPluginLoading(const QString &plgName);
 
 private:

@@ -305,6 +305,7 @@ int main(int argc, char **argv) {
     auto &plugins = PluginSystem::instance();
     const auto initialPlugins = plugins.plugins().size();
     require(machine.isInited(), "Host VM is not initialized");
+    machine.abortDbgScript(); // An idle stop must not cancel the next run.
     for (bool debug : {false, true}) {
         require(!machine.contextState(ScriptMachine::Scripting),
                 "Idle scripting console unexpectedly has a Lua thread");
@@ -544,6 +545,14 @@ return Demo:new()
                 "Paused plugin did not preserve source mapping, editing, UI "
                 "responsiveness and reentry protection");
         require(stopped, "Stopping a paused callback did not finish");
+        const auto consoles = window.findChildren<ScriptingConsole *>();
+        require(std::any_of(consoles.cbegin(), consoles.cend(),
+                            [](const ScriptingConsole *console) {
+                                return console->toPlainText().count(
+                                           ScriptMachine::tr(
+                                               "Plugin stopped.")) == 1;
+                            }),
+                "Expected one plugin stop message in the script console");
         require(start->isEnabled() && !pause->isEnabled() && !stop->isEnabled(),
                 "Debug controls did not reset after plugin unload");
         require(button.isNull() && !plugins.hasDevelopmentPlugin() &&
@@ -613,6 +622,33 @@ return Demo:new()
                 "Closing the project did not unload the plugin");
         require(window.about2Close(), "Cannot close stopped project");
     }
+    QList<ScriptMachine::MessageInfo> messages;
+    ScriptMachine::RegCallBacks callbacks;
+    callbacks.printMsgFn =
+        [&messages](const ScriptMachine::MessageInfo &message) {
+            messages.append(message);
+        };
+    machine.registerCallBack(ScriptMachine::Scripting, callbacks);
+    machine.executeScriptWithResult(ScriptMachine::Scripting, path, false,
+                                    recordResult);
+    machine.abortDbgScript();
+    require(
+        waitUntil([&] { return !machine.hasPluginSession(); }) &&
+            scriptResult == Result::Aborted && messages.size() == 1 &&
+            messages.first().message == ScriptMachine::tr("Plugin stopped."),
+        "Stopping before plugin initialization did not report cancellation");
+    messages.clear();
+    writeFile(directory.filePath("main.luau"),
+              "error('startup probe failure')");
+    machine.executeScriptWithResult(ScriptMachine::Scripting, path, false,
+                                    recordResult);
+    require(waitUntil([&] { return !machine.hasPluginSession(); }) &&
+                scriptResult == Result::Failed && !messages.isEmpty() &&
+                messages.last().type == ScriptMachine::MessageType::Error &&
+                messages.last().message.contains(
+                    QStringLiteral("startup probe failure")),
+            "Plugin initialization error was not reported to the console");
+    machine.registerCallBack(ScriptMachine::Scripting, {});
     const auto repository =
         QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath())
             .absoluteFilePath(QStringLiteral("../.."));
@@ -644,6 +680,8 @@ local qt = require("@b/qt")
 local ok, result = service.invoke_service(
     "LuauByteInspector", "byte_summary", qt.QMetaType.new(qt.QMetaType.Type.QVariant), {"A\0B"})
 assert(ok, "byte_summary invocation failed")
+assert(service.invoke_service("LuauByteInspector?[PLG]", "byte_summary", qt.QMetaType.new(qt.QMetaType.Type.QVariant), {"A"}))
+assert(not service.invoke_service("LuauByteInspector?[EXT]", "byte_summary", qt.QMetaType.new(qt.QMetaType.Type.QVariant), {"A"}))
 assert(result.length == 3 and result.zeros == 1, "byte_summary returned unexpected values")
 )");
     require(plugins.developmentPluginHandledServiceCall(),
@@ -751,13 +789,15 @@ assert(not ok)
             "Cancelling device stop closed its session or documents");
 
     bool pausedStop = false;
-    QObject::connect(machine.debugger(), &LuauDebugger::sigOnPullVariables,
-                     &host, [&] {
-        QTimer::singleShot(0, &host, [&] {
-            pausedStop = machine.debugger()->isDebugBreak();
-            answerStop(QMessageBox::Yes);
-        });
-    }, Qt::SingleShotConnection);
+    QObject::connect(
+        machine.debugger(), &LuauDebugger::sigOnPullVariables, &host,
+        [&] {
+            QTimer::singleShot(0, &host, [&] {
+                pausedStop = machine.debugger()->isDebugBreak();
+                answerStop(QMessageBox::Yes);
+            });
+        },
+        Qt::SingleShotConnection);
     machine.debugger()->pause();
     driver->onOpenFileBegin();
 

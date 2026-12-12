@@ -42,9 +42,11 @@
 #include <QRadioButton>
 #include <QScopeGuard>
 #include <QScrollBar>
+#include <QSet>
 #include <QStatusBar>
 #include <QStringDecoder>
 #include <QStyle>
+#include <QTextCursor>
 #include <QTimer>
 #include <QtEndian>
 
@@ -512,10 +514,7 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
         }
     });
     connect(&set, &SettingManager::sigOnDecodeStrLimitChanged, this,
-            [this](int v) {
-                m_decstrlim = v;
-                on_selectionChanged();
-            });
+            [this] { updateStringDec(); });
 
     // we start to installing plugin widgets
     if (splash) {
@@ -3166,12 +3165,7 @@ void MainWindow::on_locChanged() {
         cursor->position());
 }
 
-void MainWindow::on_selectionChanged() {
-    updateSelectionLength();
-    auto pair = updateStringDec();
-    PluginSystem::instance().dispatchSelectionChangedEvent(pair.first,
-                                                           pair.second);
-}
+void MainWindow::on_selectionChanged() { updateStringDec(true); }
 
 void MainWindow::on_editableAreaClicked(QHexRenderer::Areas area) {
     if (area == QHexRenderer::Areas::AsciiArea) {
@@ -3893,7 +3887,6 @@ void MainWindow::swapEditor(EditorView *old, EditorView *cur) {
 
     m_curEditor = cur;
     hexeditor->getStatus();
-    updateSelectionLength();
     updateStringDec();
 
     if (old) {
@@ -4471,71 +4464,74 @@ void MainWindow::updateNumberTable(bool force) {
     model.setNumData(Index::UTF32_STR, utf32.decode(bytes));
 }
 
-void MainWindow::updateSelectionLength() {
-    auto *hexEditor = currentHexView();
-    if (!hexEditor) {
+void MainWindow::updateStringDec(bool notifyPlugins) {
+    auto *view = currentHexView();
+    auto &plugins = PluginSystem::instance();
+    if (!view) {
+        m_txtDecode->setWindowTitle(tr("Decoded text"));
+        if (notifyPlugins) {
+            plugins.dispatchSelectionChangedEvent({}, false);
+        }
         return;
     }
-    const auto length = hexEditor->currentSelectionLength();
+
+    const auto length = view->currentSelectionLength();
     m_lblsellen->setText(QStringLiteral("%1 - 0x%2")
                              .arg(length)
                              .arg(QString::number(length, 16).toUpper()));
-}
 
-QPair<QByteArrayList, bool> MainWindow::updateStringDec() {
-    auto hexeditor = currentHexView();
-    if (hexeditor == nullptr) {
-        m_txtDecode->setWindowTitle(tr("Decoded text"));
-        return {};
+    const bool visible = m_txtDecode->isVisible();
+    const bool dispatch = notifyPlugins && plugins.hasSelectionListeners();
+    if (!visible && !dispatch) {
+        return;
     }
-
-    auto enc = hexeditor->renderer()->stringEncoding();
-    m_txtDecode->setWindowTitle(tr("Decoded text") + QStringLiteral(" (") +
-                                Utilities::stringEncodingName(enc) +
-                                QStringLiteral(")"));
-
-    if (!m_txtDecode->isVisible()) {
-        return {};
-    }
-
-    m_txtDecode->clear();
-
-    auto cursor = hexeditor->cursor();
+    const auto *cursor = view->cursor();
+    const bool preview =
+        cursor->hasPreviewSelection() &&
+        cursor->previewSelectionMode() != QHexCursor::SelectionRemove;
+    const bool decode =
+        visible &&
+        length <= SettingManager::instance().decodeStrlimit() * 1024 * 1024;
     QByteArrayList buffer;
-    bool isPreview = false;
-    if (cursor->previewSelectionMode() != QHexCursor::SelectionRemove &&
-        cursor->hasPreviewSelection()) {
-        buffer.append(hexeditor->previewSelectedBytes());
-        isPreview = true;
-    }
-
-    if (buffer.isEmpty()) {
-        if (hexeditor->selectionCount() > 0) {
-            buffer = hexeditor->selectedBytes();
-        }
-    }
-
-    auto total = buffer.size();
-    for (int i = 0; i < total; i++) {
-        auto b = buffer.at(i);
-        if (!isPreview) {
-            m_txtDecode->insertHtml(
-                QStringLiteral("<font color=\"gold\">[ %1 / %2 ]</font><br />")
-                    .arg(i + 1)
-                    .arg(total));
-        }
-
-        if (buffer.length() <= 1024 * 1024 * m_decstrlim) {
-            m_txtDecode->insertPlainText(Utilities::decodingString(b, enc));
-            m_txtDecode->insertPlainText(QStringLiteral("\n"));
+    if (length && (decode || dispatch)) {
+        if (preview) {
+            buffer.append(view->previewSelectedBytes());
         } else {
-            m_txtDecode->insertHtml(
-                QStringLiteral("<font color=\"red\">%1</font><br />")
-                    .arg(tr("Decode limit reached")));
+            buffer = view->selectedBytes();
         }
     }
 
-    return qMakePair(buffer, isPreview);
+    if (visible) {
+        const auto enc = view->renderer()->stringEncoding();
+        m_txtDecode->setWindowTitle(tr("Decoded text") + QStringLiteral(" (") +
+                                    Utilities::stringEncodingName(enc) +
+                                    QStringLiteral(")"));
+        m_txtDecode->clear();
+        if (!decode) {
+            m_txtDecode->insertHtml(
+                QStringLiteral("<font color='red'>%1</font><br />")
+                    .arg(tr("Decode limit reached")));
+        } else if (!buffer.isEmpty()) {
+            auto text = m_txtDecode->textCursor();
+            text.beginEditBlock();
+            const auto total = buffer.size();
+            for (qsizetype i = 0; i < total; ++i) {
+                if (!preview) {
+                    text.insertHtml(
+                        QStringLiteral(
+                            "<font color='gold'>[ %1 / %2 ]</font><br />")
+                            .arg(i + 1)
+                            .arg(total));
+                }
+                text.insertText(Utilities::decodingString(buffer.at(i), enc));
+                text.insertText(QStringLiteral("\n"));
+            }
+            text.endEditBlock();
+        }
+    }
+    if (dispatch) {
+        plugins.dispatchSelectionChangedEvent(buffer, preview);
+    }
 }
 
 void MainWindow::updateUI() {
@@ -4761,10 +4757,10 @@ void MainWindow::restoreLayout(const QByteArray &layout) {
         }
 
         // remove temperaily
-        QVector<EditorView *> hiddenView;
+        QSet<EditorView *> hiddenView;
         for (const auto &view : views) {
             if (view->isClosed()) {
-                hiddenView.append(view);
+                hiddenView.insert(view);
             }
             m_dock->removeDockWidget(view);
         }

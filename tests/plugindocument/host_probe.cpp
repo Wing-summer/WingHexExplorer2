@@ -15,6 +15,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include "Qt-Advanced-Docking-System/src/DockManager.h"
 #include "WingPlugin/winghexdocument.h"
 
 #include "class/file/workspacemanager.h"
@@ -38,6 +39,15 @@ class ProbePlugin final : public IWingPlugin {
     Q_OBJECT
     Q_INTERFACES(WingHex::IWingPlugin)
 public:
+    QByteArrayList selection;
+    bool preview = false;
+
+    void eventSelectionChanged(const QByteArrayList &bytes,
+                               bool isPreview) override {
+        selection = bytes;
+        preview = isPreview;
+    }
+
     int acquired = 0;
     int released = 0;
     std::function<void(PluginFileEvent, int)> onFileEvent;
@@ -100,6 +110,14 @@ class ProbeDriver final : public IWingDevice {
     Q_OBJECT
     Q_INTERFACES(WingHex::IWingDevice)
 public:
+    WING_SERVICE QString caller(const WingHex::SenderInfo &sender) const {
+        return sender.plgcls;
+    }
+
+    WING_SERVICE int sum(const WingHex::SenderInfo &, int a, int b) const {
+        return a + b;
+    }
+
     bool allowClose = true;
     int opens = 0;
     int closes = 0;
@@ -823,6 +841,20 @@ public:
         driverInfo.id = QStringLiteral("probedriver");
         host.m_loadedPlugins.append(&driver);
         host.m_pinfos.insert(&driver, driverInfo);
+        REQUIRE(plugin.existsServiceHost(QStringLiteral("ProbeDriver")));
+        REQUIRE(plugin.existsServiceHost(QStringLiteral("ProbeDriver?[EXT]")));
+        REQUIRE(!plugin.existsServiceHost(QStringLiteral("ProbeDriver?[PLG]")));
+        QString caller;
+        REQUIRE(plugin.invokeService(QStringLiteral("ProbeDriver?[EXT]"),
+                                     "caller", qReturnArg(caller)));
+        REQUIRE(caller == QStringLiteral("ProbePlugin"));
+        int sum = 0;
+        REQUIRE(
+            plugin.invokeService(driverInfo.id, "sum", qReturnArg(sum), 2, 3));
+        REQUIRE(sum == 5);
+        REQUIRE(!plugin.invokeService(QStringLiteral("ProbeDriver?[PLG]"),
+                                      "sum", qReturnArg(sum), 10, 20));
+        REQUIRE(sum == 5);
         QTemporaryDir directory;
         REQUIRE(directory.isValid());
         const auto first = directory.filePath(QStringLiteral("中文 # %.bin"));
@@ -1050,6 +1082,24 @@ public:
         settings.setLastUsedScriptPath(otherDirectory.path());
         EditorView *opened = nullptr;
         REQUIRE(window.openFile(first, &opened) == ErrFile::Success);
+        host.registerEvents(&plugin,
+                            IWingPlugin::RegisteredEvent::SelectionChanged);
+        // A hidden host does not receive native focus events. Exercise the
+        // same ADS transition while keeping the decode panel hidden.
+        Q_EMIT opened->dockManager()->focusedDockWidgetChanged(nullptr, opened);
+        REQUIRE(window.currentEditor() == opened);
+        auto *hex = opened->hexEditor();
+        auto *cursor = hex->cursor();
+        cursor->moveTo(0);
+        cursor->select(3, QHexCursor::SelectionPreview);
+        REQUIRE(plugin.preview &&
+                plugin.selection ==
+                    QByteArrayList{hex->previewSelectedBytes()});
+        cursor->clearPreviewSelection();
+        cursor->select(2);
+        REQUIRE(!plugin.preview && plugin.selection == hex->selectedBytes());
+        cursor->clearSelection();
+        REQUIRE(plugin.selection.isEmpty());
         REQUIRE(window.openFile(otherDirectory.filePath("missing.bin"),
                                 nullptr) != ErrFile::Success);
         REQUIRE(window.closeEditor(opened, false) == ErrFile::Success);

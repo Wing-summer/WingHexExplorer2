@@ -19,7 +19,7 @@
 
 #include <tuple>
 
-#include <QList>
+#include <QVarLengthArray>
 
 #include "class/plugin/pluginsystem.h"
 #include "luau/plugin/scriptplugin.h"
@@ -42,21 +42,20 @@ bool invokeScriptService(PluginSystem &system, const QObject *sender,
         }
         destination = output.data();
     }
-    QList<const void *> data;
-    QList<const char *> names;
-    QList<const QtPrivate::QMetaTypeInterface *> types;
-    data.append(destination);
-    names.append(returnType.name());
-    types.append(returnType.iface());
-    for (const auto &argument : arguments) {
-        data.append(argument.constData());
-        names.append(argument.metaType().name());
-        types.append(argument.metaType().iface());
+    const auto count = arguments.size() + 1;
+    QVarLengthArray<const void *, 16> data(count);
+    QVarLengthArray<const char *, 16> names(count);
+    QVarLengthArray<const QtPrivate::QMetaTypeInterface *, 16> types(count);
+    data[0] = destination;
+    names[0] = returnType.name();
+    types[0] = returnType.iface();
+    for (qsizetype i = 1; i < count; ++i) {
+        const auto &argument = arguments.at(i - 1);
+        const auto type = argument.metaType();
+        data[i] = argument.constData();
+        names[i] = type.name();
+        types[i] = type.iface();
     }
-    const qsizetype count = data.size();
-    data.append(nullptr);
-    names.append("void");
-    types.append(QMetaType::fromType<void>().iface());
     if (!system.invokeServiceImpl(
             sender, puid,
             std::make_tuple(method.constData(), Qt::DirectConnection, count,
@@ -78,6 +77,7 @@ bool invokeScriptPluginService(ScriptPluginRuntime &runtime,
         return false;
     }
     QVariantList arguments;
+    arguments.reserve(count - 1);
     for (qsizetype i = 1; i < count; ++i) {
         if (!types[i] || !parameters[i]) {
             return false;

@@ -4756,6 +4756,42 @@ Details: %1</source>
 <context>
     <name>ScriptMachine</name>
     <message>
+        <source>Plugin stopped.</source>
+        <translation>外掛程式已停止。</translation>
+    </message>
+    <message>
+        <source>Plugin finished.</source>
+        <translation>外掛程式執行結束。</translation>
+    </message>
+    <message>
+        <source>Plugin loaded.</source>
+        <translation>外掛程式已載入。</translation>
+    </message>
+    <message>
+        <source>Plugin failed.</source>
+        <translation>外掛程式執行失敗。</translation>
+    </message>
+    <message>
+        <source>Debugging started.</source>
+        <translation>偵錯已開始。</translation>
+    </message>
+    <message>
+        <source>Script started.</source>
+        <translation>指令碼開始執行。</translation>
+    </message>
+    <message>
+        <source>Script stopped.</source>
+        <translation>指令碼已停止。</translation>
+    </message>
+    <message>
+        <source>Script finished.</source>
+        <translation>指令碼執行結束。</translation>
+    </message>
+    <message>
+        <source>Script failed with status %1.</source>
+        <translation>指令碼執行失敗，狀態碼為 %1。</translation>
+    </message>
+    <message>
         <location filename="../../src/luau/runtime/scriptmachine.cpp" line="+1057"/>
         <source>Plugin loaded for debugging. Trigger a plugin action to reach a breakpoint.</source>
         <translation>外掛已載入並進入偵錯。觸發外掛操作可命中中斷點。</translation>

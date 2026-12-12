@@ -22,6 +22,7 @@
 #include <limits>
 #include <utility>
 
+#include <QByteArrayView>
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -30,6 +31,7 @@
 #include <QStringListModel>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QVarLengthArray>
 #include <private/qmetaobject_p.h>
 
 #ifdef Q_OS_WIN
@@ -131,13 +133,15 @@ PluginSystem::PluginSystem() : QObject() {
 
             WingHex::FunctionSig msig;
             msig.fnName = m.nameView();
-            msig.types.fill(0);
             msig.typesCount = total - 1;
-            Q_ASSERT(msig.types.size() >= msig.typesCount);
+            if (msig.typesCount > int(msig.types.size())) {
+                qWarning() << "Too many plugin API parameters"
+                           << m.methodSignature();
+                continue;
+            }
 
             for (int i = 1; i < total; ++i) {
-                auto mt = m.parameterType(i);
-                msig.types[i - 1] = mt;
+                msig.types[i - 1] = m.parameterType(i);
             }
             m_api._fnTable.insert(msig, m);
         }
@@ -526,87 +530,44 @@ QColor PluginSystem::dlgGetColor(const QObject *sender, const QString &caption,
     return {};
 }
 
+IWingPluginBase *PluginSystem::serviceHost(QStringView target) const {
+    const auto question = target.indexOf('?');
+    const auto id = question < 0 ? target : target.first(question);
+    for (auto it = m_pinfos.cbegin(); it != m_pinfos.cend(); ++it) {
+        if (id.compare(it->id, Qt::CaseInsensitive) != 0 ||
+            m_inactivePlugins.contains(it.key())) {
+            continue;
+        }
+        if (question < 0) {
+            return it.key();
+        }
+        const auto filter = target.sliced(question + 1);
+        if (filter == u"[PLG]") {
+            return qobject_cast<IWingPlugin *>(it.key());
+        }
+        if (filter == u"[EXT]") {
+            return qobject_cast<IWingDevice *>(it.key());
+        }
+        qWarning() << "Unknown service filter" << filter;
+        return nullptr;
+    }
+    return nullptr;
+}
+
 bool PluginSystem::existsServiceHost(const QObject *sender,
                                      const QString &puid) {
-    return std::find_if(m_pinfos.keyBegin(), m_pinfos.keyEnd(),
-                        [this, puid](IWingPluginBase *plg) {
-                            return !m_inactivePlugins.contains(plg) &&
-                                   puid.compare(getPUID(plg),
-                                                Qt::CaseInsensitive) == 0;
-                        }) != m_pinfos.keyEnd();
+    return serviceHost(puid) != nullptr;
 }
 
 bool PluginSystem::invokeServiceImpl(const QObject *sender, const QString &puid,
                                      const WingHex::MetaCallInfo &infos) {
-
-    QObject *obj = nullptr;
-    QString rpuid;
-    auto question = puid.indexOf('?');
-
-    enum { None, MustPlugin, MustExt } state = None;
-
-    if (question >= 0) {
-        rpuid = puid.sliced(0, question);
-        auto equest = puid.sliced(question + 1);
-        if (equest.compare(QStringLiteral("[PLG]"))) {
-            state = MustPlugin;
-        } else if (equest.compare(QStringLiteral("[EXT]"))) {
-            state = MustExt;
-        } else {
-            // warn and ignored
-            qWarning().noquote()
-                << QStringLiteral("[PluginSystem::invokeServiceImpl] Cannot "
-                                  "parsing filter: '%1'")
-                       .arg(equest);
-        }
-    } else {
-        rpuid = puid;
-        state = None;
-    }
-
-    const auto found = std::find_if(
-        m_pinfos.keyBegin(), m_pinfos.keyEnd(),
-        [this, &rpuid](IWingPluginBase *plugin) {
-            return !m_inactivePlugins.contains(plugin) &&
-                   rpuid.compare(getPUID(plugin), Qt::CaseInsensitive) == 0;
-        });
-    if (found == m_pinfos.keyEnd()) {
+    auto *obj = serviceHost(puid);
+    if (!obj || !sender) {
         return false;
     }
-    auto *rc = *found;
-
-    switch (state) {
-    case None:
-        obj = rc;
-        break;
-    case MustPlugin:
-        if (qobject_cast<IWingPlugin *>(rc)) {
-            obj = rc;
-        }
-        break;
-    case MustExt:
-        if (qobject_cast<IWingDevice *>(rc)) {
-            obj = rc;
-        }
-        break;
-    }
-
-    if (obj == nullptr) {
-        qCritical("[PluginSystem::invokeServiceImpl] Null caller");
-        return false;
-    }
-
-    auto meta = obj->metaObject();
-
-    Qt::ConnectionType c;
-    qsizetype paramCount;
-    const char *method;
-    const void *const *parameters;
-    const char *const *typeNames;
-    const QtPrivate::QMetaTypeInterface *const *metaTypes;
-    std::tie(method, c, paramCount, parameters, typeNames, metaTypes) = infos;
-
-    if (parameters == nullptr || typeNames == nullptr || metaTypes == nullptr) {
+    const auto &[method, c, paramCount, parameters, typeNames, metaTypes] =
+        infos;
+    if (!method || paramCount < 1 || !parameters || !typeNames || !metaTypes) {
         qCritical("[PluginSystem::invokeServiceImpl] Invalid calling info");
         return false;
     }
@@ -615,8 +576,14 @@ bool PluginSystem::invokeServiceImpl(const QObject *sender, const QString &puid,
         return invokeScriptPluginService(*runtime, sender, infos);
     }
 
+    for (qsizetype i = 1; i < paramCount; ++i) {
+        if (!metaTypes[i] || !parameters[i]) {
+            return false;
+        }
+    }
+    const auto *meta = obj->metaObject();
+    const QByteArrayView name(method);
     QMetaMethod m;
-    // retrive method
     auto len = meta->methodCount();
     for (int i = meta->methodOffset(); i < len; ++i) {
         auto met = meta->method(i);
@@ -624,7 +591,8 @@ bool PluginSystem::invokeServiceImpl(const QObject *sender, const QString &puid,
             continue;
         }
 
-        if (met.nameView() == method) {
+        if (met.nameView() == name &&
+            met.parameterMetaType(0) == QMetaType::fromType<SenderInfo>()) {
             bool err = false;
             for (int i = 1; i < paramCount; ++i) {
                 if (metaTypes[i]->typeId == QMetaType::UnknownType) {
@@ -650,7 +618,7 @@ bool PluginSystem::invokeServiceImpl(const QObject *sender, const QString &puid,
 
     if (!m.isValid()) {
         QByteArrayList args;
-        args.reserve(len);
+        args.reserve(paramCount - 1);
         for (int i = 1; i < paramCount; ++i) {
             args.append(metaTypes[i]->name);
         }
@@ -663,49 +631,39 @@ bool PluginSystem::invokeServiceImpl(const QObject *sender, const QString &puid,
     }
 
     SenderInfo info;
-    info.plgcls = QString::fromUtf8(meta->className());
+    const auto *senderMeta = sender->metaObject();
+    info.plgcls = QString::fromUtf8(senderMeta->className());
     if (auto p =
             qobject_cast<IWingPluginBase *>(const_cast<QObject *>(sender))) {
-        info.puid = getPUID(p);
+        info.puid = getPluginID(p);
     }
 
     constexpr auto metaName = "WINGHEX_META";
-    // property first
-    auto var = sender->property(metaName);
-    if (var.isValid()) {
-        info.meta = var;
-    } else {
-        auto iidx = meta->indexOfClassInfo(metaName);
+    info.meta = sender->property(metaName);
+    if (!info.meta.isValid()) {
+        auto iidx = senderMeta->indexOfClassInfo(metaName);
         if (iidx >= 0) {
-            info.meta = QString::fromUtf8(meta->classInfo(iidx).value());
+            info.meta = QString::fromUtf8(senderMeta->classInfo(iidx).value());
         }
     }
 
-    // prepend the 'SenderInfo' parameter
-    // note: index 0 is return value, index 1 is the real first param
-    auto data = QtPrivate::Invoke::dataHelper(info);
-    auto tn = QtPrivate::Invoke::typenameHelper(info);
-    auto inf = QtPrivate::Invoke::metaTypeHelper(info);
-
-    auto nparamCount = paramCount + 1;
-    QVarLengthArray<decltype(data), 16> nparameters;
-    QVarLengthArray<decltype(tn), 16> ntypeNames;
-    QVarLengthArray<decltype(inf), 16> nmetaTypes;
-    nparameters.reserve(nparamCount);
-    ntypeNames.reserve(nparamCount);
-    nmetaTypes.reserve(nparamCount);
-
-    nparameters.append(parameters, 1);
-    nparameters.append(data);
-    nparameters.append(parameters + 1, paramCount);
-
-    ntypeNames.append(typeNames, 1);
-    ntypeNames.append(tn);
-    ntypeNames.append(typeNames + 1, paramCount);
-
-    nmetaTypes.append(metaTypes, 1);
-    nmetaTypes.append(inf);
-    nmetaTypes.append(metaTypes + 1, paramCount);
+    // Slot zero is the return value. Insert the sender before user arguments.
+    const auto nparamCount = paramCount + 1;
+    QVarLengthArray<const void *, 16> nparameters(nparamCount);
+    QVarLengthArray<const char *, 16> ntypeNames(nparamCount);
+    QVarLengthArray<const QtPrivate::QMetaTypeInterface *, 16> nmetaTypes(
+        nparamCount);
+    nparameters[0] = parameters[0];
+    ntypeNames[0] = typeNames[0];
+    nmetaTypes[0] = metaTypes[0];
+    nparameters[1] = QtPrivate::Invoke::dataHelper(info);
+    ntypeNames[1] = QtPrivate::Invoke::typenameHelper(info);
+    nmetaTypes[1] = QtPrivate::Invoke::metaTypeHelper(info);
+    for (qsizetype i = 1; i < paramCount; ++i) {
+        nparameters[i + 1] = parameters[i];
+        ntypeNames[i + 1] = typeNames[i];
+        nmetaTypes[i + 1] = metaTypes[i];
+    }
 
     auto ret = QMetaMethodInvoker::invokeImpl(
         m, obj, c, nparamCount, nparameters.data(), ntypeNames.data(),
@@ -3056,6 +3014,12 @@ bool PluginSystem::releaseHandle(IWingPlugin *plugin, int handle) {
     return true;
 }
 
+bool PluginSystem::hasSelectionListeners() const {
+    const auto it =
+        m_evplgs.constFind(IWingPlugin::RegisteredEvent::SelectionChanged);
+    return it != m_evplgs.cend() && !it->isEmpty();
+}
+
 void PluginSystem::dispatchSelectionChangedEvent(
     const QByteArrayList &selections, bool isPreview) {
     const auto plgs =
@@ -3245,7 +3209,8 @@ PluginInfo PluginSystem::getPluginInfo(IWingPluginBase *plg) const {
 
 QString PluginSystem::getPluginID(IWingPluginBase *plg) const {
     Q_ASSERT(plg);
-    return m_pinfos.value(plg).id;
+    const auto it = m_pinfos.constFind(plg);
+    return it == m_pinfos.cend() ? QString() : it->id;
 }
 
 ScriptPluginResult PluginSystem::startDevelopmentPlugin(
@@ -3432,11 +3397,11 @@ void PluginSystem::pollDevelopmentPlugin() {
         }
     }
 
-    const bool succeeded = runtime->error().isEmpty();
     if (m_loadedPlugins.contains(plugin)) {
         ScriptMachine::instance().removePluginNamespace(getPluginID(plugin));
     }
     runtime->stop();
+    const auto error = runtime->error();
     if (auto *ordinary = qobject_cast<IWingPlugin *>(plugin)) {
         cleanUpPluginHandles(ordinary);
     }
@@ -3447,7 +3412,7 @@ void PluginSystem::pollDevelopmentPlugin() {
     delete plugin;
     m_developmentSession.reset();
     Q_EMIT sigOnDevelopmentPluginChanged();
-    Q_EMIT sigOnDevelopmentPluginStopped(succeeded);
+    Q_EMIT sigOnDevelopmentPluginStopped(error);
 }
 
 void PluginSystem::removePluginEvents(IWingPlugin *plugin) {
@@ -3480,7 +3445,7 @@ void PluginSystem::deactivatePlugin(IWingPluginBase *plugin) {
 
 void PluginSystem::deactivatePluginDependents(IWingPluginBase *plugin) {
     QQueue<QString> stopped;
-    stopped.enqueue(m_pinfos.value(plugin).id);
+    stopped.enqueue(getPluginID(plugin));
     while (!stopped.isEmpty()) {
         const auto id = stopped.dequeue();
         if (id.isEmpty()) {
@@ -4079,7 +4044,7 @@ void PluginSystem::destory() {
                 directory.filePath(
                     device && !qobject_cast<ScriptDevicePlugin *>(plugin)
                         ? QString::fromUtf8(plugin->metaObject()->className())
-                        : m_pinfos.value(plugin).id),
+                        : getPluginID(plugin)),
                 QSettings::IniFormat);
         }
         try {

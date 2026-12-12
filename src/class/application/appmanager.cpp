@@ -20,7 +20,6 @@
 #include <QDebug>
 #include <QFileDevice>
 #include <QScopeGuard>
-#include <QSettings>
 
 #include "QConsoleWidget/QConsoleWidget.h"
 #include "QConsoleWidget/commandhistorymanager.h"
@@ -39,8 +38,6 @@
 #include "logger.h"
 #include "luau/runtime/scriptfile.h"
 #include "luau/runtime/scriptmanager.h"
-#include "settings/settings.h"
-#include "startupfeedback.h"
 #include "startuptrace.h"
 #include "uiservices.h"
 #include "utilities.h"
@@ -61,15 +58,11 @@ void AppManager::initialize(const QStringList &files) {
     InspectQtLogHelper::instance().init();
     CrashHandler::instance().init();
 
-    auto args = files;
-    args.prepend(applicationFilePath());
     if (this->isRunning()) {
         QByteArray buffer;
         QDataStream out(&buffer, QIODevice::WriteOnly);
-        if (args.size() > 1) {
-            for (auto var = args.begin() + 1; var != args.end(); ++var) {
-                out << *var;
-            }
+        for (const auto &file : files) {
+            out << file;
         }
         sendMessage(buffer);
         throw CrashCode::AlreadyStart;
@@ -86,22 +79,8 @@ void AppManager::initialize(const QStringList &files) {
 
     startupPhases.checkpoint("application.settings_and_theme");
 
-    auto dontSplash = set.dontUseSplash();
-    QString splashHistoryKey;
-    QVariantList splashHistory;
-
-    if (!dontSplash) {
-        // Separate histories for materially different startup configurations.
-        splashHistoryKey = QStringLiteral("startup.splash.%1.%2.%3.%4.%5")
-                               .arg(applicationVersion())
-                               .arg(set.themeID())
-                               .arg(set.scriptEnabled())
-                               .arg(set.enablePlugin())
-                               .arg(args.size() > 1);
-        HANDLE_CONFIG;
-        splashHistory = READ_CONFIG(splashHistoryKey, {}).toList();
-        m_splash = new SplashDialog(SplashDialog::DisplayMode::Automatic,
-                                    StartupFeedback::estimate(splashHistory));
+    if (!set.dontUseSplash()) {
+        m_splash = new SplashDialog(SplashDialog::DisplayMode::Automatic);
     }
 
     const auto cmdlist = CommandHistoryManager::load();
@@ -135,8 +114,7 @@ void AppManager::initialize(const QStringList &files) {
                 while (!out.atEnd()) {
                     QString param;
                     out >> param;
-                    bool isWs;
-                    if (openFile(param, true, false, &isWs) !=
+                    if (openFile(param, true, false, nullptr) !=
                         WingHex::Success) {
                         failedFile.append(param);
                     }
@@ -156,12 +134,10 @@ void AppManager::initialize(const QStringList &files) {
         m_splash->setInfoText(tr("Opening files"));
     }
 
-    if (args.size() > 1) {
+    if (!files.isEmpty()) {
         QStringList failedFile;
-        for (auto var = args.begin() + 1; var != args.end(); ++var) {
-            auto file = *var;
-            bool isWs;
-            if (openFile(file, true, false, &isWs) != WingHex::Success) {
+        for (const auto &file : files) {
+            if (openFile(file, true, false, nullptr) != WingHex::Success) {
                 failedFile.append(file);
             }
         }
@@ -180,10 +156,6 @@ void AppManager::initialize(const QStringList &files) {
             []() { AppManager::instance()->exit(); });
 
     if (m_splash) {
-        HANDLE_CONFIG;
-        WRITE_CONFIG(
-            splashHistoryKey,
-            StartupFeedback::remember(splashHistory, m_splash->elapsedTime()));
         m_splash->finish();
         m_splash = nullptr;
     }

@@ -432,10 +432,21 @@ void ScriptMachine::removePluginNamespace(const QString &id) {
     }
 }
 
-void ScriptMachine::finishPluginSession(bool succeeded) {
+void ScriptMachine::finishPluginSession(const QString &fileName,
+                                        const QString &error) {
     const auto result = m_pluginStopRequested ? ExecutionResult::Aborted
-                        : !succeeded          ? ExecutionResult::Failed
-                                              : m_pluginResult;
+                        : error.isEmpty()     ? ExecutionResult::Success
+                                              : ExecutionResult::Failed;
+    MessageInfo info;
+    info.mode = Scripting;
+    info.section = fileName;
+    info.type = result == ExecutionResult::Failed ? MessageType::Error
+                                                  : MessageType::ExecInfo;
+    info.message = result == ExecutionResult::Failed ? error
+                   : result == ExecutionResult::Aborted
+                       ? tr("Plugin stopped.")
+                       : tr("Plugin finished.");
+    outputMessage(info);
     m_pluginSession = false;
     m_pluginDebug = false;
     auto finished = std::exchange(m_pluginFinished, {});
@@ -894,9 +905,14 @@ void ScriptMachine::onLuauThreadCreated(lua_State *lp, lua_State *L) {
 }
 
 void ScriptMachine::outputMessage(const MessageInfo &info) {
-    auto cbs = m_regcalls.value(consoleModeIdx(info.mode));
-    if (cbs.printMsgFn) {
-        cbs.printMsgFn(info);
+    const auto index = consoleModeIdx(info.mode);
+    if (index < 0 || index >= m_regcalls.size()) {
+        return;
+    }
+    // A callback may replace itself while processing UI events.
+    const auto print = m_regcalls.at(index).printMsgFn;
+    if (print) {
+        print(info);
     }
 }
 
@@ -1071,47 +1087,52 @@ void ScriptMachine::executeScriptWithResult(
                 onFinished(ExecutionResult::FileError);
                 return;
             }
-            m_pluginResult = ExecutionResult::Success;
             m_pluginStopRequested = false;
             m_pluginSession = true;
             m_pluginDebug = isInDebug;
             m_pluginFinished = onFinished;
-            auto &plugins = PluginSystem::instance();
-            connect(&plugins, &PluginSystem::sigOnDevelopmentPluginStopped,
-                    this, &ScriptMachine::finishPluginSession,
-                    Qt::SingleShotConnection);
-            // Return to the UI before entering plugin callbacks, which may
-            // pause.
+            // Startup callbacks may pause. Return to the UI first.
             QTimer::singleShot(0, this, [this, package, isInDebug, fileName] {
                 if (!m_inited || !m_pluginSession) {
                     return;
                 }
-                auto &plugins = PluginSystem::instance();
                 if (m_pluginStopRequested) {
-                    disconnect(&plugins,
-                               &PluginSystem::sigOnDevelopmentPluginStopped,
-                               this, &ScriptMachine::finishPluginSession);
-                    finishPluginSession(true);
+                    finishPluginSession(fileName, {});
                     return;
                 }
+                auto &plugins = PluginSystem::instance();
                 const auto loaded = plugins.startDevelopmentPlugin(
                     package, isInDebug ? m_debugger : nullptr);
+                QString startupError;
                 if (!loaded) {
-                    m_pluginResult = ExecutionResult::Failed;
-                    outputError(Scripting, loaded.message, fileName);
+                    startupError = loaded.message.isEmpty()
+                                       ? tr("Plugin failed.")
+                                       : loaded.message;
                     if (!plugins.hasDevelopmentPlugin()) {
-                        disconnect(&plugins,
-                                   &PluginSystem::sigOnDevelopmentPluginStopped,
-                                   this, &ScriptMachine::finishPluginSession);
-                        finishPluginSession(true);
+                        finishPluginSession(fileName, startupError);
+                        return;
                     }
-                } else if (isInDebug && !m_pluginStopRequested) {
+                }
+                // Polling starts on the next event loop turn, including cleanup
+                // after partial initialization. Prefer the actual Lua error.
+                connect(
+                    &plugins, &PluginSystem::sigOnDevelopmentPluginStopped,
+                    this,
+                    [this, fileName, startupError](const QString &error) {
+                        finishPluginSession(
+                            fileName, error.isEmpty() ? startupError : error);
+                    },
+                    Qt::SingleShotConnection);
+                if (loaded && !m_pluginStopRequested) {
                     MessageInfo info;
                     info.type = MessageType::Info;
                     info.mode = Scripting;
                     info.section = fileName;
-                    info.message = tr("Plugin loaded for debugging. Trigger a "
-                                      "plugin action to reach a breakpoint.");
+                    info.message =
+                        !isInDebug
+                            ? tr("Plugin loaded.")
+                            : tr("Plugin loaded for debugging. Trigger a "
+                                 "plugin action to reach a breakpoint.");
                     outputMessage(info);
                 }
             });
@@ -1196,21 +1217,12 @@ void ScriptMachine::executeChunkWithResult(
     }
     const auto &source = loaded.source;
 
-    if (isInDebug) {
-        // Allow the user to initialize the debugging before moving on
+    if (mode == Scripting) {
         MessageInfo info;
         info.mode = mode;
         info.section = fileName;
-        info.message = QStringLiteral("Debugging, waiting for commands.");
-        info.type = MessageType::Info;
-        outputMessage(info);
-    }
-
-    if (mode == Background) {
-        MessageInfo info;
-        info.mode = mode;
-        info.message = QStringLiteral("Run > ") + fileName;
-        info.type = MessageType::ExecInfo;
+        info.message =
+            isInDebug ? tr("Debugging started.") : tr("Script started.");
         outputMessage(info);
     }
 
@@ -1236,19 +1248,23 @@ void ScriptMachine::executeChunkWithResult(
             auto &R = m_ctx[consoleModeIdx(mode)];
             auto T = R.state;
 
-            if (status != LUA_OK) {
-                auto err = runner->executeError();
-                if (!err.isEmpty()) {
-                    outputError(mode, err, fileName);
-                }
-            }
-
+            const bool stopped = R.requestStop;
             MessageInfo info;
             info.mode = mode;
             info.section = fileName;
-            info.message = QStringLiteral("The script exited with ") +
-                           QString::number(status);
             info.type = MessageType::ExecInfo;
+            if (stopped) {
+                info.message = tr("Script stopped.");
+            } else if (status != LUA_OK) {
+                info.type = MessageType::Error;
+                info.message = runner->executeError();
+                if (info.message.isEmpty()) {
+                    info.message =
+                        tr("Script failed with status %1.").arg(status);
+                }
+            } else {
+                info.message = tr("Script finished.");
+            }
             outputMessage(info);
 
             auto &dbg = R.data->debugger;
@@ -1256,7 +1272,6 @@ void ScriptMachine::executeChunkWithResult(
                 dbg->detach();
             }
 
-            const bool stopped = R.requestStop;
             if (!m_runtimeOptions.retainContext) {
                 // Release this execution's handles while its state is alive.
                 PluginSystem::instance().cleanScriptHandles(T, handles);
@@ -1303,8 +1318,12 @@ void ScriptMachine::abortScript(ConsoleMode mode) {
         }
         return;
     }
-    context(mode)->requestStop = true;
-    qtluau::clearLuaContext(context(mode)->state);
+    auto *thread = context(mode);
+    if (!thread->isRunning || thread->requestStop) {
+        return;
+    }
+    thread->requestStop = true;
+    qtluau::clearLuaContext(thread->state);
     Q_EMIT sigOnInputCancelled(mode);
 }
 

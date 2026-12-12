@@ -153,7 +153,6 @@ set(APPLICATION_SOURCES
     src/class/application/scriptservicetray.h
     src/class/application/standalonemodes.cpp
     src/class/application/standalonemodes.h
-    src/class/application/startupfeedback.h
     src/class/application/startuptrace.h
     src/class/application/terminalservices.h
     src/class/application/uiservices.cpp

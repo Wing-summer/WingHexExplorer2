@@ -30,13 +30,13 @@ class SplashDialog : public QDialog {
     Q_OBJECT
 
 public:
+    static constexpr int ShowDelayMs = 150;
+
     enum class DisplayMode { Immediate, Automatic };
     explicit SplashDialog(QWidget *parent = nullptr);
-    explicit SplashDialog(DisplayMode mode, qint64 expectedDurationMs = 0,
-                          QWidget *parent = nullptr);
+    explicit SplashDialog(DisplayMode mode, QWidget *parent = nullptr);
     virtual ~SplashDialog() override;
 
-    qint64 elapsedTime() const;
     void prepareForBlockingPhase();
 
 public slots:
@@ -54,7 +54,6 @@ private:
     Ui::SplashDialog *ui;
     QElapsedTimer m_elapsed;
     QTimer m_showTimer;
-    qint64 m_expectedDurationMs;
     bool m_shown = false;
     bool m_finished = false;
 #ifdef WINGHEX_ENABLE_STARTUP_PROFILE

@@ -277,7 +277,7 @@ private:
                                        ConsoleMode mode, bool debug,
                                        bool native);
 
-    void finishPluginSession(bool succeeded);
+    void finishPluginSession(const QString &fileName, const QString &error);
 
 private:
     std::array<std::unique_ptr<LuauScheduler>, ConsoleModeCount>
@@ -290,7 +290,6 @@ private:
     bool m_pluginSession = false;
     bool m_pluginDebug = false;
     std::function<void(ExecutionResult)> m_pluginFinished;
-    ExecutionResult m_pluginResult = ExecutionResult::Success;
     bool m_executing = false;
     bool m_inited = false;
     bool m_scriptRegistrationFinished = false;
