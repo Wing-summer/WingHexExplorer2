@@ -64,8 +64,11 @@ public:
 
     virtual void
     onRegisterHostService(HostServiceRegistrar &services) override {
-        services.subscribe(packupEvent(RegisteredEvent::PluginFileOpened,
-                                       RegisteredEvent::PluginFileClosed));
+        if (!services.subscribe(
+                packupEvent(RegisteredEvent::PluginFileOpened,
+                            RegisteredEvent::PluginFileClosed))) {
+            qFatal("Host service registration failed");
+        }
     }
 
     void eventPluginFile(PluginFileEvent event, FileType, const QUrl &,

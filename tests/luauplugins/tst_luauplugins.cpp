@@ -129,7 +129,7 @@ private slots:
         QTemporaryDir source, output;
         QVERIFY(writeProjectFile(
             source.filePath("test.wluaproj"),
-            R"({"id":"Test","name":"Test","kind":"plugin","editorOnly":true,"Vendor":"Example","Dependencies":["Required:1.0"]})"));
+            R"({"id":" Test ","name":" Test name ","kind":"plugin","editorOnly":true,"Vendor":"Example","Dependencies":["Required:1.0"]})"));
         QVERIFY(writeProjectFile(source.filePath("main.luau"), "return {}"));
         const auto input = source.filePath("test.wluaproj");
         const auto target = output.filePath("compiled");
@@ -139,6 +139,9 @@ private slots:
         QVERIFY(compiledMetadata.open(QIODevice::ReadOnly));
         const auto compiled =
             QJsonDocument::fromJson(compiledMetadata.readAll()).object();
+        QCOMPARE(compiled.value("id").toString(), QStringLiteral("Test"));
+        QCOMPARE(compiled.value("name").toString(),
+                 QStringLiteral("Test name"));
         QVERIFY(!compiled.contains("editorOnly"));
         QCOMPARE(compiled.value("Vendor").toString(),
                  QStringLiteral("Example"));

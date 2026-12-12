@@ -22,6 +22,8 @@
 
 #include <QTimer>
 
+#include "WingPlugin/binding/exception.h"
+
 TestDepPlugin::TestDepPlugin() : WingHex::IWingPlugin() {}
 
 bool TestDepPlugin::init(const std::unique_ptr<QSettings> &set) {
@@ -54,5 +56,9 @@ void TestDepPlugin::eventReady() {
 }
 
 void TestDepPlugin::onRegisterHostService(HostServiceRegistrar &services) {
-    services.subscribe(RegisteredEvent::AppReady);
+    if (!services.subscribe(RegisteredEvent::AppReady)) {
+        throw WingScriptBind::ScriptException(
+            WingScriptBind::Exception::RegistrationFailed,
+            QStringLiteral("subscribe"));
+    }
 }

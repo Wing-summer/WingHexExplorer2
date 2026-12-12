@@ -286,6 +286,47 @@ private slots:
         QVERIFY2(messages.count() == 0, qPrintable(messages.firstMessage()));
     }
 
+    void numberPreviewSupportsCustomRows() {
+        NumShowModel model;
+        QCOMPARE(model.rowCount({}), NumShowModel::BuiltinRowCount);
+
+        model.appendCustomRows({QStringLiteral("time_t")});
+        QCOMPARE(model.rowCount({}), NumShowModel::BuiltinRowCount + 1);
+        QCOMPARE(model
+                     .headerData(NumShowModel::BuiltinRowCount, Qt::Vertical,
+                                 Qt::DisplayRole)
+                     .toString(),
+                 QStringLiteral("time_t"));
+
+        model.setCustomNumData(0, QStringLiteral("2026-12-12T00:00:00Z"));
+        QCOMPARE(model.numData(NumShowModel::BuiltinRowCount),
+                 QStringLiteral("2026-12-12T00:00:00Z"));
+        QCOMPARE(model
+                     .data(model.index(NumShowModel::BuiltinRowCount, 0),
+                           Qt::DisplayRole)
+                     .toString(),
+                 QStringLiteral("2026-12-12T00:00:00Z"));
+
+        model.appendCustomRows({QStringLiteral("custom")});
+        QCOMPARE(model.numData(NumShowModel::BuiltinRowCount),
+                 QStringLiteral("2026-12-12T00:00:00Z"));
+        model.clear();
+        QCOMPARE(model.rowCount({}), NumShowModel::BuiltinRowCount + 2);
+        QCOMPARE(model
+                     .data(model.index(NumShowModel::BuiltinRowCount, 0),
+                           Qt::DisplayRole)
+                     .toString(),
+                 QStringLiteral("-"));
+
+        model.removeCustomRows(0, 1);
+        QCOMPARE(model.rowCount({}), NumShowModel::BuiltinRowCount + 1);
+        QCOMPARE(model
+                     .headerData(NumShowModel::BuiltinRowCount, Qt::Vertical,
+                                 Qt::DisplayRole)
+                     .toString(),
+                 QStringLiteral("custom"));
+    }
+
     void unicodeCellsAvoidFontScan_data() {
         QTest::addColumn<int>("encoding");
         QTest::addColumn<QByteArray>("bytes");

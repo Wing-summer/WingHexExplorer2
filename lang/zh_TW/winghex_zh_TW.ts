@@ -3702,21 +3702,6 @@ Details: %1</source>
         <translation>選擇檔</translation>
     </message>
     <message>
-        <location line="+44"/>
-        <source>Empty dock widget name:</source>
-        <translation>空的貼邊組件名：</translation>
-    </message>
-    <message>
-        <location line="+10"/>
-        <source>Invalid dock widget name:</source>
-        <translation>無效貼邊組件名：</translation>
-    </message>
-    <message>
-        <location line="+8"/>
-        <source>Invalid empty dock widget:</source>
-        <translation>無效空貼邊組件：</translation>
-    </message>
-    <message>
         <location line="+143"/>
         <source>Certificate bypass requires interactive confirmation</source>
         <translation>略過憑證驗證需要互動確認</translation>
@@ -3740,10 +3725,6 @@ Details: %1</source>
         <location filename="../../src/class/plugin/pluginloader.cpp" line="+252"/>
         <source>Plugin [%1] initialization failed: %2</source>
         <translation>插件 [%1] 初始化失敗：%2</translation>
-    </message>
-    <message>
-        <source>Plugin [%1] returned an empty setting page or editor view factory.</source>
-        <translation>外掛程式 [%1] 傳回了空的設定頁或編輯器檢視工廠。</translation>
     </message>
 </context>
 <context>

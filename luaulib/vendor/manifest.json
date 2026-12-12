@@ -7,6 +7,10 @@
     "repo": "jiwonz/luau-coolbuffer",
     "sha": "222b71382fdc3cdf7877a694701551049160a5ef"
   },
+  "luauparser": {
+    "repo": "vantoanvh/LuauParser",
+    "sha": "2a9aa1adc2f53bb23afa0c743aa8d14bdc96cb94"
+  },
   "lz4": {
     "repo": "RiskoZS/llz4",
     "sha": "57d869215b7a061121f5492ecff245989638816a"

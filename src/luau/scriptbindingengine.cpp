@@ -628,7 +628,7 @@ private:
     }
 
     QString checkedName(QAnyStringView name) const {
-        auto result = name.toString();
+        auto result = name.toString().trimmed();
         if (result.isEmpty() || result.contains(QChar(u'\0'))) {
             throw ScriptException(Exception::InvalidArgument);
         }

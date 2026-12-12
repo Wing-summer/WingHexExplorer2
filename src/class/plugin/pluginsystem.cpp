@@ -44,6 +44,7 @@
 #include "class/application/logger.h"
 #include "class/file/fileaccesscheck.h"
 #include "class/file/workspacemanager.h"
+#include "class/security/wingcert.h"
 #include "class/settings/languagemanager.h"
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
@@ -3402,6 +3403,7 @@ void PluginSystem::pollDevelopmentPlugin() {
     }
     runtime->stop();
     const auto error = runtime->error();
+    removeNumberTableItems(plugin);
     if (auto *ordinary = qobject_cast<IWingPlugin *>(plugin)) {
         cleanUpPluginHandles(ordinary);
     }
@@ -3468,6 +3470,7 @@ void PluginSystem::deactivatePluginDependents(IWingPluginBase *plugin) {
             if (auto *ordinary = qobject_cast<IWingPlugin *>(it.key())) {
                 removePluginEvents(ordinary);
             }
+            removeNumberTableItems(it.key());
             stopped.enqueue(it->id);
             const auto reason =
                 QStringLiteral("Dependency stopped: %1").arg(id);
@@ -3482,7 +3485,14 @@ void PluginSystem::deactivatePluginDependents(IWingPluginBase *plugin) {
     }
 }
 
+void PluginSystem::removeNumberTableItems(IWingPluginBase *plugin) {
+    if (m_win && !m_unloading) {
+        m_win->removeNumberTableItems(plugin);
+    }
+}
+
 void PluginSystem::detachPluginUi(IWingPluginBase *plugin) {
+    removeNumberTableItems(plugin);
     if (!m_win) {
         return;
     }
@@ -3556,13 +3566,7 @@ void PluginSystem::detachPluginUi(IWingPluginBase *plugin) {
 void PluginSystem::registerEvents(IWingPlugin *plugin,
                                   IWingPlugin::RegisteredEvents events) {
     Q_ASSERT(plugin);
-    using Event = IWingPlugin::RegisteredEvent;
-    for (const auto event :
-         {Event::SelectionChanged, Event::CursorPositionChanged,
-          Event::FileOpened, Event::FileSaved, Event::FileSwitched,
-          Event::AppReady, Event::AppClosing, Event::FileClosed,
-          Event::PluginFileOpened, Event::PluginFileClosed,
-          Event::HexEditorViewPaint}) {
+    for (const auto event : PluginHostServices::SupportedEvents) {
         if (events.testFlag(event)) {
             m_evplgs[event].append(plugin);
         }
@@ -3596,7 +3600,7 @@ void PluginSystem::registerHexContextMenu(IWingPlugin *plg, QMenu *menu) {
                     QStringList ids;
                     ids.reserve(r->size());
                     for (const auto &c : *r) {
-                        ids.append(c->id());
+                        ids.append(c.id);
                     }
                     ptr->setCurrentPluginEditorWidget(ids);
                 }
@@ -3672,8 +3676,8 @@ bool PluginSystem::loadPlugin(IWingPlugin *p, PluginInfo &meta,
     QTranslator *pTr = nullptr;
 
     try {
-        auto name = p->pluginName();
-        if (name.trimmed().isEmpty()) {
+        const auto name = p->pluginName().trimmed();
+        if (name.isEmpty()) {
             throw tr("Could not load the plugin: invalid plugin name.");
         }
 
@@ -3710,18 +3714,8 @@ bool PluginSystem::loadPlugin(IWingPlugin *p, PluginInfo &meta,
         PluginHostServices services(m_win != nullptr);
         p->onRegisterHostService(services);
         if (m_win) {
-            if (services.settingPages.contains(nullptr) ||
-                std::any_of(
-                    services.editorViewWidgets.cbegin(),
-                    services.editorViewWidgets.cend(),
-                    [](const auto &creator) { return creator.isNull(); })) {
-                throw tr("Plugin [%1] returned an empty setting page or editor "
-                         "view factory.")
-                    .arg(meta.id);
-            }
-
             registerRibbonTools(services.ribbonTools, p);
-            registerPluginDockWidgets(p, services.dockWidgets);
+            registerPluginDockWidgets(services.dockWidgets);
             registerHexContextMenu(p, services.hexContextMenu);
             const auto &views = services.editorViewWidgets;
             if (!views.isEmpty()) {
@@ -3734,6 +3728,9 @@ bool PluginSystem::loadPlugin(IWingPlugin *p, PluginInfo &meta,
             registerSettingPages(p, services.settingPages);
         }
         registerEvents(p, services.events);
+        if (m_win && !services.numberTableItems.isEmpty()) {
+            m_win->addNumberTableItems(p, services.numberTableItems);
+        }
         return true;
     } catch (const QString &error) {
         Logger::critical(error);
@@ -3753,8 +3750,8 @@ bool PluginSystem::loadPlugin(IWingDevice *p, PluginInfo &meta,
     QTranslator *pTr = nullptr;
 
     try {
-        auto name = p->pluginName();
-        if (name.trimmed().isEmpty()) {
+        const auto name = p->pluginName().trimmed();
+        if (name.isEmpty()) {
             throw tr("Could not load the plugin: invalid plugin name.");
         }
 
@@ -3843,82 +3840,50 @@ bool PluginSystem::loadPlugin(IWingDevice *p, PluginInfo &meta,
 }
 
 void PluginSystem::registerPluginDockWidgets(
-    IWingPluginBase *p, const QList<WingDockWidgetInfo> &dockWidgets) {
+    const QList<WingDockWidgetInfo> &dockWidgets) {
     if (!m_win) {
         return;
     }
 
-    if (!dockWidgets.isEmpty()) {
-        for (const auto &info : dockWidgets) {
-            auto widgetName = info.widgetName.trimmed();
-            auto displayName = info.displayName.trimmed();
-            if (displayName.isEmpty()) {
-                displayName = widgetName;
-            }
-            if (widgetName.isEmpty()) {
-                Logger::warning(tr("Empty dock widget name:") +
-                                QStringLiteral("{ ") + p->pluginName() +
-                                QStringLiteral(" }"));
-                continue;
-            }
+    for (const auto &info : dockWidgets) {
+        auto dw = m_win->buildDockWidget(m_win->m_dock, info.widgetName,
+                                         info.displayName, info.widget,
+                                         MainWindow::PLUGIN_VIEWS);
+        m_raisedw.insert(info.widget, dw);
 
-            auto inch = std::find_if_not(
-                widgetName.begin(), widgetName.end(),
-                [](const QChar &ch) { return ch.isLetterOrNumber(); });
-            if (inch != widgetName.end()) {
-                Logger::warning(tr("Invalid dock widget name:") +
-                                QStringLiteral("{ ") + p->pluginName() +
-                                QStringLiteral(" } ") + widgetName);
-                continue;
+        switch (info.area) {
+        case Qt::LeftDockWidgetArea: {
+            if (m_win->m_leftViewArea == nullptr) {
+                m_win->m_leftViewArea =
+                    m_win->m_dock->addDockWidget(ads::LeftDockWidgetArea, dw);
+            } else {
+                m_win->m_leftViewArea = m_win->m_dock->addDockWidget(
+                    ads::CenterDockWidgetArea, dw, m_win->m_leftViewArea);
             }
-
-            if (info.widget == nullptr) {
-                Logger::warning(
-                    tr("Invalid empty dock widget:") + QStringLiteral("{ ") +
-                    p->pluginName() + QStringLiteral(" } ") + widgetName +
-                    QStringLiteral(" ( ") + displayName + QStringLiteral(" )"));
-                continue;
+        } break;
+        case Qt::RightDockWidgetArea:
+            m_win->m_dock->addDockWidget(ads::CenterDockWidgetArea, dw,
+                                         m_win->m_rightViewArea);
+            break;
+        case Qt::TopDockWidgetArea: {
+            if (m_win->m_topViewArea == nullptr) {
+                m_win->m_topViewArea =
+                    m_win->m_dock->addDockWidget(ads::LeftDockWidgetArea, dw);
+            } else {
+                m_win->m_topViewArea = m_win->m_dock->addDockWidget(
+                    ads::CenterDockWidgetArea, dw, m_win->m_topViewArea);
             }
-
-            auto dw =
-                m_win->buildDockWidget(m_win->m_dock, widgetName, displayName,
-                                       info.widget, MainWindow::PLUGIN_VIEWS);
-            m_raisedw.insert(info.widget, dw);
-
-            switch (info.area) {
-            case Qt::LeftDockWidgetArea: {
-                if (m_win->m_leftViewArea == nullptr) {
-                    m_win->m_leftViewArea = m_win->m_dock->addDockWidget(
-                        ads::LeftDockWidgetArea, dw);
-                } else {
-                    m_win->m_leftViewArea = m_win->m_dock->addDockWidget(
-                        ads::CenterDockWidgetArea, dw, m_win->m_leftViewArea);
-                }
-            } break;
-            case Qt::RightDockWidgetArea:
-                m_win->m_dock->addDockWidget(ads::CenterDockWidgetArea, dw,
-                                             m_win->m_rightViewArea);
-                break;
-            case Qt::TopDockWidgetArea: {
-                if (m_win->m_topViewArea == nullptr) {
-                    m_win->m_topViewArea = m_win->m_dock->addDockWidget(
-                        ads::LeftDockWidgetArea, dw);
-                } else {
-                    m_win->m_topViewArea = m_win->m_dock->addDockWidget(
-                        ads::CenterDockWidgetArea, dw, m_win->m_topViewArea);
-                }
-            } break;
-            case Qt::BottomDockWidgetArea:
-                m_win->m_dock->addDockWidget(ads::CenterDockWidgetArea, dw,
-                                             m_win->m_bottomViewArea);
-                break;
-            case Qt::DockWidgetArea_Mask:
-            case Qt::NoDockWidgetArea:
-                m_win->m_dock->addDockWidget(ads::CenterDockWidgetArea, dw,
-                                             m_win->m_rightViewArea);
-                dw->hide();
-                break;
-            }
+        } break;
+        case Qt::BottomDockWidgetArea:
+            m_win->m_dock->addDockWidget(ads::CenterDockWidgetArea, dw,
+                                         m_win->m_bottomViewArea);
+            break;
+        case Qt::DockWidgetArea_Mask:
+        case Qt::NoDockWidgetArea:
+            m_win->m_dock->addDockWidget(ads::CenterDockWidgetArea, dw,
+                                         m_win->m_rightViewArea);
+            dw->hide();
+            break;
         }
     }
 }
@@ -3932,9 +3897,6 @@ void PluginSystem::registerRibbonTools(
     for (const auto &item : tools) {
         auto *tab = m_win->m_ribbonMaps.value(item.catagory);
         for (const auto &group : item.toolboxs) {
-            if (group.tools.isEmpty()) {
-                continue;
-            }
             if (!tab) {
                 tab = new RibbonTabContent;
                 tab->setProperty("__WING_PLUGIN_TAB__", true);

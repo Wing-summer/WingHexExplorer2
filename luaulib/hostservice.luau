@@ -10,6 +10,8 @@ export type Menu = api.Menu
 export type Events = api.Events
 export type Services = api.Services
 export type SettingPage = api.SettingPage
+export type NumberTableItem = api.NumberTableItem
+export type NumberTableFormatter = api.NumberTableFormatter
 
 local HostService = {
     Event = table.freeze({
@@ -40,6 +42,10 @@ function HostService.create_setting_page(id: Text, name: Text, widget: api.Widge
     return { id = tostring(id), name = tostring(name), widget = widget }
 end
 
+function HostService.create_number_table_item(display_name: Text, format: NumberTableFormatter): NumberTableItem
+    return { display_name = tostring(display_name), format = format }
+end
+
 function HostService.set_hex_context_menu(services: Services, menu: api.Menu)
     services.hex_context_menu = menu
 end
@@ -60,6 +66,12 @@ function HostService.add_setting_page(services: Services, item: plugin.WingSetti
     local items = services.setting_pages or {}
     table.insert(items, item)
     services.setting_pages = items
+end
+
+function HostService.add_number_table_item(services: Services, item: NumberTableItem)
+    local items = services.number_table_items or {}
+    table.insert(items, item)
+    services.number_table_items = items
 end
 
 function HostService.add_editor_view_widget(services: Services, item: plugin.WingViewFactory)

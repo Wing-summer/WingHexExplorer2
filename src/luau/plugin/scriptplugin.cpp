@@ -21,6 +21,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include <QByteArray>
 #include <QMenu>
 #include <QPainter>
 #include <QToolButton>
@@ -34,6 +35,29 @@
 #include "scriptpluginadapters.h"
 
 namespace {
+QString formatNumberTableItem(ScriptPluginRuntime *runtime,
+                              const luabridge::LuaRef &item,
+                              const QByteArray &bytes, bool littleEndian) {
+    Q_ASSERT(runtime);
+    if (!runtime->active() || runtime->isExecuting() || runtime->isPaused()) {
+        return QString();
+    }
+    const auto result =
+        runtime->callObject(item, "format",
+                            {qtluau::qtToLua(runtime->state(), bytes),
+                             runtime->value(littleEndian)});
+    if (!runtime->active()) {
+        return QString();
+    }
+    const auto formatted = ScriptPluginValue::decodeString(result);
+    if (!formatted) {
+        runtime->fail(
+            QStringLiteral("Number-table formatter must return text"));
+        return QString();
+    }
+    return *formatted;
+}
+
 QString text(ScriptPluginRuntime &runtime, const char *method) {
     const auto result = runtime.call(method);
     if (result.isNil()) {
@@ -94,10 +118,10 @@ ScriptPluginResult ScriptPlugin::prepare(LuauDebugger *debugger) {
     if (!prepared) {
         return prepared;
     }
-    m_name = text(*m_runtime, "plugin_name");
+    m_name = text(*m_runtime, "plugin_name").trimmed();
     m_comment = text(*m_runtime, "plugin_comment");
     m_icon = icon(*m_runtime, "plugin_icon");
-    if (!m_runtime->active() || m_name.trimmed().isEmpty()) {
+    if (!m_runtime->active() || m_name.isEmpty()) {
         error = m_runtime->error().isEmpty()
                     ? QStringLiteral("Invalid plugin metadata")
                     : m_runtime->error();
@@ -133,9 +157,10 @@ void ScriptPlugin::onRegisterHostService(HostServiceRegistrar &services) {
             *mask > std::numeric_limits<uint>::max() ||
             std::trunc(*mask) != *mask) {
             m_runtime->fail(QStringLiteral("Invalid on_register_events mask"));
-        } else {
-            services.subscribe(
-                RegisteredEvents::fromInt(static_cast<uint>(*mask)));
+        } else if (!services.subscribe(
+                       RegisteredEvents::fromInt(static_cast<uint>(*mask)))) {
+            m_runtime->fail(
+                QStringLiteral("Unsupported on_register_events mask"));
         }
     }
     if (m_runtime->active() && services.uiAvailable()) {
@@ -203,31 +228,57 @@ void ScriptPlugin::collectUi(HostServiceRegistrar &services,
             if (field == QStringLiteral("hex_context_menu")) {
                 auto *menu = qobject_cast<QMenu *>(
                     ScriptPluginValue::widget(*m_runtime, value));
-                if (!menu) {
-                    throw std::runtime_error("Expected a QMenu");
+                if (!services.setHexContextMenu(menu)) {
+                    throw std::runtime_error("Invalid hex context menu");
                 }
-                services.setHexContextMenu(menu);
             } else if (field == QStringLiteral("ribbon_tools")) {
                 for (const auto &item : entries(value)) {
-                    services.addRibbonToolBox(ribbonTool(item));
+                    if (!services.addRibbonToolBox(ribbonTool(item))) {
+                        throw std::runtime_error("Invalid Ribbon toolbox");
+                    }
                 }
             } else if (field == QStringLiteral("dock_widgets")) {
                 for (const auto &item : entries(value)) {
-                    services.addDockWidget(dockWidget(item));
+                    if (!services.addDockWidget(dockWidget(item))) {
+                        throw std::runtime_error("Invalid dock widget");
+                    }
                 }
             } else if (field == QStringLiteral("setting_pages")) {
                 for (const auto &item : entries(value)) {
-                    services.addSettingPage(
-                        new ScriptSettingPage(m_runtime, item));
+                    if (!services.addSettingPage(
+                            new ScriptSettingPage(m_runtime, item))) {
+                        throw std::runtime_error("Invalid setting page");
+                    }
+                }
+            } else if (field == QStringLiteral("number_table_items")) {
+                for (const auto &item : entries(value)) {
+                    const auto displayName = ScriptPluginValue::stringField(
+                        *m_runtime, item, "display_name");
+                    if (!m_runtime->field(item, "format").isFunction()) {
+                        throw std::runtime_error(
+                            "Number-table item requires a format function");
+                    }
+                    const auto runtime = m_runtime;
+                    if (!services.addNumberTableItem(
+                            displayName,
+                            [runtime, item](const QByteArray &bytes,
+                                            bool littleEndian) {
+                                return formatNumberTableItem(
+                                    runtime.get(), item, bytes, littleEndian);
+                            })) {
+                        throw std::runtime_error("Invalid number table item");
+                    }
                 }
             } else if (field == QStringLiteral("editor_view_widgets")) {
                 for (const auto &item : entries(value)) {
                     if (!m_runtime->field(item, "create").isFunction()) {
                         throw std::runtime_error("Expected a create function");
                     }
-                    services.addEditorViewWidget(
-                        QSharedPointer<ScriptViewCreator>::create(m_runtime,
-                                                                  item));
+                    if (!services.addEditorViewWidget(
+                            QSharedPointer<ScriptViewCreator>::create(m_runtime,
+                                                                      item))) {
+                        throw std::runtime_error("Invalid editor view");
+                    }
                 }
             } else {
                 throw std::runtime_error("Unknown host service field");
@@ -276,16 +327,13 @@ ScriptPlugin::dockWidget(const luabridge::LuaRef &description) {
         *m_runtime, m_runtime->field(description, "widget"));
     const auto area = m_runtime->field(description, "area");
     if (!area.isNil()) {
-        const auto number = area.cast<int>();
-        if (!number || (*number != Qt::NoDockWidgetArea &&
-                        *number != Qt::LeftDockWidgetArea &&
-                        *number != Qt::RightDockWidgetArea &&
-                        *number != Qt::TopDockWidgetArea &&
-                        *number != Qt::BottomDockWidgetArea &&
-                        *number != Qt::DockWidgetArea_Mask)) {
+        const auto number = area.cast<double>();
+        if (!area.isNumber() || !number || !std::isfinite(*number) ||
+            std::trunc(*number) != *number || *number < 0 ||
+            *number > int(Qt::DockWidgetArea_Mask)) {
             throw std::runtime_error("Invalid dock area");
         }
-        item.area = static_cast<Qt::DockWidgetArea>(*number);
+        item.area = static_cast<Qt::DockWidgetArea>(int(*number));
     }
     return item;
 }
@@ -387,10 +435,10 @@ ScriptPluginResult ScriptDevicePlugin::prepare(LuauDebugger *debugger) {
     if (!prepared) {
         return prepared;
     }
-    m_name = text(*m_runtime, "plugin_name");
+    m_name = text(*m_runtime, "plugin_name").trimmed();
     m_comment = text(*m_runtime, "plugin_comment");
     m_icon = icon(*m_runtime, "plugin_icon");
-    if (!m_runtime->active() || m_name.trimmed().isEmpty()) {
+    if (!m_runtime->active() || m_name.isEmpty()) {
         error = m_runtime->error().isEmpty()
                     ? QStringLiteral("Invalid device plugin metadata")
                     : m_runtime->error();
@@ -403,9 +451,10 @@ bool ScriptDevicePlugin::init(const std::unique_ptr<QSettings> &settings) {
     if (!m_runtime->initialize(settings.get())) {
         return false;
     }
-    m_deviceName = text(*m_runtime, "supported_file_ext_display_name");
+    m_deviceName =
+        text(*m_runtime, "supported_file_ext_display_name").trimmed();
     m_deviceIcon = icon(*m_runtime, "supported_file_icon");
-    if (m_deviceName.trimmed().isEmpty()) {
+    if (m_deviceName.isEmpty()) {
         m_runtime->fail(QStringLiteral("Invalid device display name"));
     }
     return m_runtime->active();

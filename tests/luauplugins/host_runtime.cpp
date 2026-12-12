@@ -31,6 +31,8 @@
 #include <QTemporaryDir>
 #include <QTextDocument>
 #include <QTimer>
+#include <QToolButton>
+#include <QWidget>
 #include <qmicroz.h>
 
 #include "qtluau/value_conversion.hpp"
@@ -236,7 +238,7 @@ assert(plugin == nil, "Plugin API must not be global")
 local plugin = require("@b/plugin")
 assert(plugin == require("@b/plugin") and table.isfrozen(plugin))
 local P = plugin.Plugin:extend()
-function P:plugin_name() return "Probe" end
+function P:plugin_name() return "  Probe  " end
 function P:plugin_comment() return "Probe VM" end
 function P:on_register_events()
     assert(self.ran ~= nil and not self.subscribed)
@@ -275,8 +277,12 @@ function P:init()
     end)
     return true
 end
+local function sum(self, a, b) return a + b end
+assert(not pcall(plugin.service.export, {["  "] = sum}))
+assert(not pcall(plugin.service.export, {partial = sum, [" partial "] = sum}))
 plugin.service.export({
-    sum = function(self, a, b) return a + b end,
+    ["　sum　"] = sum,
+    ["  求和  "] = sum,
     ran = function(self) return self.ran end,
     ready = function(self) return self.ready_count or 0 end,
     object = function(self) return host_object end,
@@ -284,6 +290,7 @@ plugin.service.export({
     button = function(self) return self.button end,
     signals = function(self) return self.signals end,
 })
+assert(not pcall(plugin.service.export, {sum = function() return 0 end}))
 return P:new()
 )";
             ScriptPlugin first(
@@ -317,11 +324,114 @@ return P:new()
                             WingHex::IWingPlugin::RegisteredEvent::AppReady &&
                         first.runtime()->active(),
                     "No-window registration did not collect just events");
+
+            const QByteArray uiSource = R"(
+local plugin = require("@b/plugin")
+local P = plugin.Plugin:extend()
+function P:plugin_name() return "Number table probe" end
+function P:plugin_comment() return "Number table probe" end
+function P:init() return true end
+function P:on_register_host_service()
+    local hostservice = require("@s/hostservice")
+    local services = hostservice.create()
+    hostservice.add_number_table_item(services,
+        hostservice.create_number_table_item("  time_t  ",
+            function(self, bytes, little_endian)
+                if #bytes < 4 then return "" end
+                local seconds = string.unpack(little_endian and "<i4" or ">i4", bytes)
+                return os.date("!%Y-%m-%dT%H:%M:%SZ", seconds) or ""
+            end))
+    return services
+end
+return P:new()
+)";
+            ScriptPlugin uiPlugin(
+                package(directory.filePath(QStringLiteral("ui-row.wingplg")),
+                        uiSource, binary));
+            require(uiPlugin.prepare(), "Number-table plugin protocol failed");
+            require(uiPlugin.init(settings),
+                    qPrintable(uiPlugin.runtime()->error()));
+            PluginHostServices uiServices(true);
+            uiPlugin.onRegisterHostService(uiServices);
+            require(uiServices.numberTableItems.size() == 1 &&
+                        uiServices.numberTableItems.first().displayName ==
+                            QStringLiteral("time_t"),
+                    "Number-table row was not registered");
+            QWidget widget;
+            QToolButton ribbonButton;
+            require(!noWindow.addDockWidget(
+                        {QStringLiteral("Test"), {}, &widget}) &&
+                        !noWindow.subscribe(
+                            WingHex::IWingPlugin::RegisteredEvents::fromInt(
+                                1u << 31)) &&
+                        noWindow.events ==
+                            WingHex::IWingPlugin::RegisteredEvent::AppReady,
+                    "Unavailable UI or unknown event flags were accepted");
+            require(!uiServices.addSettingPage(nullptr) &&
+                        !uiServices.setHexContextMenu(nullptr) &&
+                        !uiServices.addEditorViewWidget({}) &&
+                        !uiServices.addNumberTableItem(
+                            QStringLiteral("invalid"), {}) &&
+                        !uiServices.addNumberTableItem(
+                            QStringLiteral("  "),
+                            uiServices.numberTableItems.first().formatter) &&
+                        !uiServices.addDockWidget(
+                            {QStringLiteral("Preview"), {}, nullptr}) &&
+                        !uiServices.addDockWidget(
+                            {QStringLiteral("Bad id"), {}, &widget}) &&
+                        !uiServices.addRibbonToolBox(
+                            {QStringLiteral("Tab"),
+                             {},
+                             {{QStringLiteral("Group"), {nullptr}}}}) &&
+                        uiServices.numberTableItems.size() == 1 &&
+                        uiServices.settingPages.isEmpty() &&
+                        uiServices.editorViewWidgets.isEmpty() &&
+                        uiServices.dockWidgets.isEmpty() &&
+                        uiServices.ribbonTools.isEmpty(),
+                    "Invalid UI contributions were retained");
+            require(uiServices.addDockWidget({QStringLiteral("  Preview  "),
+                                              QStringLiteral("  "), &widget}),
+                    "Valid dock rejected");
+            const auto &dock = uiServices.dockWidgets.first();
+            require(dock.widgetName == QStringLiteral("Preview") &&
+                        dock.displayName == dock.widgetName,
+                    "Dock registration did not normalize its fallback name");
+            require(
+                uiServices.addRibbonToolBox(
+                    {QStringLiteral("  Plugin  "),
+                     QStringLiteral("  Test tab  "),
+                     {{QStringLiteral("  Test group  "), {&ribbonButton}}}}),
+                "Valid Ribbon rejected");
+            const auto &tab = uiServices.ribbonTools.first();
+            require(tab.catagory == QStringLiteral("Plugin") &&
+                        tab.displayName == QStringLiteral("Test tab") &&
+                        tab.toolboxs.first().name ==
+                            QStringLiteral("Test group"),
+                    "Ribbon registration retained surrounding whitespace");
+            const auto &numberTableItem = uiServices.numberTableItems.first();
+            const QByteArray timestamp = QByteArray::fromHex("00000001");
+            require(numberTableItem.formatter(timestamp, true) ==
+                            QStringLiteral("1970-07-14T04:20:16Z") &&
+                        numberTableItem.formatter(timestamp, false) ==
+                            QStringLiteral("1970-01-01T00:00:01Z") &&
+                        numberTableItem.formatter(timestamp.left(3), false)
+                            .isEmpty(),
+                    "Number-table formatter lost bytes or endianness");
+            uiPlugin.unload(settings);
+            require(numberTableItem.formatter(timestamp, true).isEmpty(),
+                    "Stopped plugin formatted a number-table row");
+
             first.eventReady();
             QVariant result;
+            require(!first.runtime()->invokeExport("partial", {2, 3}, result),
+                    "Failed service export retained a partial registration");
             require(first.runtime()->invokeExport("sum", {2, 3}, result) &&
                         result.toInt() == 5,
                     "Cross-VM value service failed");
+            require(first.runtime()->invokeExport(QByteArrayLiteral("求和"),
+                                                  {3, 4}, result) &&
+                        result.toInt() == 7,
+                    "Export changed a UTF-8 service name");
             int sum = 0;
             const int left = 7, right = 4;
             const void *parameters[] = {&sum, &left, &right};
@@ -435,9 +545,9 @@ local P = plugin.DevicePlugin:extend()
 local deviceIo = require("@b/_plugin_device_io")
 assert(require("@b/_plugin_device_types").IODevice)
 assert(require("@b/_plugin_paint").PaintContext)
-function P:plugin_name() return "Device" end
+function P:plugin_name() return "  Device  " end
 function P:plugin_comment() return "Device probe" end
-function P:supported_file_ext_display_name() return "Probe" end
+function P:supported_file_ext_display_name() return "  Probe  " end
 function P:on_open_file(path)
     local backend = deviceIo.open_file(path, 3)
     local D = {writable=true}
@@ -462,6 +572,10 @@ return P:new()
         if (!device.init(settings)) {
             throw std::runtime_error(device.runtime()->error().toStdString());
         }
+        require(device.pluginName() == QStringLiteral("Device") &&
+                    device.supportedFileExtDisplayName() ==
+                        QStringLiteral("Probe"),
+                "Device names retained surrounding whitespace");
         const auto path = directory.filePath(QStringLiteral("backend.bin"));
         QFile file(path);
         require(file.open(QIODevice::WriteOnly), "Cannot create backend");

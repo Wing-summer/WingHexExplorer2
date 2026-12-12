@@ -279,6 +279,7 @@ private:
     void notifyAppReady(IWingPlugin *plugin);
     void removePluginEvents(IWingPlugin *plugin);
     void deactivatePluginDependents(IWingPluginBase *plugin);
+    void removeNumberTableItems(IWingPluginBase *plugin);
 
 private:
     void registerRibbonTools(const QList<WingRibbonToolBoxInfo> &tools,
@@ -286,8 +287,7 @@ private:
     void registerSettingPages(IWingPlugin *plugin,
                               const QList<SettingPage *> &pages);
     void
-    registerPluginDockWidgets(IWingPluginBase *plugin,
-                              const QList<WingDockWidgetInfo> &dockWidgets);
+    registerPluginDockWidgets(const QList<WingDockWidgetInfo> &dockWidgets);
     void detachPluginUi(IWingPluginBase *plugin);
 
 public:

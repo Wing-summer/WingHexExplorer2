@@ -17,27 +17,61 @@
 
 #include "numshowmodel.h"
 
-static auto UNKNOWN_NUM = QStringLiteral("-");
+static const auto UnknownNum = QStringLiteral("-");
 
-static QStringList numHeader{"byte",  "char",   "ushort", "short",   "uint32",
-                             "int32", "uint64", "int64",  "float32", "double64",
-                             "ASCII", "UTF-8",  "UTF-16", "UTF-32"};
+static const QStringList NumHeader{
+    "byte",  "char",    "ushort",   "short", "uint32", "int32",  "uint64",
+    "int64", "float32", "double64", "ASCII", "UTF-8",  "UTF-16", "UTF-32"};
 
 NumShowModel::NumShowModel(QObject *parent) : QAbstractTableModel(parent) {
-    m_num.fill(QString(), numHeader.size());
+    m_num.fill(QString(), BuiltinRowCount);
 }
 
-void NumShowModel::setNumData(NumTableIndex index, const QString &data) {
-    if (data.isEmpty()) {
-        m_num[index] = UNKNOWN_NUM;
-    } else {
-        m_num[index] = data;
+void NumShowModel::setNumData(int row, const QString &data) {
+    Q_ASSERT(row >= 0 && row < m_num.size());
+    const auto value = data.isEmpty() ? UnknownNum : data;
+    if (m_num.at(row) == value) {
+        return;
     }
-    Q_EMIT dataChanged(this->index(index, 0), this->index(index, 0));
+    m_num[row] = value;
+    const auto cell = index(row, 0);
+    Q_EMIT dataChanged(cell, cell);
 }
 
-QString NumShowModel::numData(NumTableIndex index) const {
-    return m_num.at(index);
+QString NumShowModel::numData(int row) const {
+    Q_ASSERT(row >= 0 && row < m_num.size());
+    return m_num.at(row);
+}
+
+void NumShowModel::appendCustomRows(const QStringList &headers) {
+    if (headers.isEmpty()) {
+        return;
+    }
+    const int first = BuiltinRowCount + int(m_customHeaders.size());
+    const int addedCount = int(headers.size());
+    const int last = first + addedCount - 1;
+    beginInsertRows({}, first, last);
+    m_customHeaders.append(headers);
+    m_num.resize(last + 1);
+    endInsertRows();
+}
+
+void NumShowModel::removeCustomRows(int first, int count) {
+    Q_ASSERT(first >= 0);
+    Q_ASSERT(count > 0);
+    Q_ASSERT(first + count <= int(m_customHeaders.size()));
+
+    const int firstRow = BuiltinRowCount + first;
+    const int lastRow = firstRow + count - 1;
+    beginRemoveRows({}, firstRow, lastRow);
+    m_customHeaders.remove(first, count);
+    m_num.remove(firstRow, count);
+    endRemoveRows();
+}
+
+void NumShowModel::setCustomNumData(int index, const QString &data) {
+    Q_ASSERT(index >= 0 && index < m_customHeaders.size());
+    setNumData(BuiltinRowCount + index, data);
 }
 
 void NumShowModel::clear() {
@@ -47,21 +81,19 @@ void NumShowModel::clear() {
 }
 
 int NumShowModel::rowCount(const QModelIndex &parent) const {
-    Q_UNUSED(parent);
-    return numHeader.size();
+    return parent.isValid() ? 0 : int(m_num.size());
 }
 
 int NumShowModel::columnCount(const QModelIndex &parent) const {
-    Q_UNUSED(parent);
-    return 1;
+    return parent.isValid() ? 0 : 1;
 }
 
 QVariant NumShowModel::data(const QModelIndex &index, int role) const {
     switch (role) {
     case Qt::DisplayRole: {
         if (index.column() == 0) {
-            auto r = m_num.at(index.row());
-            return r.isEmpty() ? UNKNOWN_NUM : r;
+            const auto r = numData(index.row());
+            return r.isEmpty() ? UnknownNum : r;
         }
         return QVariant();
     }
@@ -77,7 +109,10 @@ QVariant NumShowModel::headerData(int section, Qt::Orientation orientation,
         if (orientation == Qt::Horizontal) {
             return tr("Value");
         } else {
-            return numHeader.at(section);
+            if (section < BuiltinRowCount) {
+                return NumHeader.at(section);
+            }
+            return m_customHeaders.at(section - BuiltinRowCount);
         }
     }
     return QVariant();

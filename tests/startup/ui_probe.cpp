@@ -63,7 +63,9 @@ public:
     virtual void
     onRegisterHostService(HostServiceRegistrar &services) override {
         for (auto *page : std::as_const(pages)) {
-            services.addSettingPage(page);
+            if (!services.addSettingPage(page)) {
+                qFatal("Host service registration failed");
+            }
         }
     }
 };

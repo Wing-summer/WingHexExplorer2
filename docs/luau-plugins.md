@@ -59,6 +59,10 @@ plugin.service.export({
 
 Services may be exported during entry execution or initialization, and freeze afterwards. Existing service invocation routes dispatch to script services. Qt value conversion transfers arguments and results without sharing LuaRef objects; WingLuauQt conversion limits and cycle checks remain in force. Unsupported userdata fails explicitly.
 
+宿主在注册时去除服务名、界面名称及 ID 的首尾空白。导出服务时，空名称、含空字符的名称或清理后重名会使本次 `plugin.service.export` 整批失败。此前已导出的服务仍可使用。
+
+The host trims service names, UI labels and IDs during registration. An empty name, embedded NUL or duplicate after trimming rejects the entire `plugin.service.export` call. Earlier exports remain available.
+
 普通插件的 `init` 成功后，宿主调用 `on_register_events` 取得事件掩码。仅在有主窗口时，宿主才调用 `on_register_host_service` 取得 UI 描述。两个回调都可省略，每次加载各自最多调用一次，均不可 yield。将插件专用控件的构造放在 UI 回调里。只有事件订阅的插件可以省略整个 UI 回调。
 
 After a successful `init`, the host calls `on_register_events` for the event mask. It requests UI descriptions through `on_register_host_service` only when a main window is available. Both callbacks are optional, synchronous and called at most once per load. Construct plugin controls in the UI callback. Event-only plugins can omit it.
@@ -67,6 +71,7 @@ After a successful `init`, the host calls `on_register_events` for the event mas
 - `dock_widgets`: `{id, name, widget, area}` 的列表 / a list of dock descriptions.
 - `hex_context_menu`: QMenu 或 nil / a QMenu or nil.
 - `setting_pages` 返回设置页描述列表。可选的 `icon` 提供页面图标，`show_in_ribbon = true` 在 Ribbon 设置入口中显示该页。页面支持 `restore`、`discard`、`contain_unsaved_changes` 和 `highlight_unsaved_change`。 / Returns setting-page descriptions. Optional `icon` supplies the page icon, and `show_in_ribbon = true` includes the page in the Ribbon settings menu. The same restore, discard, dirty-state, and highlight callbacks apply.
+- `number_table_items` 返回 `{display_name, format}` 列表。格式化回调 `format(self, bytes, little_endian)` 接收当前光标处最多 32 字节的原始数据及当前端序，必须同步返回显示文本；文件尾可能不足 32 字节。所有回调共享同一次文档读取。 / `number_table_items` is a list of `{display_name, format}` entries. `format(self, bytes, little_endian)` receives up to 32 raw bytes at the current cursor and the active endianness, and must synchronously return display text; fewer bytes may be available at EOF. All formatters share one document read.
 - `editor_view_widgets` 返回 `{id, name, create, icon?}` 列表。`create(self, source?)` 返回新视图状态 `{widget, modified_document?, load_state?, save_state?, has_unsaved_state?, set_saved?, toggled?, on_closing?, on_work_space_notify?}`。克隆时 `source` 是原视图状态，可用于共享文本等数据。设置 `modified_document` 后，宿主在该 QTextDocument 的修改状态改变时刷新编辑器的未保存标记。
 - `editor_view_widgets` returns a list of `{id, name, create, icon?}`. `create(self, source?)` returns a fresh view state with the fields above. When cloning, `source` is the original view state and can supply shared data such as a text document. Set `modified_document` to refresh the editor's unsaved marker when that QTextDocument's modification state changes.
 
@@ -114,9 +119,35 @@ function P:on_register_host_service(): plugin.HostServices
 end
 ```
 
-用 `hostservice.create()` 创建描述，依次调用 `add_ribbon_toolbox`、`add_dock_widget`、`set_hex_context_menu`、`add_setting_page` 或 `add_editor_view_widget`。按需使用 `ribbon.create_button_options(icon?, tooltip?, shortcut?)`、`hostservice.create_setting_page(id, name, widget)` 和 `editorview.create_view_state(widget, document?)`，在返回的对象上设置回调。完整示例见[字节摘要插件](../examples/luau-project/plugin/main.luau)。
+注册自定义数值行时，使用 `create_number_table_item(display_name, format)` 构建描述，再通过 `add_number_table_item(services, item)` 添加。格式化函数同步运行且不可 yield；返回空文本会显示占位符 `-`。卸载或停用插件时，宿主会移除其注册行。
 
-Start with `hostservice.create()`. Add UI items individually using the helpers above. Use `ribbon.create_button_options`, `hostservice.create_setting_page` and `editorview.create_view_state` to construct typed descriptions, then assign optional callbacks as shown in the [byte summary plugin](../examples/luau-project/plugin/main.luau).
+下面的示例按有符号 32 位 `time_t` 读取 Unix 时间戳，并以 UTC 显示。
+The example reads a signed 32-bit `time_t` Unix timestamp and displays it in UTC.
+
+```luau
+local hostservice = require("@s/hostservice")
+
+local function format_time(self: hostservice.NumberTableItem, bytes: string, little_endian: boolean): string
+    if #bytes < 4 then
+        return ""
+    end
+    local seconds = string.unpack(little_endian and "<i4" or ">i4", bytes)
+    return os.date("!%Y-%m-%dT%H:%M:%SZ", seconds) or ""
+end
+
+function P:on_register_host_service(): plugin.HostServices
+    local services = hostservice.create()
+    local item = hostservice.create_number_table_item("time_t", format_time)
+    hostservice.add_number_table_item(services, item)
+    return services
+end
+```
+
+用 `hostservice.create()` 创建描述，依次调用 `add_ribbon_toolbox`、`add_dock_widget`、`set_hex_context_menu`、`add_setting_page`、`add_number_table_item` 或 `add_editor_view_widget`。按需使用 `ribbon.create_button_options(icon?, tooltip?, shortcut?)`、`hostservice.create_setting_page(id, name, widget)` 和 `editorview.create_view_state(widget, document?)`，在返回的对象上设置回调。完整示例见[字节摘要插件](../examples/luau-project/plugin/main.luau)。
+
+To register a custom number row, build a description with `create_number_table_item(display_name, format)` and add it using `add_number_table_item(services, item)`. The formatter is synchronous and cannot yield; an empty result displays the `-` placeholder. The host removes a plugin's rows when it is unloaded or deactivated.
+
+Start with `hostservice.create()`. Add UI items individually using the helpers above. Use `ribbon.create_button_options`, `hostservice.create_setting_page`, `hostservice.create_number_table_item` and `editorview.create_view_state` to construct typed descriptions, then assign optional callbacks as shown in the [byte summary plugin](../examples/luau-project/plugin/main.luau).
 
 使用 `@s/dock` 的 `create_dock_widget(id, label, widget, area)` 创建停靠窗口描述，也可省略 `label`。使用 `dock.Area` 选择位置。`@s/url` 提供 `file_url`、`device_url` 和 `workspace_url`，返回可直接传给宿主 API 的 `QUrl`。
 

@@ -104,8 +104,10 @@ ScriptPluginValue::decodeString(const luabridge::LuaRef &value) {
 ScriptSettingPage::ScriptSettingPage(
     std::shared_ptr<ScriptPluginRuntime> runtime, luabridge::LuaRef description)
     : m_runtime(std::move(runtime)), m_description(std::move(description)) {
-    m_id = ScriptPluginValue::stringField(*m_runtime, m_description, "id");
-    m_name = ScriptPluginValue::stringField(*m_runtime, m_description, "name");
+    m_id = ScriptPluginValue::stringField(*m_runtime, m_description, "id")
+               .trimmed();
+    m_name = ScriptPluginValue::stringField(*m_runtime, m_description, "name")
+                 .trimmed();
     m_icon = ScriptPluginValue::iconValue(
         *m_runtime, m_runtime->field(m_description, "icon"));
     m_showInRibbon = ScriptPluginValue::boolean(

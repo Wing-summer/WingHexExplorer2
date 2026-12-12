@@ -21,6 +21,7 @@
 #include <memory>
 
 #include <QAnyStringView>
+#include <QByteArray>
 #include <QFutureWatcher>
 #include <QMainWindow>
 #include <QObject>
@@ -45,6 +46,7 @@
 #include "WingPlugin/iwingplugin.h"
 
 #include "class/file/recentfilemanager.h"
+#include "class/plugin/pluginhostservices.h"
 #include "class/settings/thememanager.h"
 #include "control/console/consolehighlighanim.h"
 #include "control/console/scriptingconsole.h"
@@ -63,7 +65,6 @@
 #include "model/numshowmodel.h"
 #include "scriptingdialog.h"
 #include "settingdialog.h"
-#include "utilities.h"
 
 class BackgroundScriptOutput;
 class PluginSystem;
@@ -98,6 +99,11 @@ private:
         OPEN_EXT,
         LAYOUT_ACTION,
         TOOL_BUTTON_IDX_MAX
+    };
+
+    struct NumberTableRow {
+        IWingPluginBase *owner;
+        IWingPlugin::HostServiceRegistrar::NumberTableFormatter formatter;
     };
 
 private:
@@ -157,11 +163,14 @@ private:
     void installPluginEditorWidgets();
     void registerPluginEditorWidgets(
         WingHex::IWingPlugin *plugin,
-        const QList<QSharedPointer<WingHex::WingEditorViewWidget::Creator>>
-            &creators);
+        const QList<PluginHostServices::EditorViewRegistration> &registrations);
+    void addNumberTableItems(
+        IWingPlugin *plugin,
+        const QList<PluginHostServices::NumberTableItem> &items);
+    void removeNumberTableItems(IWingPluginBase *plugin);
     void installEditorViewWidget(
         EditorView *editor,
-        const QSharedPointer<WingHex::WingEditorViewWidget::Creator> &creator);
+        const PluginHostServices::EditorViewRegistration &registration);
     void registerGlobalSwitchViewLoop();
 
     Q_REQUIRED_RESULT OperationStatus showStatus(const QString &status);
@@ -555,6 +564,8 @@ private:
     MetaDataModel *m_metadataModel = nullptr;
 
     QTableViewExt *m_numshowtable = nullptr;
+
+    QList<NumberTableRow> m_numberTableRows;
     NumShowModel *m_numsitem = nullptr;
     QPointer<QHexView> m_numberView;
     qsizetype m_numberOffset = -1;
@@ -601,8 +612,9 @@ private:
     // for plugin system use
     QHash<QString, RibbonTabContent *> m_ribbonMaps;
     QList<QMenu *> m_hexContextMenu;
-    QHash<IWingPlugin *, QList<QSharedPointer<WingEditorViewWidget::Creator>>>
+    QHash<IWingPlugin *, QList<PluginHostServices::EditorViewRegistration>>
         m_editorViewWidgets;
+
     QList<SettingPage *> m_settingPages;
     SettingPage *m_otherSettingsPage = nullptr;
     // Disconnect page callbacks before QWidget destroys its child widgets.

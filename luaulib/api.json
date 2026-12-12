@@ -51,16 +51,18 @@
   },
   "hostservice": {
     "doc": "Build plugin event masks and UI descriptions. / 构建插件事件掩码和界面描述。",
-    "types": "local plugin = require(\"@b/plugin\")\nlocal qt = require(\"@b/qt\")\nexport type Services = plugin.HostServices\nexport type Widget = typeof(qt.QWidget.new())\nexport type Menu = typeof(qt.QMenu.new())\nexport type SettingPage = plugin.WingSettingDescription\nexport type Events = { None: number, AppReady: number, AppClosing: number, SelectionChanged: number, CursorPositionChanged: number, FileOpened: number, FileSaved: number, FileSwitched: number, FileClosed: number, PluginFileOpened: number, PluginFileClosed: number, HexEditorViewPaint: number }",
+    "types": "local plugin = require(\"@b/plugin\")\nlocal qt = require(\"@b/qt\")\nexport type Services = plugin.HostServices\nexport type Widget = typeof(qt.QWidget.new())\nexport type Menu = typeof(qt.QMenu.new())\nexport type SettingPage = plugin.WingSettingDescription\nexport type NumberTableItem = plugin.WingNumberTableItem\nexport type NumberTableFormatter = plugin.WingNumberTableFormatter\nexport type Events = { None: number, AppReady: number, AppClosing: number, SelectionChanged: number, CursorPositionChanged: number, FileOpened: number, FileSaved: number, FileSwitched: number, FileClosed: number, PluginFileOpened: number, PluginFileClosed: number, HexEditorViewPaint: number }",
     "exports": {
       "Event": "Events",
       "events": "(...number) -> number",
       "create": "() -> Services",
       "create_setting_page": "(id: Text, name: Text, widget: Widget) -> SettingPage",
+      "create_number_table_item": "(display_name: Text, format: NumberTableFormatter) -> NumberTableItem",
       "set_hex_context_menu": "(services: Services, menu: Menu) -> ()",
       "add_ribbon_toolbox": "(services: Services, item: plugin.WingRibbonDescription) -> ()",
       "add_dock_widget": "(services: Services, item: plugin.WingDockDescription) -> ()",
       "add_setting_page": "(services: Services, item: plugin.WingSettingDescription) -> ()",
+      "add_number_table_item": "(services: Services, item: NumberTableItem) -> ()",
       "add_editor_view_widget": "(services: Services, item: plugin.WingViewFactory) -> ()"
     }
   },
@@ -98,6 +100,13 @@
     "exports": {
       "encode": "(value: Text | bytearray | buffer) -> string",
       "decode": "(value: Text | bytearray | buffer) -> buffer"
+    }
+  },
+  "luauparser": {
+    "doc": "Parse Luau source into an AST with optional CST data. / 将 Luau 源码解析为 AST，可选保留 CST 数据。",
+    "types": "local parser = require(\"./vendor/luauparser/parser\")\nlocal syntax = require(\"./vendor/luauparser/Syntax\")\nexport type Options = syntax.Options\nexport type Result = syntax.Result\nexport type ParseError = syntax.ParseError\nexport type AstStat = syntax.AstStat\nexport type AstExpr = syntax.AstExpr\nexport type AstType = syntax.AstType",
+    "exports": {
+      "$value": "typeof(parser)"
     }
   },
   "lz4": {

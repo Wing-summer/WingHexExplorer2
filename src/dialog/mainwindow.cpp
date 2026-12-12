@@ -104,10 +104,13 @@
 #include "settings/qeditconfig.h"
 #include "settings/scriptsettingdialog.h"
 #include "updateavailabledialog.h"
+#include "utilities.h"
 
 constexpr auto EMPTY_FUNC = [] {};
 
 namespace {
+constexpr qsizetype NumberTableReadLimit = 32;
+
 struct TableColumnShare {
     int weight;
     int minimumCharacters;
@@ -571,6 +574,7 @@ MainWindow::~MainWindow() {
     m_scriptObjReg.clear();
     // Plugins may still call host APIs while unloading. Keep the window's
     // members alive until the VM and plugins have both been released.
+    m_numberTableRows.clear();
     m_scriptEnvironment->shutdown();
     qDeleteAll(m_hexContextMenu);
     Logger::instance().disconnect();
@@ -943,6 +947,7 @@ MainWindow::buildUpNumberShowDock(ads::CDockManager *dock,
                                   ads::DockWidgetArea area,
                                   ads::CDockAreaWidget *areaw) {
     m_numsitem = new NumShowModel(this);
+
     m_numshowtable = new QTableViewExt(this);
     Utilities::applyTableViewProperty(m_numshowtable);
 
@@ -956,9 +961,11 @@ MainWindow::buildUpNumberShowDock(ads::CDockManager *dock,
     a->setIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Copy));
     connect(a, &QAction::triggered, this, [this] {
-        auto r = m_numshowtable->currentIndex().row();
-        qApp->clipboard()->setText(
-            m_numsitem->numData(NumShowModel::NumTableIndex(r)));
+        const auto current = m_numshowtable->currentIndex();
+        if (!current.isValid()) {
+            return;
+        }
+        qApp->clipboard()->setText(m_numsitem->numData(current.row()));
         Toast::toast(this,
                      ThemeManager::instance().standardPixmap(
                          ThemeManager::StandardIcon::Copy),
@@ -2015,17 +2022,17 @@ void MainWindow::installPluginEditorWidgets() {
 
 void MainWindow::registerPluginEditorWidgets(
     IWingPlugin *plugin,
-    const QList<QSharedPointer<WingEditorViewWidget::Creator>> &creators) {
+    const QList<PluginHostServices::EditorViewRegistration> &registrations) {
     QMap<QString, IWingPlugin *> names;
     for (auto it = m_editorViewWidgets.cbegin();
          it != m_editorViewWidgets.cend(); ++it) {
-        for (const auto &creator : it.value()) {
-            names.insert(creator->id(), it.key());
+        for (const auto &entry : it.value()) {
+            names.insert(entry.id, it.key());
         }
     }
     auto *menu = m_toolBtneditors[EDITOR_WINS]->menu();
-    for (const auto &creator : creators) {
-        const auto id = creator->id();
+    for (const auto &entry : registrations) {
+        const auto &id = entry.id;
         if (names.contains(id)) {
             Logger::critical(tr("Plugin %1 contains a duplicate ID (%2) that "
                                 "is already registered by plugin %3")
@@ -2033,12 +2040,12 @@ void MainWindow::registerPluginEditorWidgets(
                                       names.value(id)->pluginName()));
             continue;
         }
-        auto icon = creator->icon();
+        auto icon = entry.creator->icon();
         if (icon.isNull()) {
             icon = ThemeManager::instance().standardIcon(
                 ThemeManager::StandardIcon::Window);
         }
-        auto name = creator->name().trimmed();
+        auto name = entry.name;
         if (name.isEmpty()) {
             name = plugin->pluginName();
         }
@@ -2051,18 +2058,51 @@ void MainWindow::registerPluginEditorWidgets(
         action->setProperty("__WING_SCRIPT_PLUGIN__", quintptr(plugin));
         menu->addAction(action);
         names.insert(id, plugin);
-        m_editorViewWidgets[plugin].append(creator);
+        m_editorViewWidgets[plugin].append(entry);
         if (!m_initializing) {
             for (auto *editor : EditorView::instances()) {
-                installEditorViewWidget(editor, creator);
+                installEditorViewWidget(editor, entry);
             }
         }
     }
 }
 
+void MainWindow::addNumberTableItems(
+    IWingPlugin *plugin,
+    const QList<PluginHostServices::NumberTableItem> &items) {
+    QStringList headers;
+    headers.reserve(items.size());
+    for (const auto &item : items) {
+        headers.append(item.displayName);
+        m_numberTableRows.append({plugin, item.formatter});
+    }
+    m_numsitem->appendCustomRows(headers);
+    m_numberView = nullptr;
+    if (!m_initializing) {
+        updateNumberTable(true);
+    }
+}
+
+void MainWindow::removeNumberTableItems(IWingPluginBase *plugin) {
+    for (int first = 0; first < m_numberTableRows.size(); ++first) {
+        if (m_numberTableRows.at(first).owner != plugin) {
+            continue;
+        }
+        int end = first + 1;
+        while (end < m_numberTableRows.size() &&
+               m_numberTableRows.at(end).owner == plugin) {
+            ++end;
+        }
+        m_numberTableRows.remove(first, end - first);
+        m_numsitem->removeCustomRows(first, end - first);
+        return;
+    }
+}
+
 void MainWindow::installEditorViewWidget(
     EditorView *editor,
-    const QSharedPointer<WingEditorViewWidget::Creator> &creator) {
+    const PluginHostServices::EditorViewRegistration &registration) {
+    const auto &creator = registration.creator;
     const QPointer<EditorView> owner(editor);
     auto *view = creator->create(editor);
     if (!view) {
@@ -2075,7 +2115,7 @@ void MainWindow::installEditorViewWidget(
     if (view->creator() != creator) {
         Logger::warning(
             tr("[%1|%2] The editor view widget has an unexpected creator")
-                .arg(creator->id(), creator->name()));
+                .arg(registration.id, registration.name));
         view->deleteLater();
         return;
     }
@@ -2084,7 +2124,7 @@ void MainWindow::installEditorViewWidget(
         icon = ThemeManager::instance().standardIcon(
             ThemeManager::StandardIcon::Window);
     }
-    editor->registerView(creator->id(), view, icon);
+    editor->registerView(registration.id, view, icon);
 }
 
 void MainWindow::registerGlobalSwitchViewLoop() {
@@ -3533,8 +3573,8 @@ EditorView *MainWindow::installOpenedEditor(EditorView *editor) {
     const QPointer<EditorView> view(editor);
     const auto pluginWidgets = m_editorViewWidgets;
     for (const auto &widgets : pluginWidgets) {
-        for (const auto &creator : widgets) {
-            installEditorViewWidget(editor, creator);
+        for (const auto &entry : widgets) {
+            installEditorViewWidget(editor, entry);
             if (!view || !view->isDocumentOpen()) {
                 return nullptr;
             }
@@ -4440,7 +4480,8 @@ void MainWindow::updateNumberTable(bool force) {
     m_numberView = hexeditor;
     m_numberOffset = offset;
 
-    const auto bytes = hexeditor->document()->read(offset, 32);
+    const auto bytes =
+        hexeditor->document()->read(offset, NumberTableReadLimit);
     using Index = NumShowModel::NumTableIndex;
     auto &model = *m_numsitem;
     updateIntegerPreview<quint8>(model, bytes, m_islittle, m_unsignedHex,
@@ -4462,6 +4503,17 @@ void MainWindow::updateNumberTable(bool force) {
     model.setNumData(Index::UTF8_STR, QString::fromUtf8(bytes));
     model.setNumData(Index::UTF16_STR, utf16.decode(bytes));
     model.setNumData(Index::UTF32_STR, utf32.decode(bytes));
+
+    // A failed script callback can deactivate its plugin and remove rows.
+    const auto rows = m_numberTableRows;
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto value = rows.at(i).formatter(bytes, m_islittle);
+        if (!rows.isSharedWith(m_numberTableRows)) {
+            m_numberView = nullptr;
+            return;
+        }
+        model.setCustomNumData(i, value);
+    }
 }
 
 void MainWindow::updateStringDec(bool notifyPlugins) {

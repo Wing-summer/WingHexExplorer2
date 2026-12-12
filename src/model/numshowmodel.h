@@ -19,6 +19,7 @@
 #define NUMSHOWMODEL_H
 
 #include <QAbstractTableModel>
+#include <QStringList>
 
 class NumShowModel : public QAbstractTableModel {
     Q_OBJECT
@@ -40,11 +41,16 @@ public:
         UTF32_STR
     };
 
+    static constexpr int BuiltinRowCount = UTF32_STR + 1;
+
 public:
     explicit NumShowModel(QObject *parent = nullptr);
 
-    void setNumData(NumTableIndex index, const QString &data);
-    QString numData(NumTableIndex index) const;
+    void setNumData(int row, const QString &data);
+    QString numData(int row) const;
+    void appendCustomRows(const QStringList &headers);
+    void removeCustomRows(int first, int count);
+    void setCustomNumData(int index, const QString &data);
     void clear();
 
     // QAbstractItemModel interface
@@ -57,6 +63,7 @@ public:
 
 private:
     QStringList m_num;
+    QStringList m_customHeaders;
 };
 
 #endif // NUMSHOWMODEL_H

@@ -286,7 +286,7 @@ QString EditorView::currentView() const {
         return {};
     } else {
         auto o = qobject_cast<WingEditorViewWidget *>(curWidget);
-        return o->creator()->id();
+        return m_others.key(o);
     }
 }
 

@@ -58,4 +58,14 @@ rejects(function() binary.encode(schema, {s = "toolong"}) end)
 rejects(function() binary.decode(schema, encoded, 0, {maxWork = 1}) end)
 local union = binary.register("union", {union = true, member = "word", fields = {{name = "word", type = "u32", offset = 0}, {name = "bytes", type = "bytes", size = 4, offset = 0}}})
 assert(binary.decode(union, "\1\0\0\0").values.word == 1)
+local parser = require("@s/luauparser")
+local parsed, tree = parser.parse("-- note\nlocal x: number = 42", {
+    storeCstData = true, captureComments = true,
+})
+assert(parsed and tree.root and #tree.commentLocations == 1)
+local statement = tree.root.body[1]
+assert(statement.kind == "StatLocal" and statement.cstNode)
+local valid, broken = parser.parse("local =")
+assert(not valid and #broken.errors > 0 and #broken.errors[1].message > 0)
+assert(parser.parse("return true"))
 print("PASS standard library core")

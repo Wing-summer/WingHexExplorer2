@@ -48,8 +48,10 @@ class HeadlessProbe : public WingHex::IWingPlugin {
 public:
     virtual void
     onRegisterHostService(HostServiceRegistrar &services) override {
-        services.subscribe(packupEvent(RegisteredEvent::AppReady,
-                                       RegisteredEvent::AppClosing));
+        if (!services.subscribe(packupEvent(RegisteredEvent::AppReady,
+                                            RegisteredEvent::AppClosing))) {
+            qFatal("Host service registration failed");
+        }
         if (services.uiAvailable()) {
             record("ui");
         }

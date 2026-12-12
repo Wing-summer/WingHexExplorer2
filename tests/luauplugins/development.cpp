@@ -221,10 +221,11 @@ void verifyRegistration() {
     {
         WingScriptBind::ScriptBindingEngine engine(state);
         luaL_sandbox(state);
-        engine.registerNamespace(
-            QStringLiteral("Session"), [](WingScriptBind::ScopeBuilder scope) {
-                scope.addFunction("value", [] { return 42; });
-            });
+        engine.registerNamespace(QStringLiteral(" Session "),
+                                 [](WingScriptBind::ScopeBuilder scope) {
+                                     scope.addFunction(" value ",
+                                                       [] { return 42; });
+                                 });
         auto loaded = loadScriptChunk(state, "return Session.value", "=retain",
                                       ScriptChunkFormat::Source);
         require(bool(loaded) && lua_pcall(state, 0, 1, 0) == LUA_OK,
@@ -363,10 +364,10 @@ function Demo:on_register_host_service()
     return {
         ribbon_tools = {{category="DevelopmentProbe", display_name="Development probe",
             toolboxes={{name="Probe", tools={self.button}}}}},
-        dock_widgets = {{id="DevelopmentPanel", name="Development panel", widget=qt.QWidget.new()}},
-        setting_pages = {{id="DevelopmentSettings", name="Development settings", show_in_ribbon=true,
+        dock_widgets = {{id="  DevelopmentPanel  ", name="Development panel", widget=qt.QWidget.new()}},
+        setting_pages = {{id="  DevelopmentSettings  ", name="Development settings", show_in_ribbon=true,
             widget=qt.QWidget.new()}},
-        editor_view_widgets = {{id="DevelopmentView", name="Development view",
+        editor_view_widgets = {{id="  DevelopmentView  ", name="Development view",
             create=function() return {widget=qt.QWidget.new()} end}},
         hex_context_menu = menu,
     }
@@ -526,6 +527,11 @@ return Demo:new()
                      ->editorViewWidgets({QStringLiteral("DevelopmentView")})
                      .isEmpty(),
             "Development view was not installed in the existing editor");
+        auto *editor = EditorView::instances().first();
+        editor->switchView(QStringLiteral("DevelopmentView"));
+        require(editor->currentView() == QStringLiteral("DevelopmentView"),
+                "Current view lost the registered ID");
+        editor->switchView({});
         button->click();
         const bool stopped = waitUntil(
             [&] { return !machine.isRunning(ScriptMachine::Scripting); });

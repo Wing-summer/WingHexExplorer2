@@ -198,10 +198,8 @@ ScriptPluginPackage::readIndex(const QHash<QString, QByteArray> &files,
     const auto &metadata = index.metadata;
     const auto modules = metadata.value(QStringLiteral("modules"));
     const auto resources = metadata.value(QStringLiteral("resources"));
-    if (bundleKind(metadata) != kind ||
-        metadata.value(QStringLiteral("id")).toString().isEmpty() ||
-        metadata.value(QStringLiteral("name")).toString().isEmpty() ||
-        !modules.isArray() || !resources.isArray()) {
+    if (bundleKind(metadata) != kind || !modules.isArray() ||
+        !resources.isArray()) {
         return packageFailure(
             QStringLiteral("Invalid bundle metadata or package type"), path);
     }
@@ -287,6 +285,14 @@ ScriptPluginPackage::loadProject(const ScriptProject &project) {
 ScriptPluginResult
 ScriptPluginPackage::install(QHash<QString, QByteArray> files, Index index,
                              const QString &path) {
+    for (const auto &key : {QStringLiteral("id"), QStringLiteral("name")}) {
+        const auto value = index.metadata.value(key).toString().trimmed();
+        if (value.isEmpty()) {
+            return packageFailure(QStringLiteral("Invalid bundle identity"),
+                                  path);
+        }
+        index.metadata.insert(key, value);
+    }
     try {
         m_files = std::make_unique<MemoryFileSystem>(std::move(files));
     } catch (const std::exception &exception) {

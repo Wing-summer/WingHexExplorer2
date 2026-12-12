@@ -26,6 +26,7 @@ sources, generated `.d.luau` declarations and licenses without network access.
 | `analysis` | 文档作用域、事务写回及标注 / Document scopes, transactional writes and annotations |
 | `binaryreader` | PE/ELF 有界随机访问解析计划 / Bounded random-access parser plans |
 | `bytes`, `base64`, `lz4` | 字节转换、规范 Base64、LZ4 block / Byte conversion, canonical Base64, LZ4 blocks |
+| `luauparser` | Luau 源码的 AST、可选 CST 数据及语法错误 / Luau source AST, optional CST data and syntax errors |
 | `mcp` | MIT 许可的 MCP 2026-07-28 核心及 HTTP 服务 / MIT MCP 2026-07-28 core and HTTP server |
 
 文本参数可以传入 `string` 或 `ustring`。使用 `bytes.decode_utf8(data)` 将工作区的 `string | bytearray` 直接解码为 `ustring`。保存时用 `to_bytearray()` 获取 UTF-8 字节。字节工具接收 `ustring` 时使用 UTF-8，接收 `string`、`bytearray` 或 `buffer` 时保留原始字节。
@@ -222,11 +223,37 @@ For the official TypeScript 2.4 client, select the pinned modern version; its de
 legacy handshake is not supported. Scripts explicitly register tools and start services;
 the library never automatically exposes editor operations.
 
+## Luau 源码解析 / Luau source parsing
+
+```luau
+local parser = require("@s/luauparser")
+local options: parser.Options = { storeCstData = true, captureComments = true }
+local ok, result = parser.parse("local value: number = 42", options)
+if ok and result.root then
+    print(result.root.body[1].kind)
+else
+    for _, issue in result.errors do
+        print(issue.message)
+    end
+end
+```
+
+`parse` 接收 Luau 源码字符串，返回是否无语法错误及解析结果。遇到错误时，解析器可能返回部分 AST。
+`storeCstData` 在相应 AST 节点上保留 CST 数据，`captureComments` 收集注释位置。
+类型检查需要 Luau 新类型求解器。原作者为 [vantoanvh](https://github.com/vantoanvh)，
+上游版本见 [vendor/manifest.json](vendor/manifest.json)，MIT 许可证见 [vendor/luauparser/LICENSE](vendor/luauparser/LICENSE)。
+
+`parse` takes a Luau source string and returns a success flag and the parse result. On syntax errors, the result may contain a partial AST.
+`storeCstData` retains CST data on the relevant AST nodes, and `captureComments` records comment locations.
+Type checking requires the Luau new type solver. The original author is [vantoanvh](https://github.com/vantoanvh).
+See [vendor/manifest.json](vendor/manifest.json) for the upstream revision and [vendor/luauparser/LICENSE](vendor/luauparser/LICENSE) for the MIT license.
+
 ## 第三方适配 / Vendor changes
 
 - Base64：保留上游 buffer 实现，外层验证填充、字符及规范编码 / Retains upstream buffer implementation with strict validation.
 - bytes：重定向 Base64 依赖，外层拒绝奇数位十六进制 / Redirects its dependency and rejects odd-length hex.
 - LZ4：修复子范围、解压长度传递、初始缓冲上限和非法零距离匹配 / Fixes ranges, propagated limits, initial allocation and zero-distance matches.
+- LuauParser：使用相对导入和 snake_case 函数名。为兼容宿主，将条件中的变量声明移到分支前。附带上游和 Luau 的 MIT 许可声明。 / Uses relative imports and snake_case function names. Variable declarations precede the condition for compatibility with the host. Includes MIT notices for LuauParser and Luau.
 - MCP：修正导入，移除 Lune/stdio/占位 HTTP，使用注册 JSON，并适配现代协议 / Replaces runtime dependencies, imports and legacy transport with registered JSON and modern HTTP.
 
 LZ4 仅处理 block，不处理 frame；默认解压输出上限 64 MiB，可显式调整。

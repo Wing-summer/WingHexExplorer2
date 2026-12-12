@@ -18,9 +18,12 @@
 #ifndef PLUGINHOSTSERVICES_H
 #define PLUGINHOSTSERVICES_H
 
+#include <array>
+
 #include <QList>
 #include <QMenu>
 #include <QSharedPointer>
+#include <QString>
 
 #include "WingPlugin/iwingplugin.h"
 #include "WingPlugin/settingpage.h"
@@ -31,18 +34,43 @@
 class PluginHostServices final
     : public WingHex::IWingPlugin::HostServiceRegistrar {
 public:
+    using Event = WingHex::IWingPlugin::RegisteredEvent;
+    static constexpr std::array SupportedEvents{
+        Event::SelectionChanged,  Event::CursorPositionChanged,
+        Event::FileOpened,        Event::FileSaved,
+        Event::FileSwitched,      Event::AppReady,
+        Event::AppClosing,        Event::FileClosed,
+        Event::PluginFileOpened,  Event::PluginFileClosed,
+        Event::HexEditorViewPaint};
+
+    struct EditorViewRegistration {
+        QString id;
+        QString name;
+        QSharedPointer<WingHex::WingEditorViewWidget::Creator> creator;
+    };
+
+    struct NumberTableItem {
+        QString displayName;
+        NumberTableFormatter formatter;
+    };
+
+public:
     explicit PluginHostServices(bool uiAvailable);
 
     virtual bool uiAvailable() const override;
-    virtual void
+    Q_REQUIRED_RESULT virtual bool
     subscribe(WingHex::IWingPlugin::RegisteredEvents mask) override;
-    virtual void
+    Q_REQUIRED_RESULT virtual bool
     addRibbonToolBox(const WingHex::WingRibbonToolBoxInfo &toolBox) override;
-    virtual void
+    Q_REQUIRED_RESULT virtual bool
     addDockWidget(const WingHex::WingDockWidgetInfo &dock) override;
-    virtual void setHexContextMenu(QMenu *menu) override;
-    virtual void addSettingPage(WingHex::SettingPage *page) override;
-    virtual void addEditorViewWidget(
+    Q_REQUIRED_RESULT virtual bool setHexContextMenu(QMenu *menu) override;
+    Q_REQUIRED_RESULT virtual bool
+    addSettingPage(WingHex::SettingPage *page) override;
+    Q_REQUIRED_RESULT virtual bool
+    addNumberTableItem(const QString &displayName,
+                       const NumberTableFormatter &formatter) override;
+    Q_REQUIRED_RESULT virtual bool addEditorViewWidget(
         const QSharedPointer<WingHex::WingEditorViewWidget::Creator> &creator)
         override;
 
@@ -52,8 +80,8 @@ public:
     QList<WingHex::WingDockWidgetInfo> dockWidgets;
     QMenu *hexContextMenu = nullptr;
     QList<WingHex::SettingPage *> settingPages;
-    QList<QSharedPointer<WingHex::WingEditorViewWidget::Creator>>
-        editorViewWidgets;
+    QList<NumberTableItem> numberTableItems;
+    QList<EditorViewRegistration> editorViewWidgets;
 
 private:
     const bool m_uiAvailable;

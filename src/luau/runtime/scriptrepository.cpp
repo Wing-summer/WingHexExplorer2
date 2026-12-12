@@ -130,8 +130,8 @@ ScriptRepository::Result ScriptRepository::read(const QString &root,
     repository.rawName = FileUtilities::fileName(QDir::cleanPath(root));
     repository.manifestName = object.value(QStringLiteral("name"));
     repository.name =
-        LocalizedMetadata::string(repository.manifestName, locale);
-    if (repository.name.trimmed().isEmpty()) {
+        LocalizedMetadata::string(repository.manifestName, locale).trimmed();
+    if (repository.name.isEmpty()) {
         repository.name = repository.rawName;
     }
     repository.version = object.value(QStringLiteral("version")).toString();

@@ -20,17 +20,41 @@
 
 #include "testplugin.h"
 
+#include <ctime>
+#include <limits>
+#include <type_traits>
 #include <utility>
 
 #include <QApplication>
+#include <QDateTime>
 #include <QMenu>
 #include <QPainter>
+#include <QTimeZone>
+#include <QtEndian>
+
+#include "WingPlugin/binding/exception.h"
 
 #include "testform.h"
 #include "testsettingpage.h"
 #include "testwingeditorviewwidget.h"
 
 // 注意：所有提供的脚本接口函数都不是线程安全的，只是测试
+
+static QString formatTime(const QByteArray &bytes, bool littleEndian) {
+    if (bytes.size() < qsizetype(sizeof(std::time_t))) {
+        return {};
+    }
+    using Time = std::conditional_t<sizeof(std::time_t) == 8, qint64, qint32>;
+    const auto seconds = littleEndian
+                             ? qFromLittleEndian<Time>(bytes.constData())
+                             : qFromBigEndian<Time>(bytes.constData());
+    if (seconds < std::numeric_limits<qint64>::min() / 1000 ||
+        seconds > std::numeric_limits<qint64>::max() / 1000) {
+        return {};
+    }
+    return QDateTime::fromSecsSinceEpoch(seconds, QTimeZone::UTC)
+        .toString(Qt::ISODate);
+}
 
 TestPlugin::TestPlugin() : WingHex::IWingPlugin() {
     // 在构造函数中，所有的 API 都无法调用。插件的翻译文件也不会自动加载。
@@ -51,12 +75,25 @@ bool TestPlugin::init(const std::unique_ptr<QSettings> &set) {
     return true;
 }
 
+static void requireRegistration(bool accepted, const QString &operation) {
+    if (!accepted) {
+        throw WingScriptBind::ScriptException(
+            WingScriptBind::Exception::RegistrationFailed, operation);
+    }
+}
+
 void TestPlugin::onRegisterHostService(HostServiceRegistrar &services) {
-    services.subscribe(packupEvent(RegisteredEvent::AppReady,
-                                   RegisteredEvent::HexEditorViewPaint));
+    requireRegistration(
+        services.subscribe(packupEvent(RegisteredEvent::AppReady,
+                                       RegisteredEvent::HexEditorViewPaint)),
+        QStringLiteral("subscribe"));
     if (!services.uiAvailable()) {
         return;
     }
+
+    requireRegistration(
+        services.addNumberTableItem(QStringLiteral("time_t"), formatTime),
+        QStringLiteral("addNumberTableItem"));
 
     m_tform = createDialog(new TestForm(this));
     if (m_tform == nullptr) {
@@ -83,9 +120,10 @@ void TestPlugin::onRegisterHostService(HostServiceRegistrar &services) {
 
     const QIcon btnIcon = standardIcon(WingHex::StandardIcon::Settings);
 
-    services.addRibbonToolBox(
-        createRibbonToolBox(WingHex::WingRibbonCatagories::PLUGIN,
-                            WingHex::createToolBox(tr("TestPlugin"), tb)));
+    requireRegistration(services.addRibbonToolBox(createRibbonToolBox(
+                            WingHex::WingRibbonCatagories::PLUGIN,
+                            WingHex::createToolBox(tr("TestPlugin"), tb))),
+                        QStringLiteral("addRibbonToolBox"));
 
     auto rtb = WingHex::createRibbonToolBox(QStringLiteral("TestPlugin"),
                                             tr("TestPlugin"));
@@ -103,7 +141,8 @@ void TestPlugin::onRegisterHostService(HostServiceRegistrar &services) {
         }
         rtb.toolboxs.append(tbtb);
     }
-    services.addRibbonToolBox(rtb);
+    requireRegistration(services.addRibbonToolBox(rtb),
+                        QStringLiteral("addRibbonToolBox"));
 
     m_setpages = {new TestSettingPage(QStringLiteral("Test1"),
                                       QStringLiteral("This is a Test1"), true),
@@ -112,18 +151,22 @@ void TestPlugin::onRegisterHostService(HostServiceRegistrar &services) {
                                       false)};
 
     for (auto *page : std::as_const(m_setpages)) {
-        services.addSettingPage(page);
+        requireRegistration(services.addSettingPage(page),
+                            QStringLiteral("addSettingPage"));
     }
 
     // DockWidget test
     auto lbl = new QLabel(QStringLiteral("DockTest1"));
     lbl->setAlignment(Qt::AlignCenter);
     m_dockLabel = lbl;
-    services.addDockWidget(WingHex::createWingDockWidget(
-        QStringLiteral("DockTest1"), lbl, Qt::LeftDockWidgetArea));
+    requireRegistration(
+        services.addDockWidget(WingHex::createWingDockWidget(
+            QStringLiteral("DockTest1"), lbl, Qt::LeftDockWidgetArea)),
+        QStringLiteral("addDockWidget"));
 
     auto ev = QSharedPointer<TestWingEditorViewWidget::Creator>::create();
-    services.addEditorViewWidget(ev);
+    requireRegistration(services.addEditorViewWidget(ev),
+                        QStringLiteral("addEditorViewWidget"));
 
     auto *menu = new QMenu(QStringLiteral("TestPlugin"));
     auto micon = QIcon(QStringLiteral(":/images/TestPlugin/images/device.svg"));
@@ -147,7 +190,8 @@ void TestPlugin::onRegisterHostService(HostServiceRegistrar &services) {
         menu->addAction(a);
     }
 
-    services.setHexContextMenu(menu);
+    requireRegistration(services.setHexContextMenu(menu),
+                        QStringLiteral("setHexContextMenu"));
 }
 
 void TestPlugin::unload(std::unique_ptr<QSettings> &set) {

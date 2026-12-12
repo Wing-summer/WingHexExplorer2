@@ -20,8 +20,10 @@
 #include <utility>
 
 #include <QApplication>
+#include <QByteArrayView>
 #include <QScopeGuard>
 #include <QScopedValueRollback>
+#include <QStringView>
 #include <QThread>
 #include <QTimer>
 
@@ -44,6 +46,20 @@
 
 namespace {
 constexpr const char *runtimeKey = "WingHex.ScriptPluginRuntime";
+
+QByteArray serviceName(QByteArrayView key) {
+    const auto name = key.trimmed();
+    if (name.isEmpty() ||
+        (uchar(name.front()) < 0x80 && uchar(name.back()) < 0x80)) {
+        return name.toByteArray();
+    }
+
+    // QByteArrayView trims ASCII whitespace only.
+    const auto text = QString::fromUtf8(name);
+    const auto trimmed = QStringView(text).trimmed();
+    return trimmed.size() == text.size() ? name.toByteArray()
+                                         : trimmed.toUtf8();
+}
 
 // Protected lookup also contains user-provided __index implementations.
 int lookup(lua_State *state) {
@@ -412,6 +428,7 @@ int ScriptPluginRuntime::exportServices(lua_State *state) {
                    "Services must be exported before initialization finishes");
     }
     luaL_checktype(state, 1, LUA_TTABLE);
+    QHash<QByteArray, luabridge::LuaRef> pending;
     lua_pushnil(state);
     while (lua_next(state, 1)) {
         if (lua_type(state, -2) != LUA_TSTRING || !lua_isfunction(state, -1)) {
@@ -420,10 +437,15 @@ int ScriptPluginRuntime::exportServices(lua_State *state) {
         }
         size_t size;
         const auto *key = lua_tolstring(state, -2, &size);
-        runtime->m_exports.insert(QByteArray(key, qsizetype(size)),
-                                  luabridge::LuaRef::fromStack(state, -1));
+        const auto name = serviceName({key, qsizetype(size)});
+        if (name.isEmpty() || name.contains('\0') || pending.contains(name) ||
+            runtime->m_exports.contains(name)) {
+            luaL_error(state, "Invalid or duplicate exported service name");
+        }
+        pending.insert(name, luabridge::LuaRef::fromStack(state, -1));
         lua_pop(state, 1);
     }
+    runtime->m_exports.insert(pending);
     return 0;
 }
 

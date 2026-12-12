@@ -173,15 +173,16 @@ ScriptBuildResult publishDirectory(const QString &output,
     return {};
 }
 
-bool hasProjectIdentity(const QJsonObject &metadata) {
-    return !metadata.value(QStringLiteral("id"))
-                .toString()
-                .trimmed()
-                .isEmpty() &&
-           !metadata.value(QStringLiteral("name"))
-                .toString()
-                .trimmed()
-                .isEmpty();
+bool normalizeProjectIdentity(QJsonObject &metadata) {
+    const auto id = metadata.value(QStringLiteral("id")).toString().trimmed();
+    const auto name =
+        metadata.value(QStringLiteral("name")).toString().trimmed();
+    if (id.isEmpty() || name.isEmpty()) {
+        return false;
+    }
+    metadata.insert(QStringLiteral("id"), id);
+    metadata.insert(QStringLiteral("name"), name);
+    return true;
 }
 
 bool isProjectKind(const QString &kind) {
@@ -253,7 +254,7 @@ ScriptProjectResult ScriptBuild::openProject(const QString &path) {
                     {}};
         }
     }
-    if (!hasProjectIdentity(meta)) {
+    if (!normalizeProjectIdentity(meta)) {
         return {{ScriptBuildError::Project,
                  tr("Project ID and name are required.")},
                 {}};
@@ -346,7 +347,7 @@ ScriptProjectResult ScriptBuild::normalizeProject(ScriptProject project) {
             {ScriptBuildError::Project, tr("Invalid project entry or type.")},
             {}};
     }
-    if (!hasProjectIdentity(project.metadata)) {
+    if (!normalizeProjectIdentity(project.metadata)) {
         return {{ScriptBuildError::Project,
                  tr("Project ID and name are required.")},
                 {}};
