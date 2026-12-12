@@ -73,7 +73,6 @@ public:
                                                             toPlainText());
     }
 
-
     QString label() const { return m_label; }
 
     int presentations() const { return m_presentations; }

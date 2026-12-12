@@ -2,8 +2,33 @@ name: CMake build check
 on:
   push:
     branches: [main]
+    paths: &build-inputs
+      - '**'
+      - '!tests/**'
+      - '!TestPlugin/**'
+      - '!TestDepPlugin/**'
+      - '!tools/benchmark_startup.py'
+      - '!tools/check_translations.py'
+      - '!docs/**'
+      - '!**/*.md'
+      # Markdown bundled by resources.qrc and the language packs.
+      - 'lang/**/about.md'
+      - 'src/LICENSE.md'
+      - 'src/components.md'
+      - '!*.png'
+      - '!*.jpg'
+      - '!*.svg'
+      - '!.clang*'
+      - '!.cmake-format.py'
+      - '!.gitignore'
+      - '!*.code-workspace'
+      - '!*.kdev4'
+      - '!.github/**'
+      - '.github/actions/install-qt/**'
+      - '.github/workflows/qt-build-test.yml'
   pull_request:
     branches: [main]
+    paths: *build-inputs
 permissions:
   contents: read
   security-events: write
@@ -18,13 +43,13 @@ jobs:
           - {runner: ubuntu-24.04, platform: linux, arch: linux_gcc_64, modules: ''}
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: '3.14'
       - name: Initialize CodeQL (only on Linux)
         if: runner.os == 'Linux'
         uses: github/codeql-action/init@v4
@@ -66,7 +91,7 @@ jobs:
 
       - name: Filter SARIF (exclude third-party dirs)
         if: runner.os == 'Linux'
-        uses: advanced-security/filter-sarif@v1
+        uses: advanced-security/filter-sarif@v1.1
         with:
           patterns: |
             +**/*.c
@@ -95,12 +120,12 @@ jobs:
 
       - name: Attach CodeQL SARIF artifact
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: codeql-results
           path: codeql-results
           retention-days: 1
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         if: runner.os == 'Linux'
         with:
           repository: Wing-summer/WingSetup
@@ -123,7 +148,7 @@ jobs:
           python packaging/macos_cross.py --check \
             --sdk "$MACOS_SDK_ROOT" --qt-host "$QT_ROOT_DIR" --qt-target "$WINGHEX_DARWIN_QT" \
             --openssl "$WINGHEX_DARWIN_OPENSSL_SOURCE" --availability-source "$WINGHEX_DARWIN_AVAILABILITY_SOURCE"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: failure() && runner.os == 'Linux'
         with:
           name: macos-cross-build-logs

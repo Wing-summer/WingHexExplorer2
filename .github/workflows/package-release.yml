@@ -16,7 +16,7 @@ jobs:
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Validate tag and select release targets
@@ -39,20 +39,20 @@ jobs:
       TAG: ${{ github.ref_name }}
       TARGET_ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           persist-credentials: false
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           repository: Wing-summer/WingSetup
           ref: ${{ env.WINGSETUP_REF }}
           path: build/WingSetup
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         if: matrix.system == 'native' || matrix.system == 'macos-cross'
         with:
-          python-version: '3.12'
+          python-version: '3.14'
       - uses: ./.github/actions/install-qt
         if: matrix.qt != ''
         with:
@@ -114,7 +114,7 @@ jobs:
             --openssl "$WINGHEX_DARWIN_OPENSSL_SOURCE" --availability-source "$WINGHEX_DARWIN_AVAILABILITY_SOURCE"
       - name: Restore RISC-V compiler cache
         if: matrix.system == 'riscv64'
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: build/riscv64-ccache
           key: riscv64-ubuntu26-ccache-v1-${{ github.run_id }}-${{ github.run_attempt }}
@@ -127,7 +127,7 @@ jobs:
         run: bash packaging/riscv64-ci.sh host
       - name: Save RISC-V compiler cache
         if: always() && matrix.system == 'riscv64' && hashFiles('build/riscv64-ccache/**') != ''
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: build/riscv64-ccache
           key: riscv64-ubuntu26-ccache-v1-${{ github.run_id }}-${{ github.run_attempt }}
@@ -148,25 +148,25 @@ jobs:
             build/packaging-env/bin/python packaging/release.py prepare-system-codegen
             build/packaging-env/bin/python packaging/qt_sdk.py docs
             build/packaging-env/bin/python packaging/release.py package "$BUILD_ID" "$TAG"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: matrix.system != 'macos-cross'
         with:
           name: packages-${{ matrix.id }}
           path: build/packaging/${{ matrix.id }}/receipt/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: matrix.system == 'macos-cross' && !cancelled()
         with:
           name: packages-macos
           path: build/packaging/macos-*/receipt/
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: matrix.id == 'linux-x86_64'
         with:
           name: installation-recipes
           path: build/packaging/${{ matrix.id }}/recipes/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: packaging-logs-${{ matrix.id }}
@@ -186,10 +186,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v8
         with:
           pattern: packages-*
           path: incoming
@@ -200,7 +200,7 @@ jobs:
       - name: Create or resume the GitHub draft
         shell: bash
         run: packaging/github-draft.sh attachments "$TAG"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: verified-release-attachments
           path: attachments/

@@ -108,7 +108,7 @@ cmake --build build
 ```
 
 ```sh
-# 格式检查（与 CI 相同的 clang-format 22）
+# 格式检查（与 CI 相同的 clang-format 23）
 find src TestPlugin TestDepPlugin ShareMemoryDrv tools tests \
      3rdparty/QHexView 3rdparty/QConsoleWidget \
      3rdparty/QWingRibbon 3rdparty/qtsingleapplication \
@@ -124,8 +124,8 @@ run-clang-tidy -p build -config-file .clang-tidy \
 若 clang-tidy 因 Qt 的 GCC 专属参数 `-mno-direct-extern-access` 无法解析，使用 clangd，或从编译数据库中移除该参数后运行同一 `.clang-tidy`。
 If clang-tidy cannot parse Qt headers because of Qt's GCC-only `-mno-direct-extern-access` flag, use clangd or remove that flag from the compilation database before running the same `.clang-tidy`.
 
-- 使用 clang-format 22（与 CI 一致）检查项目自有 C++；提交前用 22 与 23 对拍，输出必须一致。头文件分组、UI 头顺序和函数间空行由根 `.clang-format` 执行。
-  Check project-owned C++ with clang-format 22 (matching CI). Before submitting, compare 22 and 23 outputs and require identical results. The root `.clang-format` enforces include grouping, UI-header order, and blank lines between definitions.
+- 使用 clang-format 23（与 CI 一致）检查项目自有 C++。头文件分组、UI 头顺序和函数间空行由根 `.clang-format` 执行。
+  Check project-owned C++ with clang-format 23 (matching CI). The root `.clang-format` enforces include grouping, UI-header order, and blank lines between definitions.
 - 根目录 `.clang-tidy` 持续检查成员/局部命名；类型、函数和信号命名仍由本规范与代码评审约束。`d_ptr`、`q_ptr`、`ui` 不重命名。
   The root `.clang-tidy` continuously checks member/local naming; type, function, and signal naming remain governed by this document and code review. Do not rename `d_ptr`, `q_ptr`, or `ui`.
 - 运行相关检查及 `git diff --check`；QHexView 测试见 `tests/qhexview/README.md`，翻译测试见 `docs/i18n.md`。UI 几何检查不能替代动态菜单、Ribbon 及原生控件的人工检查。
