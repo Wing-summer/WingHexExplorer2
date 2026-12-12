@@ -40,15 +40,15 @@ function Http.serve(server, options)
     local network = require("@b/network")
     local core = require("@b/core")
     local host = require("@b/winghex")
-    local address, port = options.host or "127.0.0.1", options.port or 0
-    local path = options.path or "/mcp"
+    local address, port = tostring(options.host or "127.0.0.1"), options.port or 0
+    local path = tostring(options.path or "/mcp")
     local limit = options.maxMessageBytes or 1024 * 1024
     local maximum = options.maxConnections or 32
     assert(address == "127.0.0.1" or address == "::1", "MCP transport currently supports loopback listening only")
     assert(type(port) == "number" and port >= 0 and port <= 65535 and port % 1 == 0, "Invalid MCP port")
     assert(limit > 0 and limit % 1 == 0 and maximum > 0 and maximum % 1 == 0, "Invalid MCP limits")
     local listener = network.tcp_server.new()
-    assert(listener:listen(network.host_address.new(address), port), tostring(listener:error_string()))
+    assert(listener:listen(network.host_address.new(address), port), listener:error_string())
     local sockets, count, running, ticks = {}, 0, true, 0
     local timer = core.timer.new()
     local transport = { port = listener:server_port(), host = address, path = path }
@@ -89,7 +89,7 @@ function Http.serve(server, options)
         local origin = headers.origin
         if origin then
             local allowed = false
-            for _, item in options.allowedOrigins or {} do if origin == item then allowed = true end end
+            for _, item in options.allowedOrigins or {} do if origin == tostring(item) then allowed = true end end
             if not allowed then respond(socket, 403); return end
         end
         if method ~= "POST" then respond(socket, 405); return end

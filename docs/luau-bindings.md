@@ -59,11 +59,23 @@ The generated binding pipeline is mandatory. ScriptMachine initialization/cleanu
 
 ## Modules and type files / 模块与类型文件
 
-Globals are reader, ctl, log, hex and ScriptMachine output functions. hex contains HexPosition, MetadataInfo, ErrFile and SelectionMode. QString is ustring; QColor is color. Containers become tables with no List/Map aliases. Qt dialog names remain QMessageBox, QInputDialog, QFileDialog and QColorDialog; methods follow snake_case.
+Globals are reader, ctl, log, hex and ScriptMachine output functions. hex contains HexPosition, MetadataInfo, ErrFile and SelectionMode. QColor is color. Containers become tables with no List/Map aliases. Qt dialog names remain QMessageBox, QInputDialog, QFileDialog and QColorDialog; methods follow snake_case.
 
 Native value userdata uses `qtluau::QtValueRef<QString>` and `qtluau::QtValueRef<QByteArray>`; the Luau names remain `ustring` and `bytearray`. Use the framework's conversion API for ordinary strings and containers, with explicit UTF-8 at host text boundaries.
 
+Native `QString` results return `ustring`, and `std::string` results return Luau `string`. Text parameters bound as `QString` or `std::string` accept `string | ustring`. A `string` passed to `QString` is decoded as UTF-8, and a `ustring` passed to `std::string` is encoded as UTF-8. A Luau `string` passed to `std::string` keeps its original bytes. Binary parameters use `QByteArray` and its existing byte representations. Use `text:size()` to count UTF-16 code units, `text:to_bytearray()` for UTF-8 bytes, and `text:to_utf8()` for a plain string table key.
+
+Concatenation with `..` accepts either text type on either side and returns a UTF-8 Luau `string`. Use `text:equals("example")` to compare Qt text with a UTF-8 string or another `ustring`. The comparison is case-sensitive.
+
+The host accepts `ustring` in the message passed to `assert`, the input to `tonumber`, the separator of `table.concat`, and the text arguments of `string` and `utf8` functions. For example, `string.find(text, pattern)` accepts either text type in both positions. String indices count UTF-8 bytes. Use `utf8.len(text)` to count Unicode code points. Binary packing, buffer operations and table keys follow the native Luau rules.
+
 原生值 userdata 使用上述 QtValueRef 模板，Luau 名称仍为 ustring 和 bytearray；普通字符串及容器复用框架转换接口，宿主文本边界明确使用 UTF-8。
+
+C++ 的 `QString` 返回值映射为 `ustring`，`std::string` 返回值映射为 Luau `string`。绑定中的 `QString` 和文本 `std::string` 入参都接受 `string | ustring`。传入 `QString` 的 `string` 按 UTF-8 解码，传入 `std::string` 的 `ustring` 按 UTF-8 编码。直接传入 `std::string` 的 Luau `string` 保留原始字节。二进制参数沿用 `QByteArray` 及其字节表示。使用 `text:size()` 计算 UTF-16 代码单元数，使用 `text:to_bytearray()` 获取 UTF-8 字节，使用普通字符串作为表键时调用 `text:to_utf8()`。
+
+用 `..` 拼接时，两侧均可使用 `string` 或 `ustring`，结果为 UTF-8 Luau `string`。使用 `text:equals("示例")` 将 Qt 文本与 UTF-8 字符串或另一个 `ustring` 比较。比较区分大小写。
+
+宿主的 `assert` 消息、`tonumber` 输入、`table.concat` 分隔符，以及 `string`、`utf8` 的文本参数均可直接传入 `ustring`。例如 `string.find(text, pattern)` 的两个参数都能混用两种文本类型。`string` 的位置按 UTF-8 字节计算，`utf8.len(text)` 按 Unicode 码点计数。二进制打包、缓冲区操作和表键沿用 Luau 原生规则。
 
 公共值类型还有 bytearray、url、char、variant、regex。Qt 采用可配置的 6.9.0 API 基准；用较新 SDK 扫描旧基准时需要匹配的 QDoc 索引，仍应使用基准 SDK 进行最终兼容验证。
 日期解析沿用接受 `ustring` 的四参数重载。绑定策略过滤映射到同一 Luau 签名的 `QStringView` 入口。

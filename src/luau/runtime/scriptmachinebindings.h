@@ -46,8 +46,8 @@ class ScriptMachineBindings {
     template <class T>
     inline static bool readObject(const luabridge::LuaRef &value,
                                   ObjectValue &result) {
-        if (auto native = value.cast<T>()) {
-            result = object<T>(*native);
+        if (value.isInstance<T>()) {
+            result = object<T>(value.unsafe_cast<T>());
             return true;
         }
         return false;
@@ -63,19 +63,33 @@ class ScriptMachineBindings {
         return false;
     }
 
-    inline static void adaptText(Value &value) {
+    inline static void adaptText(Value &value, bool includeUtf8) {
         if (value.kind == Value::Kind::Bytes) {
+            // Keep the original bytes for other parameters during overload
+            // fallback.
+            if (value.bytes.isNull()) {
+                value.bytes = QByteArray("");
+            }
             value.object = object<QString>(
                 QAnyStringView(QUtf8StringView(value.bytes)).toString());
             value.kind = Value::Kind::Object;
+        } else if (includeUtf8 && value.kind == Value::Kind::Object &&
+                   value.bytes.isNull() && value.object.pointer &&
+                   WingScriptBind::sameType(
+                       value.object.type,
+                       WingScriptBind::typeInfo<QString>())) {
+            const auto &text =
+                *static_cast<const QString *>(value.object.pointer);
+            value.bytes = text.toUtf8();
+            value.kind = Value::Kind::Utf8Text;
         } else if (value.kind == Value::Kind::Sequence) {
             for (auto &entry : value.sequence) {
-                adaptText(entry);
+                adaptText(entry, includeUtf8);
             }
         } else if (value.kind == Value::Kind::Table) {
             for (auto &entry : value.entries) {
-                adaptText(entry.first);
-                adaptText(entry.second);
+                adaptText(entry.first, includeUtf8);
+                adaptText(entry.second, includeUtf8);
             }
         }
     }
@@ -140,12 +154,14 @@ public:
         codec.read = [previous = fallback.read](lua_State *state, int index,
                                                 ObjectValue &result) {
             const auto value = luabridge::LuaRef::fromStack(state, index);
-            if (auto text = value.cast<qtluau::QtValueRef<QString>>()) {
-                result = object<QString>(text->value());
+            if (value.isInstance<qtluau::QtValueRef<QString>>()) {
+                result = object<QString>(
+                    value.unsafe_cast<qtluau::QtValueRef<QString>>().value());
                 return true;
             }
-            if (auto box = value.cast<qtluau::VariantBox>()) {
-                result = object<QVariant>(box->value);
+            if (value.isInstance<qtluau::VariantBox>()) {
+                result = object<QVariant>(
+                    value.unsafe_cast<qtluau::VariantBox>().value);
                 return true;
             }
             if (readObject<QColor>(value, result) ||
@@ -172,15 +188,15 @@ public:
             }
             return previous && previous(state, value);
         };
-        codec.adaptArguments =
-            [previous = fallback.adaptArguments](QList<Value> &values) {
-                if (previous) {
-                    previous(values);
-                }
-                for (auto &value : values) {
-                    adaptText(value);
-                }
-            };
+        codec.adaptArguments = [previous = fallback.adaptArguments](
+                                   QList<Value> &values, bool includeUtf8) {
+            if (previous) {
+                previous(values, includeUtf8);
+            }
+            for (auto &value : values) {
+                adaptText(value, includeUtf8);
+            }
+        };
         codec.readValue = [previous = fallback.readValue](
                               lua_State *state, int index, Value &result) {
             if (lua_type(state, index) == LUA_TUSERDATA) {
@@ -197,22 +213,25 @@ public:
                     return true;
                 }
                 auto value = luabridge::LuaRef::fromStack(state, index);
-                if (auto bytes = value.cast<qtluau::QtValueRef<QByteArray>>()) {
-                    result = WingScriptBind::detail::toValue(bytes->value());
+                if (value.isInstance<qtluau::QtValueRef<QByteArray>>()) {
+                    result = WingScriptBind::detail::toValue(
+                        value.unsafe_cast<qtluau::QtValueRef<QByteArray>>()
+                            .value());
                     return true;
                 }
-                if (auto box = value.cast<qtluau::VariantBox>()) {
-                    const auto type = box->value.metaType().id();
+                if (value.isInstance<qtluau::VariantBox>()) {
+                    const auto box = value.unsafe_cast<qtluau::VariantBox>();
+                    const auto type = box.value.metaType().id();
                     if (type == QMetaType::ULongLong ||
                         type == QMetaType::ULong) {
                         result = WingScriptBind::detail::toValue(
-                            box->value.toULongLong());
+                            box.value.toULongLong());
                         return true;
                     }
                     if (type == QMetaType::LongLong ||
                         type == QMetaType::Long) {
                         result = WingScriptBind::detail::toValue(
-                            box->value.toLongLong());
+                            box.value.toLongLong());
                         return true;
                     }
                 }

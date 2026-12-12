@@ -119,8 +119,8 @@ void PluginLoader::discover(bool device) {
                           PluginSystem::PluginStatus::InvalidPlugin);
                     continue;
                 }
-                candidate->meta =
-                    m_system.parsePluginMetadata(candidate->script->manifest());
+                candidate->meta = m_system.parsePluginMetadata(
+                    candidate->script->manifest(), true);
             } else {
 #ifdef Q_OS_UNIX
                 if (!file.isExecutable()) {
@@ -139,7 +139,7 @@ void PluginLoader::discover(bool device) {
                     continue;
                 }
                 candidate->meta =
-                    m_system.parsePluginMetadata(metadata.toObject());
+                    m_system.parsePluginMetadata(metadata.toObject(), false);
             }
             if (validate(*candidate)) {
                 m_candidates.push_back(std::move(candidate));

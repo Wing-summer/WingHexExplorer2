@@ -24,6 +24,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QScopeGuard>
+#include <QString>
 #include <QThread>
 
 #include <lua.h>
@@ -739,6 +740,7 @@ private:
             lua_pushlstring(state, value.bytes.constData(),
                             size_t(value.bytes.size()));
             break;
+        case Value::Kind::Utf8Text:
         case Value::Kind::Object: {
             if (!value.object.pointer || !value.object.type.rtti) {
                 throw ScriptException(Exception::TypeMismatch);
@@ -786,7 +788,17 @@ private:
                      std::isnan(entry.first.number))) {
                     throw ScriptException(Exception::TypeMismatch);
                 }
-                pushValue(state, entry.first, depth + 1);
+                const auto &key = entry.first;
+                if (key.kind == Value::Kind::Object && key.object.pointer &&
+                    sameType(key.object.type, typeInfo<QString>())) {
+                    const auto *text =
+                        static_cast<const QString *>(key.object.pointer);
+                    const auto utf8 = text->toUtf8();
+                    lua_pushlstring(state, utf8.constData(),
+                                    size_t(utf8.size()));
+                } else {
+                    pushValue(state, key, depth + 1);
+                }
                 pushValue(state, entry.second, depth + 1);
                 lua_rawset(state, -3);
             }
@@ -847,7 +859,7 @@ private:
         for (int index = first; index <= top; ++index) {
             arguments.append(readValue(state, index, tables, 0));
         }
-        for (int attempt = 0; attempt < 2; ++attempt) {
+        for (int attempt = 0; attempt < 3; ++attempt) {
             for (const auto &callable : overloads) {
                 if (callable->accepts(arguments)) {
                     auto result = callable->invoke(receiver, arguments);
@@ -858,10 +870,11 @@ private:
                     return 1;
                 }
             }
-            if (attempt != 0 || !m_codec.adaptArguments) {
+            if (attempt == 2 || !m_codec.adaptArguments) {
                 break;
             }
-            m_codec.adaptArguments(arguments);
+            // Let native argument types win before trying UTF-8 conversion.
+            m_codec.adaptArguments(arguments, attempt == 1);
         }
         throw ScriptException(Exception::TypeMismatch,
                               QStringLiteral("No matching overload"));

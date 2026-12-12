@@ -25,6 +25,7 @@
 #include "QHexView/document/buffer/qhexstorage.h"
 
 #include "class/application/logger.h"
+#include "class/util/environment.h"
 #include "settings/settings.h"
 #include "thememanager.h"
 #include "utilities.h"
@@ -650,6 +651,57 @@ void SettingManager::setEditorShowHeader(bool newEditorShowAddr) {
 
 bool SettingManager::enablePlugin() const { return m_enablePlugin; }
 
+bool SettingManager::pluginSystemEnabled() const {
+    return m_enablePlugin && canConfigurePluginSystem();
+}
+
+bool SettingManager::canConfigurePluginSystem() {
+    return canConfigurePlugins() || canConfigureDeviceExtensions();
+}
+
+bool SettingManager::canConfigurePlugins() {
+    return !Environment::flag("WINGHEX_DISABLE_PLUGIN_SYSTEM") &&
+           !Environment::flag("WINGHEX_DISABLE_PLUGIN");
+}
+
+bool SettingManager::canConfigureAdminPlugins() {
+    return Utilities::isRoot() && canConfigurePlugins() &&
+           !Environment::flag("WINGHEX_DISALLOW_ROOT_PLUGIN", true);
+}
+
+bool SettingManager::canConfigureDeviceExtensions() {
+    return !Environment::flag("WINGHEX_DISABLE_PLUGIN_SYSTEM") &&
+           !Environment::flag("WINGHEX_DISABLE_EXTDRV");
+}
+
+bool SettingManager::canConfigureAdminScripts() {
+    return Utilities::isRoot() &&
+           !Environment::flag("WINGHEX_DISALLOW_ROOT_SCRIPT");
+}
+
+bool SettingManager::ordinaryPluginsEnabled() const {
+    return m_enablePlugin && canConfigurePlugins() &&
+           (!Utilities::isRoot() ||
+            (canConfigureAdminPlugins() && m_enablePlgInRoot));
+}
+
+bool SettingManager::deviceExtensionsEnabled() const {
+    return m_enablePlugin && canConfigureDeviceExtensions();
+}
+
+bool SettingManager::userScriptsAllowed() const {
+    return !Utilities::isRoot() ||
+           (canConfigureAdminScripts() && m_allowUsrScriptInRoot);
+}
+
+bool SettingManager::isLogLevelForced() {
+#ifdef QT_DEBUG
+    return true;
+#else
+    return Environment::flag("WINGHEX_DEBUG");
+#endif
+}
+
 void SettingManager::setEnablePlugin(bool newEnablePlugin) {
     if (m_enablePlugin != newEnablePlugin) {
         HANDLE_CONFIG;
@@ -705,10 +757,18 @@ void SettingManager::__reset(Settings cat) {
         WRITE_CONFIG(APP_WINDOWSIZE, Qt::WindowMaximized);
     }
     if (cat.testFlag(Setting::Plugin)) {
-        WRITE_CONFIG(PLUGIN_ENABLE, true);
-        WRITE_CONFIG(PLUGIN_ENABLE_ROOT, false);
-        WRITE_CONFIG(PLUGIN_ENABLEDPLUGINS_DEV, {});
-        WRITE_CONFIG(PLUGIN_ENABLEDPLUGINS_EXT, {});
+        if (canConfigurePluginSystem()) {
+            WRITE_CONFIG(PLUGIN_ENABLE, true);
+        }
+        if (canConfigurePlugins()) {
+            WRITE_CONFIG(PLUGIN_ENABLEDPLUGINS_EXT, {});
+        }
+        if (canConfigureAdminPlugins()) {
+            WRITE_CONFIG(PLUGIN_ENABLE_ROOT, false);
+        }
+        if (canConfigureDeviceExtensions()) {
+            WRITE_CONFIG(PLUGIN_ENABLEDPLUGINS_DEV, {});
+        }
     }
     if (cat.testFlag(Setting::Diff)) {
         WRITE_CONFIG(DIFF_FILE_LIMIT, WingDiff::Limits::DefaultFileSize);
@@ -733,7 +793,9 @@ void SettingManager::__reset(Settings cat) {
     }
     if (cat.testFlag(Setting::Script)) {
         WRITE_CONFIG(SCRIPT_ENABLE, true);
-        WRITE_CONFIG(SCRIPT_ALLOW_USRSCRIPT_INROOT, false);
+        if (canConfigureAdminScripts()) {
+            WRITE_CONFIG(SCRIPT_ALLOW_USRSCRIPT_INROOT, false);
+        }
         WRITE_CONFIG(SCRIPT_ENABLE_FILE_OVERWRITE, false);
         WRITE_CONFIG(SCRIPT_ENABLE_FILESYS_WRITE, false);
         WRITE_CONFIG(SCRIPT_USRHIDECATS, QStringList());
@@ -746,7 +808,9 @@ void SettingManager::__reset(Settings cat) {
 #endif
         WRITE_CONFIG(OTHER_DONT_USE_SPLASH, false);
         WRITE_CONFIG(OTHER_CHECK_UPDATE, false);
-        WRITE_CONFIG(OTHER_LOG_LEVEL, Logger::defaultLevel());
+        if (!isLogLevelForced()) {
+            WRITE_CONFIG(OTHER_LOG_LEVEL, Logger::defaultLevel());
+        }
         WRITE_CONFIG(OTHER_LOG_COUNT, 20);
     }
 }

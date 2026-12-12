@@ -47,7 +47,6 @@
 #include "control/idbtreeview.h"
 #include "control/objtreewidget.h"
 #include "dialog/common/operationstatus.h"
-#include "dialog/settingdialog.h"
 #include "framelessmainwindow.h"
 #include "luau/lsp/luaulanguageserver.h"
 #include "luau/scriptbuild.h"
@@ -82,7 +81,6 @@ public:
     enum class CloseBehavior { HideWithOpenEditors, CloseEditors };
 
     explicit ScriptingDialog(
-        SettingDialog *setdlg,
         CloseBehavior closeBehavior = CloseBehavior::HideWithOpenEditors,
         QWidget *parent = nullptr);
     virtual ~ScriptingDialog();
@@ -96,6 +94,9 @@ public:
 
     bool about2Close();
     static bool requestStop(ScriptMachine &machine, QWidget *parent);
+
+signals:
+    void sigOnSettingsRequested(const QString &pageId);
 
 private:
     void initializeRecentHistory();
@@ -401,7 +402,6 @@ private:
     RecentFileManager *m_recentProjectHistory = nullptr;
     RecentFileManager *m_recentFileHistory = nullptr;
     Ribbon *m_ribbon = nullptr;
-    SettingDialog *m_setdialog = nullptr;
 
     QPair<QString, int> m_lastCurLine = {QString(), -1};
     QSet<QString> m_changedDebugSources;

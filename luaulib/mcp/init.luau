@@ -16,8 +16,22 @@ local Http = require("@s/mcp/http")
 local Mcp = { ProtocolVersion = "2026-07-28" }
 local Methods = {}
 Methods.__index = Methods
-for _, method in { "resource", "prompt", "use" } do
-    Methods[method] = function(self, ...) return self.core[method](self.core, ...) end
+local function normalize_definition(definition)
+    local copy = table.clone(definition)
+    for _, key in { "name", "version", "description", "uri", "mimeType" } do
+        local value = copy[key]
+        if value ~= nil and type(value) ~= "string" then copy[key] = value:to_utf8() end
+    end
+    return copy
+end
+function Methods:resource(definition, handler)
+    return self.core:resource(normalize_definition(definition), handler)
+end
+function Methods:prompt(definition, handler)
+    return self.core:prompt(normalize_definition(definition), handler)
+end
+function Methods:use(middleware)
+    return self.core:use(middleware)
 end
 local function collect_headers(schema, path, headers, seen, depth)
     assert(type(schema) == "table" and depth <= 32 and not seen[schema], "Invalid or cyclic tool schema")
@@ -47,7 +61,7 @@ local function collect_headers(schema, path, headers, seen, depth)
     seen[schema] = nil
 end
 function Methods:tool(definition, handler)
-    local copy = table.clone(definition)
+    local copy = normalize_definition(definition)
     copy.inputSchema = copy.inputSchema or {type = "object"}
     assert(type(copy.inputSchema) == "table", "Expected tool input schema")
     local headers = {}
@@ -56,7 +70,7 @@ function Methods:tool(definition, handler)
     self.core._tools[copy.name].headerParams = headers
 end
 function Mcp.new(options)
-    return setmetatable({ core = Vendor.new(options), transport = nil }, Methods)
+    return setmetatable({ core = Vendor.new(normalize_definition(options)), transport = nil }, Methods)
 end
 function Methods:dispatch(request)
     local valid, reason = rpc.is_valid_request(request)

@@ -18,9 +18,11 @@
 #ifndef UISERVICES_H
 #define UISERVICES_H
 
-class SettingDialog;
-class QWidget;
+#include <QWidget>
 
+#include "dialog/settingdialog.h"
+
+void addScriptEditorSettingsPages(SettingDialog *dialog);
 SettingDialog *createScriptSettingsDialog(QWidget *parent);
 void initializeUiServices(bool scripting);
 

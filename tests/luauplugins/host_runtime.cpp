@@ -80,7 +80,6 @@ package(const QString &path, const QByteArray &source, bool binary,
                 QJsonObject{
                     {QStringLiteral("id"), identifier},
                     {QStringLiteral("name"), identifier},
-                    {QStringLiteral("SDK"), 22},
                     {QStringLiteral("version"), QStringLiteral("1.0.0")},
                     {QStringLiteral("kind"), kind},
                     {QStringLiteral("mode"), binary ? QStringLiteral("bytecode")
@@ -484,7 +483,7 @@ local binary = require("./modules/binary")
 assert(source.value == 13 and binary.value == 29)
 assert(require("./modules/source") == source)
 local plugin = require("@b/plugin")
-assert(tostring(plugin.i18n.tr("Original")) == "Translated")
+assert(plugin.i18n.tr(ustring("Original")):to_utf8() == "Translated")
 local qt = require("@b/qt")
 local resource = qt.QFile.new(plugin.resources.path("resources/value.txt"))
 assert(resource:open(1))

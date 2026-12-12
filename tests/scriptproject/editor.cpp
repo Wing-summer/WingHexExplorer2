@@ -19,6 +19,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileSystemModel>
+#include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -28,6 +29,7 @@
 #include <QPushButton>
 #include <QSortFilterProxyModel>
 #include <QTabWidget>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QThread>
@@ -47,6 +49,7 @@
 #include "control/editor/scriptprojectview.h"
 #include "control/toast.h"
 #include "dialog/scriptingdialog.h"
+#include "dialog/scriptprojectwidgets.h"
 #include "luau/lsp/luaulanguageserver.h"
 #include "luau/plugin/scriptpluginpackage.h"
 #include "luau/scriptbuild.h"
@@ -123,7 +126,8 @@ void captureProperties() {
         if (auto dialog = qobject_cast<QDialog *>(widget);
             dialog && dialog->isVisible()) {
             auto *tabs = dialog->findChild<QTabWidget *>();
-            require(tabs && tabs->count() == 5 && tabs->currentIndex() == 0,
+            require(tabs && tabs->count() == 5 && tabs->currentIndex() == 0 &&
+                        !tabs->isTabVisible(3),
                     "Project properties are not grouped into tabs");
             dialog->grab().save("/tmp/wing-project-properties.png");
             for (int index = 1; index < tabs->count(); ++index) {
@@ -261,6 +265,100 @@ void changeProjectEntry(const QString &entry) {
     dialog->reject();
 }
 
+void editProjectDependencies() {
+    QTemporaryDir directory;
+    const auto path = directory.filePath("dependency-probe.wluaproj");
+    writeFile(directory.filePath("main.luau"), "return {}");
+    writeFile(
+        path,
+        R"({"id":"Probe","name":"Probe","kind":"plugin","Dependencies":["Legacy:1.2",{"Id":"OptionalVersion"}]})");
+    const auto opened = ScriptBuild::openProject(path);
+    require(bool(opened), "Cannot open dependency fixture");
+    ProjectDialog dialog(opened.project, nullptr);
+    auto *tabs = dialog.findChild<QTabWidget *>();
+    auto *table = dialog.findChild<QTableWidget *>("dependencies");
+    auto *add = dialog.findChild<QPushButton *>("addDependency");
+    auto *remove = dialog.findChild<QPushButton *>("removeDependency");
+    auto *buttons = dialog.findChild<QDialogButtonBox *>();
+    auto *error = dialog.findChild<QLabel *>("dependencyError");
+    require(tabs && table && add && remove && buttons && error &&
+                tabs->isTabVisible(3),
+            "Plugin dependency controls are missing");
+    auto *ok = buttons->button(QDialogButtonBox::Ok);
+    dialog.show();
+    tabs->setCurrentIndex(3);
+    QApplication::processEvents();
+    const auto cell = [table](int row, int column) {
+        auto *editor =
+            qobject_cast<QLineEdit *>(table->cellWidget(row, column));
+        require(editor, "Missing dependency field");
+        return editor;
+    };
+    require(table->rowCount() == 2 && cell(0, 0)->text() == "Legacy" &&
+                cell(0, 1)->text() == "1.2" &&
+                cell(1, 0)->text() == "OptionalVersion" &&
+                cell(1, 1)->text().isEmpty() && ok->isEnabled(),
+            "Existing dependency declarations did not populate the table");
+    auto *version = cell(0, 1);
+    const auto tableGeometry = table->geometry();
+    const auto buttonsGeometry = buttons->geometry();
+    version->setText("invalid");
+    QApplication::processEvents();
+    require(!ok->isEnabled() && error->isVisible() &&
+                version->actions().constFirst()->isVisible(),
+            "Invalid version was not highlighted or did not block saving");
+    require(table->geometry() == tableGeometry &&
+                buttons->geometry() == buttonsGeometry,
+            "Showing the validation message moved the table or buttons");
+    dialog.accept();
+    require(dialog.result() != QDialog::Accepted && dialog.isVisible(),
+            "Direct accept saved an invalid dependency");
+    version->setText("2.0");
+    QApplication::processEvents();
+    require(ok->isEnabled() && error->isHidden() &&
+                !version->actions().constFirst()->isVisible(),
+            "Fixing the version did not clear the warning");
+    require(table->geometry() == tableGeometry &&
+                buttons->geometry() == buttonsGeometry,
+            "Hiding the validation message moved the table or buttons");
+    cell(1, 0)->setFocus();
+    require(table->currentRow() == 1,
+            "Focusing a dependency did not select its row");
+    remove->click();
+    add->click();
+    require(table->rowCount() == 2, "Cannot add and remove dependencies");
+    auto *id = cell(1, 0);
+    require(!ok->isEnabled() && error->isVisible() &&
+                id->actions().constFirst()->isVisible(),
+            "Missing plugin ID did not block saving");
+    id->setText("invalid-id");
+    require(!ok->isEnabled() && id->actions().constFirst()->isVisible(),
+            "Invalid plugin ID was not highlighted");
+    const auto overlongId =
+        QStringLiteral("ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567890");
+    id->setText(overlongId);
+    require(!ok->isEnabled() && id->actions().constFirst()->isVisible(),
+            "Overlong plugin ID was not highlighted");
+    id->setText(overlongId.chopped(1));
+    require(ok->isEnabled(), "Maximum-length plugin ID was rejected");
+    id->setText("Added");
+    require(ok->isEnabled() && error->isHidden() &&
+                !id->actions().constFirst()->isVisible(),
+            "Fixing the plugin ID did not restore saving");
+    ok->click();
+    require(dialog.result() == QDialog::Accepted,
+            "Valid dependencies could not be accepted");
+    const auto saved = ScriptBuild::saveProject(dialog.project());
+    require(bool(saved), "Cannot save edited dependencies");
+    const auto reopened = ScriptBuild::openProject(path);
+    const QJsonArray expected{QJsonObject{{"Id", "Legacy"}, {"Version", "2.0"}},
+                              QJsonObject{{"Id", "Added"}}};
+    require(reopened &&
+                reopened.project.metadata.value("Dependencies").toArray() ==
+                    expected,
+            "Dependency edits did not persist");
+}
+
 void checkBuildStatus(const QProgressBar &progress, const QLabel &status) {
     require(progress.isVisible() && !progress.isTextVisible() &&
                 progress.minimum() == 0 && progress.maximum() == 0,
@@ -335,6 +433,7 @@ int main(int argc, char **argv) {
     const auto binaryResource = directory.filePath("assets/blob.bin");
     writeFile(binaryResource, QByteArray(64, '\0'));
     writeFile(directory.filePath("main.luau"), "return require('./module')");
+    editProjectDependencies();
     writeFile(directory.filePath("module.luau"),
               "local value = {}\nreturn value");
     writeFile(directory.filePath("unused.luau"), "return {}");
@@ -359,10 +458,8 @@ int main(int argc, char **argv) {
     require(QFile::link(outside, directory.filePath("outside-link.luau")),
             "Cannot link external entry fixture");
 #endif
-    auto settings = createScriptSettingsDialog(nullptr);
     {
-        ScriptingDialog window(settings,
-                               ScriptingDialog::CloseBehavior::CloseEditors);
+        ScriptingDialog window(ScriptingDialog::CloseBehavior::CloseEditors);
         window.initConsole();
         window.resize(1400, 900);
         window.show();
@@ -773,7 +870,7 @@ int main(int argc, char **argv) {
     const QPair<qsizetype, qsizetype> moved{0, 2};
     {
         ScriptingDialog window(
-            settings, ScriptingDialog::CloseBehavior::HideWithOpenEditors);
+            ScriptingDialog::CloseBehavior::HideWithOpenEditors);
         window.initConsole();
         QAction *projectAction = nullptr;
         QAction *scriptAction = nullptr;
@@ -845,6 +942,5 @@ int main(int argc, char **argv) {
                 updatedHistory[2].cursorRow == savedLegacyPosition.first &&
                 updatedHistory[2].cursorCol == savedLegacyPosition.second,
             "Closing a renamed script should update its current path only");
-    delete settings;
     std::puts("Project actions, resource editing and history passed");
 }

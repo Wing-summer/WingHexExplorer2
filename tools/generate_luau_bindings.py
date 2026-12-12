@@ -191,11 +191,40 @@ def emit_forwarders(manifest: JsonObject, forwarding: JsonObject, output: pathli
     emit_host_forwarders(plugin, rules, output)
 
 
+def import_host_types(directory: pathlib.Path, manifest: JsonObject, modules: dict[str, str]) -> None:
+    """Resolve non-global Qt and extension types for all host declarations."""
+    preload = set(string_list_field(manifest, "definition_preload"))
+    providers: dict[str, str] = {}
+    prefix = text(manifest, "name")
+    for component in directory.glob(f"{prefix}_types_*.d.luau"):
+        if component.name in preload:
+            continue
+        source = component.read_text(encoding="utf-8")
+        for symbol in re.findall(r"^ *(?:declare extern type|export type)\s+(\w+)", source, re.M):
+            providers[symbol] = component.name
+    for filename in modules.values():
+        path = directory / filename
+        source = path.read_text(encoding="utf-8")
+        required = set(re.findall(r"\b_(?:qt|qtluau|ext)_\w+", source))
+        imports: list[str] = []
+        aliases: dict[str, str] = {}
+        for symbol in sorted(required.intersection(providers)):
+            provider = providers[symbol]
+            if provider not in aliases:
+                aliases[provider] = f"nativeTypes{len(aliases)}"
+                imports.append(f'local {aliases[provider]} = require("./{provider}")')
+            imports.append(f"type {symbol} = {aliases[provider]}.{symbol}")
+        if imports:
+            first, rest = source.split("\n", 1)
+            write(path, "\n".join([first, *imports, rest]))
+
+
 def emit_host_module_definitions(host: pathlib.Path, output: pathlib.Path, manifest: JsonObject) -> None:
     modules = generate_builtins(host, output / "definitions", text(manifest, "name"))
     if "plugin" in modules:
         raise ValueError("Duplicate host definition: plugin")
     modules["plugin"] = generate_plugin_protocol(host, output)
+    import_host_types(output / "definitions", manifest, modules)
     names = set(object_field(manifest, "modules"))
     if collisions := names.intersection(modules):
         raise ValueError(f"Host definition conflicts with generated modules: {sorted(collisions)}")

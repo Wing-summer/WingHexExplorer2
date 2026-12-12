@@ -129,20 +129,43 @@ private slots:
         QTemporaryDir source, output;
         QVERIFY(writeProjectFile(
             source.filePath("test.wluaproj"),
-            R"({"id":"Test","name":"Test","kind":"plugin","SDK":22})"));
+            R"({"id":"Test","name":"Test","kind":"plugin","editorOnly":true,"Vendor":"Example","Dependencies":["Required:1.0"]})"));
         QVERIFY(writeProjectFile(source.filePath("main.luau"), "return {}"));
         const auto input = source.filePath("test.wluaproj");
         const auto target = output.filePath("compiled");
         QVERIFY(ScriptBuild::build(input, target, false));
         QVERIFY(QFileInfo::exists(target + "/main.luauc"));
-        QVERIFY(QFileInfo::exists(target + "/bundle.json"));
+        QFile compiledMetadata(target + "/bundle.json");
+        QVERIFY(compiledMetadata.open(QIODevice::ReadOnly));
+        const auto compiled =
+            QJsonDocument::fromJson(compiledMetadata.readAll()).object();
+        QVERIFY(!compiled.contains("editorOnly"));
+        QCOMPARE(compiled.value("Vendor").toString(),
+                 QStringLiteral("Example"));
+        QCOMPARE(compiled.value("Dependencies").toArray(),
+                 QJsonArray{"Required:1.0"});
         QVERIFY(!ScriptBuild::build(input, output.filePath("bad.wscr"), true));
         QVERIFY(
             ScriptBuild::build(input, output.filePath("plugin.wingplg"), true));
         ScriptPluginPackage package;
         QVERIFY(package.load(output.filePath("plugin.wingplg")));
-        QCOMPARE(package.manifest().value("Id").toString(),
-                 QStringLiteral("Test"));
+        const auto manifest = package.manifest();
+        QCOMPARE(manifest.value("Id").toString(), QStringLiteral("Test"));
+        QCOMPARE(manifest.value("Vendor").toString(),
+                 QStringLiteral("Example"));
+        QCOMPARE(manifest.value("Dependencies").toArray(),
+                 QJsonArray{"Required:1.0"});
+        QVERIFY(!manifest.contains("editorOnly"));
+        const auto project = ScriptBuild::openProject(input);
+        QVERIFY(project);
+        QVERIFY(ScriptBuild::saveProject(project.project));
+        QFile saved(input);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const auto savedMetadata =
+            QJsonDocument::fromJson(saved.readAll()).object();
+        QCOMPARE(savedMetadata.value("editorOnly"), QJsonValue(true));
+        QCOMPARE(savedMetadata.value("Dependencies").toArray(),
+                 QJsonArray{"Required:1.0"});
     }
 
     void paintScope() {

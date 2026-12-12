@@ -70,21 +70,14 @@ OtherSettingsDialog::OtherSettingsDialog(QWidget *parent)
     connect(ui->cbCheckWhenStartup, &QCheckBox::toggled, set,
             &SettingManager::setCheckUpdate);
 
-#ifdef QT_DEBUG
-    ui->cbLogLevel->setCurrentIndex(Logger::Level::q4DEBUG);
-    ui->cbLogLevel->setEnabled(false);
-#else
-    if (qEnvironmentVariableBool("WINGHEX_DEBUG", false)) {
-        ui->cbLogLevel->setCurrentIndex(Logger::Level::q4DEBUG);
+    if (SettingManager::isLogLevelForced()) {
         ui->cbLogLevel->setEnabled(false);
     } else {
-        connect(ui->cbLogLevel,
-                QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+        connect(ui->cbLogLevel, &QComboBox::currentIndexChanged, this,
                 &OtherSettingsDialog::optionNeedRestartChanged);
         connect(ui->cbLogLevel, &QComboBox::currentIndexChanged, set,
                 &SettingManager::setLogLevel);
     }
-#endif
 
     connect(ui->btnAppData, &QPushButton::clicked, this, []() {
         QDesktopServices::openUrl(
@@ -113,7 +106,7 @@ QIcon OtherSettingsDialog::categoryIcon() const {
 
 QString OtherSettingsDialog::name() const { return tr("Other"); }
 
-QString OtherSettingsDialog::id() const { return QStringLiteral("Others"); }
+QString OtherSettingsDialog::id() const { return PageId; }
 
 void OtherSettingsDialog::restore() {
     SettingManager::instance().reset(SettingManager::Setting::Other);

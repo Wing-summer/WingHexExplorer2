@@ -18,6 +18,7 @@
 #ifndef OTHERSETTINGSDIALOG_H
 #define OTHERSETTINGSDIALOG_H
 
+#include <QString>
 #include <QWidget>
 
 #include "WingPlugin/settingpage.h"
@@ -30,6 +31,8 @@ class OtherSettingsDialog : public WingHex::SettingPage {
     Q_OBJECT
 
 public:
+    static constexpr QLatin1StringView PageId{"Others"};
+
     explicit OtherSettingsDialog(QWidget *parent = nullptr);
     virtual ~OtherSettingsDialog();
 

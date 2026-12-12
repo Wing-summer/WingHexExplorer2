@@ -1,4 +1,4 @@
-name: Publish GitHub release to Gitee
+name: Publish release checksums to Gitee
 on:
   release:
     types: [published]
@@ -17,11 +17,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Publish verified release to Gitee
+      - name: Publish checksums and GitHub download link
         env:
           GH_TOKEN: ${{ github.token }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           GITEE_REPOSITORY: ${{ vars.GITEE_REPOSITORY || 'wing-cloud/WingHexExplorer2' }}
-          GITEE_ASSET_LIMIT: ${{ vars.GITEE_ASSET_LIMIT || '100000000' }}
-          GITEE_REMAINING_BUDGET: ${{ vars.GITEE_REMAINING_BUDGET || '1000000000' }}
         run: python packaging/gitee_publish.py

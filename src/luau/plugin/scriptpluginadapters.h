@@ -23,6 +23,7 @@
 
 #include <QEnableSharedFromThis>
 #include <QIcon>
+#include <QList>
 
 #include "WingPlugin/iwingdevice.h"
 #include "WingPlugin/settingpage.h"
@@ -98,6 +99,12 @@ public:
     create(QWidget *parent) const override;
 
 private:
+    friend class ScriptView;
+
+    WingHex::WingEditorViewWidget *
+    createView(QWidget *parent,
+               const QList<luabridge::LuaRef> &arguments) const;
+
     std::shared_ptr<ScriptPluginRuntime> m_runtime;
     luabridge::LuaRef m_description;
     QString m_id, m_name;

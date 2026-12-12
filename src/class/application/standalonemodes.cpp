@@ -50,7 +50,7 @@ int runStandaloneMode(const StartupOptions &options) {
                     settings->addPage(new DiffSettingDialog(settings));
                     settings->build();
                 }
-                settings->showConfig(QStringLiteral("Diff"));
+                settings->showConfig(DiffSettingDialog::PageId);
             });
         for (int index = 0; index < options.files().size(); ++index) {
             window->openFile(options.files()[index],
@@ -75,14 +75,17 @@ int runStandaloneMode(const StartupOptions &options) {
             ScriptingDialog::tr("The script engine failed to start."));
         return int(CrashCode::ScriptInitFailed);
     }
-    QPointer<SettingDialog> settings = createScriptSettingsDialog(nullptr);
-    QPointer<ScriptingDialog> window;
-    auto release = qScopeGuard([&] {
-        delete window.data();
-        delete settings.data();
-    });
-    window = new ScriptingDialog(settings,
-                                 ScriptingDialog::CloseBehavior::CloseEditors);
+    QPointer<ScriptingDialog> window =
+        new ScriptingDialog(ScriptingDialog::CloseBehavior::CloseEditors);
+    auto release = qScopeGuard([&] { delete window.data(); });
+    QObject::connect(window, &ScriptingDialog::sigOnSettingsRequested, window,
+                     [window, settings = QPointer<SettingDialog>{}](
+                         const QString &pageId) mutable {
+                         if (!settings) {
+                             settings = createScriptSettingsDialog(window);
+                         }
+                         settings->showConfig(pageId);
+                     });
     window->initConsole();
     QStringList failed;
     for (const auto &path : options.files()) {

@@ -34,6 +34,11 @@ class QEditConfig : public WingHex::SettingPage {
     Q_OBJECT
 
 public:
+    static constexpr QLatin1StringView EditorPageId{"Scripting.Editor"};
+    static constexpr QLatin1StringView ConsolePageId{"Scripting.Console"};
+
+    static QString editorPageTitle();
+
     explicit QEditConfig(bool isConsole, QWidget *parent = nullptr);
     virtual ~QEditConfig();
 
@@ -57,8 +62,6 @@ private:
     WingCodeEdit *m_edit;
     bool m_isConsole;
 
-    QString m_name;
-    QString m_id;
     QIcon m_icon;
 };
 

@@ -508,13 +508,13 @@ ScriptBuild::collect(const ScriptProject &project,
         }
         RequireVisitor visitor;
         parsed.root->visit(&visitor);
-        for (const auto line : visitor.dynamicLines) {
+        for (const auto line : std::as_const(visitor.dynamicLines)) {
             result.warnings.append(tr("%1:%2: Dynamic require needs an "
                                       "explicit scripts declaration.")
                                        .arg(relative)
                                        .arg(line));
         }
-        for (const auto &requested : visitor.imports) {
+        for (const auto &requested : std::as_const(visitor.imports)) {
             if (requested.startsWith(QStringLiteral("@b/")) ||
                 requested == QStringLiteral("winghex")) {
                 continue;
@@ -654,8 +654,7 @@ QJsonObject ScriptBuild::bundleMetadata(const ScriptProject &project,
                                         const ScriptProjectFiles &collected,
                                         const QStringList &modules,
                                         const QString &entry, bool bytecode) {
-    auto meta = project.kind == QStringLiteral("script") ? QJsonObject{}
-                                                         : collected.metadata;
+    QJsonObject meta;
     for (const auto *key :
          {"id", "name", "author", "version", "description", "homepage", "icon",
           "readme", "license", "certificate"}) {
@@ -663,12 +662,22 @@ QJsonObject ScriptBuild::bundleMetadata(const ScriptProject &project,
         const auto value = collected.metadata.value(field);
         if (value.isString() && !value.toString().isEmpty()) {
             meta.insert(field, value);
-        } else {
-            meta.remove(field);
         }
     }
-    meta.remove(QStringLiteral("scripts"));
-    meta.remove(QStringLiteral("build"));
+    if (project.kind != QStringLiteral("script")) {
+        for (const auto *key : {"Vendor", "License", "Url"}) {
+            const QLatin1String field(key);
+            const auto value = collected.metadata.value(field);
+            if (value.isString() && !value.toString().isEmpty()) {
+                meta.insert(field, value);
+            }
+        }
+        const auto key = QStringLiteral("Dependencies");
+        const auto dependencies = collected.metadata.value(key);
+        if (dependencies.isArray()) {
+            meta.insert(key, dependencies);
+        }
+    }
     if (!bytecode) {
         QJsonObject build;
         if (project.options.optimizationLevel != 1) {

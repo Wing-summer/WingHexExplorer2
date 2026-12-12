@@ -65,9 +65,11 @@ QIcon DiffSettingDialog::categoryIcon() const {
         ThemeManager::StandardIcon::Compare);
 }
 
-QString DiffSettingDialog::name() const { return tr("Compare"); }
+QString DiffSettingDialog::pageTitle() { return tr("Compare"); }
 
-QString DiffSettingDialog::id() const { return QStringLiteral("Diff"); }
+QString DiffSettingDialog::name() const { return pageTitle(); }
+
+QString DiffSettingDialog::id() const { return PageId; }
 
 void DiffSettingDialog::restore() {
     SettingManager::instance().reset(SettingManager::Diff);

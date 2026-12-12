@@ -96,7 +96,7 @@ local function document_tab(output: typeof(qt.QPlainTextEdit.new())): (typeof(qt
         end
         local at = offset:value()
         local kind = format:current_index()
-        local text = input:text()
+        local text = input:text():to_utf8()
         local written = false
         if kind == 0 then
             local ok, data = pcall(bytes.from_hex, text)
@@ -172,7 +172,7 @@ local function host_tab(dialog: typeof(qt.QDialog.new()), output: typeof(qt.QPla
     end)
     action(layout, "LuauSummaryFile", "Choose a file", function()
         local path = qt.QFileDialog.get_open_file_name(dialog, tr("Choose a file"))
-        if path ~= "" then
+        if not path:is_empty() then
             output:set_plain_text(path)
         end
     end)

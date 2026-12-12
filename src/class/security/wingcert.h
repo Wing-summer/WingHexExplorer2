@@ -70,6 +70,7 @@ public:
     serverConfiguration(const QString &certificateFile,
                         const QString &keyFile) const;
 
+    static bool skipsVerification();
     static bool requiresCertificate(const QFileInfo &file);
     static QByteArrayView contentWithoutSignature(QByteArrayView content);
     bool verify(const QFileInfo &file, const QByteArray &fingerprint) const;

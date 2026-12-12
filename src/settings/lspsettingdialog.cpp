@@ -82,7 +82,7 @@ QIcon LspSettingDialog::categoryIcon() const {
 
 QString LspSettingDialog::name() const { return QStringLiteral("Luau"); }
 
-QString LspSettingDialog::id() const { return QStringLiteral("Luau"); }
+QString LspSettingDialog::id() const { return PageId; }
 
 void LspSettingDialog::restore() {
     ScriptSettings::instance().reset(ScriptSettings::Format);

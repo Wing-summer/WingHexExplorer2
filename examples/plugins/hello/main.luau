@@ -42,7 +42,7 @@ end
 function Inspector.init(self: InspectorState)
     self.button = qt.QToolButton.new()
     self.button:set_text("Inspect bytes")
-    self.button:set_property("icon", inspector_icon())
+    self.button:set_icon(inspector_icon())
     self.button:connect("clicked", function()
         local result = summarize("A\0B")
         self.button:set_text(string.format("%d bytes, %d NUL", result.length, result.zeros))

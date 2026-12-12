@@ -53,9 +53,9 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> str:
     definitions.extend([
         "type WingRibbonDescription = {category: string, display_name: string, toolboxes: {{name: string, tools: {_qt_QToolButton}}}}",
         "type WingDockDescription = {id: string, name: string, widget: _qt_QWidget, area: number?}",
-        "export type WingSettingDescription = {read id: string, read name: string, read icon: (host.Icon | string)?, read show_in_ribbon: boolean?, read widget: _qt_QWidget, read restore: ((self: WingSettingDescription) -> ())?, read discard: ((self: WingSettingDescription) -> ())?, read contain_unsaved_changes: ((self: WingSettingDescription) -> boolean)?, read highlight_unsaved_change: ((self: WingSettingDescription) -> ())?}",
-        "export type WingViewState = {read widget: _qt_QWidget, read load_state: ((self: WingViewState, state: string | bytearray) -> ())?, read save_state: ((self: WingViewState) -> (string | bytearray))?, read has_unsaved_state: ((self: WingViewState) -> boolean)?, read set_saved: ((self: WingViewState) -> ())?, read toggled: ((self: WingViewState, visible: boolean) -> ())?, read on_closing: ((self: WingViewState) -> boolean)?, read on_work_space_notify: ((self: WingViewState, workspace: boolean) -> ())?}",
-        "export type WingViewFactory = {read id: string, read name: string, read icon: (host.Icon | string)?, read create: (self: WingViewFactory) -> WingViewState}",
+        "export type WingSettingDescription = {read id: string, read name: string, read icon: (host.Icon | Text)?, read show_in_ribbon: boolean?, read widget: _qt_QWidget, read restore: ((self: WingSettingDescription) -> ())?, read discard: ((self: WingSettingDescription) -> ())?, read contain_unsaved_changes: ((self: WingSettingDescription) -> boolean)?, read highlight_unsaved_change: ((self: WingSettingDescription) -> ())?}",
+        "export type WingViewState = {read widget: _qt_QWidget, read modified_document: _qt_QTextDocument?, read load_state: ((self: WingViewState, state: string | bytearray) -> ())?, read save_state: ((self: WingViewState) -> (string | bytearray))?, read has_unsaved_state: ((self: WingViewState) -> boolean)?, read set_saved: ((self: WingViewState) -> ())?, read toggled: ((self: WingViewState, visible: boolean) -> ())?, read on_closing: ((self: WingViewState) -> boolean)?, read on_work_space_notify: ((self: WingViewState, workspace: boolean) -> ())?}",
+        "export type WingViewFactory = {read id: string, read name: string, read icon: (host.Icon | Text)?, read create: (self: WingViewFactory, source: WingViewState?) -> WingViewState}",
     ])
     for name in ("Plugin", "DevicePlugin"):
         definitions.append("type Wing" + name + " = {")
@@ -68,14 +68,7 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> str:
         definitions.append("type Wing" + name + "Class = Wing" + name + " & { extend: <T>(self: T) -> T, new: <T>(self: T) -> T }")
     common = "info: {Id: string, SDK: number | Integer64, Version: string, name: string?, description: string?, [string]: unknown}, log: typeof(log), toast: PluginToast, " + ", ".join(helper_types)
     definitions.append("export type PluginAPI = { Plugin: WingPluginClass, DevicePlugin: nil, io: nil, IODevice: nil, reader: typeof(reader), ctl: typeof(ctl), " + common + " }")
-    definitions.append("export type DevicePluginAPI = { DevicePlugin: WingDevicePluginClass, Plugin: nil, reader: nil, ctl: nil, " + common + ", io: {open_file: (path: string | ustring, mode: number) -> _ext__plugin_device_types_IODevice, wrap: (handle: string | ustring) -> _ext__plugin_device_types_IODevice}, IODevice: {} }")
-    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8")) if (output / "manifest.json").exists() else {}
-    preload = set(manifest.get("definition_preload", []))
-    required = set(re.findall(r"\b_(?:qt|ext)_[A-Za-z0-9_]+", "\n".join(definitions)))
-    providers: dict[str, str] = {}
-    for component in (output / "definitions").glob("WingLuauBind_types_*.d.luau"):
-        for symbol in re.findall(r"(?:declare extern type|export type)\s+([A-Za-z_][A-Za-z0-9_]*)", component.read_text(encoding="utf-8")):
-            providers[symbol] = component.name
+    definitions.append("export type DevicePluginAPI = { DevicePlugin: WingDevicePluginClass, Plugin: nil, reader: nil, ctl: nil, " + common + ", io: {open_file: (path: Text, mode: number) -> _ext__plugin_device_types_IODevice, wrap: (handle: Text) -> _ext__plugin_device_types_IODevice}, IODevice: {} }")
     imports: list[str] = []
     for name in ("service", "toast"):
         declaration = (output / "definitions" / ("WingLuauBind_" + name + ".d.luau"))
@@ -86,15 +79,6 @@ def generate(root: pathlib.Path, output: pathlib.Path) -> str:
             imports.append("type Plugin" + name.title() + " = " + match.group(1))
         else:
             imports.append("type Plugin" + name.title() + " = {}")
-    modules: dict[str, str] = {}
-    for symbol in sorted(required):
-        provider = providers.get(symbol)
-        if provider in preload or provider is None:
-            continue
-        if provider not in modules:
-            modules[provider] = "pluginTypes" + str(len(modules))
-            imports.append('local ' + modules[provider] + ' = require("./' + provider + '")')
-        imports.append("type " + symbol + " = " + modules[provider] + "." + symbol)
     definitions = ["--!strict", 'local host = require("@b/winghex")', *imports,
                    *definitions,
                    "return (nil :: any) :: (PluginAPI | DevicePluginAPI)"]

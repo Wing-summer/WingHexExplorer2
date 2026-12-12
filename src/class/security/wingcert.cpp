@@ -36,6 +36,7 @@
 #include <openssl/x509.h>
 
 #include "class/file/fileaccesscheck.h"
+#include "class/util/environment.h"
 
 namespace {
 constexpr qint64 MaxSignedContentSize = 500LL * 1024 * 1024; // 500 MB
@@ -459,9 +460,13 @@ WingCert::SignResult WingCert::sign(QByteArrayView content,
     return {SignError::None, result, {}};
 }
 
+bool WingCert::skipsVerification() {
+    return Environment::flag("WINGHEX_CERT_SKIP");
+}
+
 bool WingCert::requiresCertificate(const QFileInfo &file) {
-    return qEnvironmentVariableIntValue("WINGHEX_CERT_SKIP") == 0 &&
-           (qEnvironmentVariableIntValue("WINGHEX_CERT_FORCE_ALL") != 0 ||
+    return !skipsVerification() &&
+           (Environment::flag("WINGHEX_CERT_FORCE_ALL") ||
             FileAccessCheck::canStandardUserWriteFile(file) !=
                 FileAccessCheck::Status::Deny);
 }

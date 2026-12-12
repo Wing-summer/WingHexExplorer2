@@ -401,7 +401,7 @@ public:
                 assert(d:write_bytes(0, "A"))
                 assert(d:read_bytes(0, 3) == "Abc")
                 assert(d:add_book_mark(1, "mark"))
-                assert(d:book_mark_comment(1) == "mark")
+                assert(d:book_mark_comment(1):to_utf8() == "mark")
                 local co = coroutine.create(function()
                     local ok = pcall(function() alias:use(function() end) end)
                     assert(not ok)

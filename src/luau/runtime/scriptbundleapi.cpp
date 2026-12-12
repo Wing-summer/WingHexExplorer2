@@ -28,6 +28,8 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include "qtluau/value_conversion.hpp"
+
 #include "class/file/fileutilities.h"
 #include "luau/plugin/scriptpluginpackage.h"
 #include "luauscheduler.h"
@@ -81,10 +83,16 @@ int bundleInfo(lua_State *state) {
     return 1;
 }
 
+QString resourcePath(lua_State *state) {
+    auto path = luabridge::Stack<qtluau::QtArgument<QString>>::get(state, 1);
+    if (!path) {
+        luaL_argerror(state, 1, "Expected string or ustring");
+    }
+    return std::move(path->value);
+}
+
 int bundleRead(lua_State *state) {
-    size_t size = 0;
-    const auto *text = luaL_checklstring(state, 1, &size);
-    const auto path = QString::fromUtf8(text, qsizetype(size));
+    const auto path = resourcePath(state);
     const auto *data = context(state);
     const auto *bundle = data ? data->bundle() : nullptr;
     const auto *project = data ? data->project() : nullptr;
@@ -113,7 +121,8 @@ int bundleList(lua_State *state) {
     if (!bundle && !project) {
         luaL_error(state, "No bundle or project resource context");
     }
-    const auto prefix = QString::fromUtf8(luaL_optstring(state, 1, ""));
+    const auto prefix =
+        lua_isnoneornil(state, 1) ? QString{} : resourcePath(state);
     if (!prefix.isEmpty() &&
         (QDir::isAbsolutePath(prefix) || prefix != QDir::cleanPath(prefix) ||
          prefix == QStringLiteral("..") ||

@@ -37,15 +37,17 @@ local function restore(value, depth, work)
         return result
     elseif value:is_object() then
         local object, result = value:to_object(), setmetatable({}, objectMeta)
-        for _, key in object:keys() do result[key] = restore(object:value(key), depth + 1, work) end
+        for _, key in object:keys() do
+            result[key:to_utf8()] = restore(object:value(key), depth + 1, work)
+        end
         return result
     end
     return value:to_variant()
 end
-function Json.decode(text)
-    assert(type(text) == "string" and utf8.len(text), "Invalid JSON UTF-8")
+function Json.decode(text: Text)
+    assert(utf8.len(text), "Invalid JSON UTF-8")
     local document, failure = native.from_json("[" .. text .. "]")
-    assert(failure.error == 0, tostring(failure:error_string()))
+    assert(failure.error == 0, failure:error_string())
     local array = document:array()
     assert(array:size() == 1, "Expected one JSON value")
     return restore(array:at(0), 0, {count = 0})

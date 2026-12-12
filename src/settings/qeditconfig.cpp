@@ -149,12 +149,8 @@ QEditConfig::QEditConfig(bool isConsole, QWidget *w)
         ui->chkShowIndentGuides->setEnabled(false);
         ui->chkWordWrap->setEnabled(false);
 
-        m_name = tr("Console");
-        m_id = QStringLiteral("Console");
         m_icon = theme.standardIcon(ThemeManager::StandardIcon::Console);
     } else {
-        m_name = tr("Edit");
-        m_id = QStringLiteral("Edit");
         m_icon = theme.standardIcon(ThemeManager::StandardIcon::File);
     }
 
@@ -322,6 +318,12 @@ void QEditConfig::loadIndentations() {
 
 QIcon QEditConfig::categoryIcon() const { return m_icon; }
 
-QString QEditConfig::name() const { return m_name; }
+QString QEditConfig::editorPageTitle() { return tr("Script editing"); }
 
-QString QEditConfig::id() const { return m_id; }
+QString QEditConfig::name() const {
+    return m_isConsole ? tr("Script console") : editorPageTitle();
+}
+
+QString QEditConfig::id() const {
+    return m_isConsole ? ConsolePageId : EditorPageId;
+}

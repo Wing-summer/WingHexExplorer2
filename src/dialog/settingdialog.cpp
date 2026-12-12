@@ -172,6 +172,7 @@ QStringList SettingDialog::pageIds() const {
 }
 
 QString SettingDialog::pageId(const WingHex::SettingPage *page) {
+    Q_ASSERT(page);
     const auto id = page->id();
     return id.isEmpty() ? page->name() : id;
 }
@@ -205,13 +206,15 @@ void SettingDialog::showConfig(int index) {
 }
 
 void SettingDialog::showConfig(WingHex::SettingPage *page) {
+    Q_ASSERT(page);
     showConfig(m_pages.indexOf(page));
 }
 
-void SettingDialog::showConfig(const QString &id) {
+void SettingDialog::showConfig(QAnyStringView id) {
     if (!id.isEmpty()) {
         for (qsizetype row = 0; row < m_pages.size(); ++row) {
-            if (id.compare(pageId(m_pages.at(row)), Qt::CaseInsensitive) == 0) {
+            if (QAnyStringView::compare(id, pageId(m_pages.at(row)),
+                                        Qt::CaseInsensitive) == 0) {
                 showConfig(row);
                 return;
             }

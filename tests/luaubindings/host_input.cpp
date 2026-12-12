@@ -6,6 +6,7 @@
 #include <limits>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 #include <QApplication>
 #include <QDataStream>
@@ -310,7 +311,43 @@ static void checkPluginDefinitions(const QString &path, bool testPlugin) {
     QTextDocument document(QStringLiteral(
         "--!strict\nlocal value: boolean = NativeProbe.enabled\nlocal "
         "resource: boolean = NativeProbeResource.enabled\nprint(value, "
-        "resource)\n"));
+        "resource)\n"
+        "local function checked(candidate: string?): string\n"
+        "    assert(candidate, ustring('missing text'))\n"
+        "    return candidate\n"
+        "end\nprint(checked(value and 'ok' or nil))\n"
+        "local qt = require('@b/qt')\n"
+        "local function make_label(text: Text)\n"
+        "    local unicode: ustring = ustring(text)\n"
+        "    print(string.format('%s', text), unicode)\n"
+        "    return qt.QLabel.new(text)\n"
+        "end\n"
+        "local label = make_label(ustring('title'))\n"
+        "make_label('title')\n"
+        "label:set_alignment(qt.Qt.AlignmentFlag.AlignCenter)\n"
+        "local editor = qt.QPlainTextEdit.new()\n"
+        "editor:connect_queued('text_changed', function() end)\n"
+        "local doc = editor:document()\n"
+        "doc:set_modified(false)\n"
+        "local modified: boolean = doc:is_modified()\n"
+        "local count: number = doc:character_count()\n"
+        "local button = qt.QToolButton.new()\n"
+        "button:set_icon(button:icon())\n"
+        "button:set_shortcut(ustring('Ctrl+K'))\n"
+        "print(modified, count, button:shortcut())\n"
+        "local widget = qt.load_ui_widget_xml(ustring('<ui/>'))\n"
+        "widget:set_property(ustring('objectName'), 'test')\n"
+        "widget:find_child_widget(ustring('child'))\n"
+        "variant.new(42, ustring('int'))\n"
+        "local text = ustring('abc')\n"
+        "local joined: string = 'a' .. text .. text\n"
+        "local sub: string = string.sub(text, 1)\n"
+        "local pos = string.find(text, 'b')\n"
+        "local match = string.match(text, 'a')\n"
+        "local formatted = string.format('%s', text)\n"
+        "print(joined, sub, pos, match, formatted, utf8.len(text), "
+        "string.len(text), "
+        "string.gsub(text, 'b', text), table.concat({'a', 'b'}, text))\n"));
     QObject::connect(&server, &LuauLanguageServer::sigOnPublishDiagnostic,
                      &document,
                      [&](const lsp::DocumentUri &target,
@@ -357,7 +394,7 @@ static void checkPluginDefinitions(const QString &path, bool testPlugin) {
     if (testPlugin) {
         document.setPlainText(QStringLiteral(
             "--!strict\nlocal result: number = TestPlugin.testAdd(2, 3)\n"
-            "local text: string = TestPlugin.definition_echo('text')\n"
+            "local text: ustring = TestPlugin.definition_echo('text')\n"
             "local object = TestPlugin.TestObj.new(7)\nobject.value = 9\n"
             "local value: number = object:getV()\nprint(result, text, "
             "value)\n"));
@@ -417,6 +454,24 @@ static void checkPluginDefinitions(const QString &path, bool testPlugin) {
             throw std::runtime_error(
                 "Plugin class methods did not use parsed declarations");
         }
+    }
+    diagnostics.clear();
+    document.setPlainText(
+        QStringLiteral("--!strict\nlocal qt = require('@b/qt')\n"
+                       "local doc = qt.QPlainTextEdit.new():document()\n"
+                       "local invalid: string = doc:is_modified()\n"
+                       "local text: Text = 42\n"
+                       "print(invalid, text)\n"));
+    server.onUpdateDocument(uri, &document);
+    QCoreApplication::sendPostedEvents(&document, QEvent::MetaCall);
+    bool rejectedDocumentResult = false;
+    bool rejectedText = false;
+    for (const auto &diagnostic : std::as_const(diagnostics)) {
+        rejectedDocumentResult |= diagnostic.range.start.line == 3;
+        rejectedText |= diagnostic.range.start.line == 4;
+    }
+    if (!rejectedDocumentResult || !rejectedText) {
+        throw std::runtime_error("Missing QTextDocument or Text type checks");
     }
     server.onCloseDocument(uri);
 }
@@ -694,6 +749,20 @@ int main(int argc, char **argv) {
         {
             auto scope = machine.scriptEngine()->global().beginNamespace(
                 QStringLiteral("NativeProbe"));
+            auto strings = machine.scriptEngine()->global().beginNamespace(
+                QStringLiteral("StringProbe"));
+            strings.addFunction("mixed_text", [](const QString &text,
+                                                 const std::string &bytes) {
+                auto result = text.toStdString();
+                result += bytes;
+                return result;
+            });
+            strings.addFunction("raw_size", [](const QByteArray &bytes) {
+                return bytes.size();
+            });
+            strings.addFunction(
+                "overload", [](const std::string &) { return 1; },
+                [](const QString &) { return 2; });
             auto integers = machine.scriptEngine()->global().beginNamespace(
                 QStringLiteral("IntegerProbe"));
             integers.addFunction("signed64", &echoSigned64)
@@ -714,6 +783,43 @@ assert(IntegerProbe.signed64(high) == high)
 assert(IntegerProbe.unsigned64(unsignedHigh) == unsignedHigh)
 assert(not pcall(IntegerProbe.signed64, unsignedHigh))
 assert(not pcall(IntegerProbe.unsigned64, low))
+assert(StringProbe.mixed_text("中文😀", "a\0b") == "中文😀a\0b")
+assert(StringProbe.mixed_text(ustring("中文😀"), "") == "中文😀")
+assert(StringProbe.mixed_text("中文😀", ustring("a\0b")) == "中文😀a\0b")
+assert(StringProbe.mixed_text(ustring("中文😀"), ustring("a\0b")) == "中文😀a\0b")
+assert(StringProbe.mixed_text("", "a\0\255") == "a\0\255")
+assert(StringProbe.raw_size("a\0b") == 3)
+assert(not pcall(StringProbe.raw_size, ustring("a\0b")))
+assert(StringProbe.overload("text") == 1)
+assert(StringProbe.overload(ustring("text")) == 2)
+local text = ustring("a\0中文😀")
+assert(text .. "!" == "a\0中文😀!")
+assert("!" .. text == "!a\0中文😀")
+assert(text .. ustring("!") == "a\0中文😀!")
+assert(string.len(text) == #"a\0中文😀")
+assert(string.sub(text, 3) == "中文😀")
+assert(string.find(text, ustring("中文"), 1, true) == 3)
+assert(string.match(text, "中文") == "中文")
+assert(string.gsub(text, ustring("中文"), ustring("ok")) == "a\0ok😀")
+assert(string.split(text, ustring("中文"))[2] == "😀")
+assert(string.format(ustring("%s"), text) == "a\0中文😀")
+assert(string.format("%s:%d", ustring("文"), 42) == "文:42")
+assert(string.upper(ustring("abc")) == "ABC")
+assert(utf8.len(text) == 5)
+assert(utf8.codepoint(text, 3) == 0x4e2d)
+assert(tonumber(ustring("2A"), 16) == 42)
+assert(table.concat({"a", "b"}, ustring("分")) == "a分b")
+assert(not pcall(string.len, bytearray.new("abc")))
+assert(not pcall(string.len, {}))
+local message = ustring("读取失败 😀")
+local value, preserved, extra = assert(42, message, "extra")
+assert(value == 42 and rawequal(preserved, message) and extra == "extra")
+local ok, failure = pcall(function() assert(false, message) end)
+assert(not ok and string.find(failure, message, 1, true))
+ok, failure = pcall(assert, false, "ordinary message")
+assert(not ok and string.find(failure, "ordinary message", 1, true))
+ok, failure = pcall(assert, false)
+assert(not ok and string.find(failure, "assertion failed!", 1, true))
 )"));
             scope.addConstant("enabled", true)
                 .addDefinitionFile(definitionFile.fileName())
@@ -801,7 +907,7 @@ assert(TestPlugin.testAdd(2, 3) == 5)
 assert(TestPlugin.testAdd(int64(-2), uint64(3)) == 1)
 assert(TestPlugin.definition_echo(7) == 7)
 assert(TestPlugin.definition_echo(int64(-7)) == -7)
-assert(TestPlugin.definition_echo("中文 😀") == "中文 😀")
+assert(TestPlugin.definition_echo("中文 😀"):to_utf8() == "中文 😀")
 local object = TestPlugin.TestObj.new(uint64(7))
 assert(object:getV() == 7)
 object.value = 9
@@ -812,6 +918,37 @@ assert(not ok and string.find(err, "raiseScriptException", 1, true))
             std::cout
                 << "Real TestPlugin runtime and resource definitions passed\n";
         }
+        run(interactive, QStringLiteral(R"LUA(
+local qt = require("@b/qt")
+local align = qt.Qt.AlignmentFlag
+local label = qt.QLabel.new()
+label:set_alignment(align.AlignCenter)
+assert(label:alignment() == align.AlignCenter)
+local right = bit32.bor(align.AlignRight, align.AlignVCenter)
+label:set_alignment(right)
+assert(label:alignment() == right)
+local slider = qt.QSlider.new()
+slider:set_orientation(qt.Qt.Orientation.Horizontal)
+assert(slider:orientation() == qt.Qt.Orientation.Horizontal)
+assert(not pcall(function() slider:set_orientation(99) end))
+local editor = qt.QPlainTextEdit.new()
+local document = editor:document()
+local changed = false
+editor:connect_queued("text_changed", function() changed = true end)
+editor:set_plain_text("中文")
+assert(not changed)
+assert(document:character_count() == 3)
+document:set_modified(true)
+assert(document:is_modified())
+local clone = qt.QPlainTextEdit.new()
+clone:set_document(document)
+clone:document():set_modified(false)
+assert(not document:is_modified())
+local button = qt.QToolButton.new()
+button:set_icon(button:icon())
+button:set_shortcut(ustring("Ctrl+K"))
+assert(button:shortcut():equals("Ctrl+K"))
+)LUA"));
         checkSymbolTree(interactive, testPlugin);
         checkFileSystem(interactive);
         ScriptingConsole console;

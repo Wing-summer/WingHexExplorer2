@@ -233,6 +233,7 @@ set(UTILITY_SOURCES
     src/class/util/changedstringlist.h
     src/class/util/cryptographichash.cpp
     src/class/util/cryptographichash.h
+    src/class/util/environment.h
     src/class/util/qkeysequences.cpp
     src/class/util/qkeysequences.h
     src/class/util/requestgeneration.h
@@ -503,6 +504,7 @@ set(LUAU_RUNTIME_SOURCES
     src/luau/runtime/scriptmachine.cpp
     src/luau/runtime/scriptmachine.h
     src/luau/runtime/scriptmachinebindings.h
+    src/luau/textarguments.h
     src/luau/runtime/scriptmanager.cpp
     src/luau/runtime/scriptmanager.h
     src/luau/runtime/scriptrepository.cpp

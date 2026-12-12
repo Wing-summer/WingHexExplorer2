@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <QTextDocument>
 #include <QThread>
 #include <QVBoxLayout>
 
@@ -192,10 +193,17 @@ QString ScriptViewCreator::id() const { return m_id; }
 
 WingHex::WingEditorViewWidget *
 ScriptViewCreator::create(QWidget *parent) const {
+    return createView(parent, {});
+}
+
+WingHex::WingEditorViewWidget *
+ScriptViewCreator::createView(QWidget *parent,
+                              const QList<luabridge::LuaRef> &arguments) const {
     if (!m_runtime->active() || m_runtime->isPaused()) {
         return nullptr;
     }
-    const auto object = m_runtime->callObject(m_description, "create");
+    const auto object =
+        m_runtime->callObject(m_description, "create", arguments);
     if (!object.isTable()) {
         m_runtime->fail(QStringLiteral("View factory must return a table"));
         return nullptr;
@@ -355,6 +363,16 @@ ScriptView::ScriptView(QSharedPointer<const ScriptViewCreator> creator,
     : WingEditorViewWidget(creator.data(), parent),
       m_creator(std::move(creator)), m_runtime(std::move(runtime)),
       m_object(std::move(object)) {
+    const auto modifiedDocument =
+        m_runtime->field(m_object, "modified_document");
+    if (!modifiedDocument.isNil()) {
+        const auto document = decode<QTextDocument *>(modifiedDocument);
+        if (!document || !*document) {
+            throw std::runtime_error("Expected a Qt text document");
+        }
+        connect(*document, &QTextDocument::modificationChanged, this,
+                &ScriptView::savedStateChanged, Qt::QueuedConnection);
+    }
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(ScriptPluginValue::widget(
@@ -363,5 +381,5 @@ ScriptView::ScriptView(QSharedPointer<const ScriptViewCreator> creator,
 }
 
 WingHex::WingEditorViewWidget *ScriptView::clone() {
-    return m_creator->create(parentWidget());
+    return m_creator->createView(parentWidget(), {m_object});
 }

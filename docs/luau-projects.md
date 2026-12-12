@@ -15,8 +15,8 @@ A project is a `.wluaproj` JSON file whose parent directory is the project root.
 }
 ```
 
-`kind` 为 `script`、`plugin` 或 `device`，产物分别为 `.wscr`、`.wingplg`、`.wingdrv`。插件额外元数据（例如 `SDK`、`Dependencies`）保持现有 SDK 契约。入口缺省为大小写不敏感的 `main.luau`，显式路径按原始大小写解析。
-`kind` is `script`, `plugin` or `device`, producing `.wscr`, `.wingplg` or `.wingdrv`. Additional plugin metadata such as `SDK` and `Dependencies` keeps its existing SDK contract. The default entry is case-insensitive `main.luau`; explicit paths retain their normal case semantics.
+`kind` 为 `script`、`plugin` 或 `device`，产物分别为 `.wscr`、`.wingplg`、`.wingdrv`。插件项目可在「项目属性 → 依赖」中添加所需插件的 ID 和最低版本。最低版本留空表示接受任意版本，设置保存在 `.wluaproj` 的 `Dependencies` 字段。入口缺省为大小写不敏感的 `main.luau`，显式路径按原始大小写解析。
+`kind` is `script`, `plugin` or `device`, producing `.wscr`, `.wingplg` or `.wingdrv`. Use **Project properties → Dependencies** to enter each required plugin ID and its optional minimum version. The project stores these settings in the `.wluaproj` file’s `Dependencies` field. The default entry is case-insensitive `main.luau`; explicit paths retain their normal case semantics.
 
 ## 文件集合 / File inventory
 
@@ -49,8 +49,8 @@ Example.wscr
 └── samples/input/example.bin
 ```
 
-`bundle.json` 保存包标识及展示信息、类型、精确入口、`mode`（source/bytecode）、构建器生成的 `modules` 和资源文件清单 `resources`。未填写的可选字段会省略。只有源码包会记录非默认的编译选项。插件包保留 SDK、依赖等插件元数据。纯资源不会因扩展名获得执行资格。包不包含项目文件或第二份 manifest.json。旧脚本插件 ZIP 必须重新打包，原生插件格式不变。
-`bundle.json` contains the package identity and display metadata, kind, exact entry, `mode` (source/bytecode), generated `modules`, and resource inventory `resources`. Empty optional fields are omitted. Only source bundles record non-default compiler settings. Plugin bundles retain plugin metadata such as SDK and dependencies. Resource extensions grant no execution permission. There is no project descriptor or second manifest.json in the archive. Rebuild legacy script-plugin ZIP files; native-plugin formats are unchanged.
+`bundle.json` 保存包标识及展示信息、类型、精确入口、`mode`（source/bytecode）、构建器生成的 `modules` 和资源文件清单 `resources`。未填写的可选字段会省略。只有源码包会记录非默认的编译选项。构建器只复制受支持的项目字段，插件包还会复制依赖声明和宿主识别的展示字段。纯资源不会因扩展名获得执行资格。包不包含项目文件或第二份 manifest.json。缺少 `bundle.json` 的旧脚本插件 ZIP 必须重新打包，原生插件格式不变。
+`bundle.json` contains the package identity and display metadata, kind, exact entry, `mode` (source/bytecode), generated `modules`, and resource inventory `resources`. Empty optional fields are omitted. Only source bundles record non-default compiler settings. The builder copies only supported project fields. Plugin bundles also include dependency declarations and display fields recognized by the host. Resource extensions grant no execution permission. There is no project descriptor or second manifest.json in the archive. Rebuild legacy script-plugin ZIP files that lack `bundle.json`. Native plugins use their existing format.
 
 ## 构建与签名 / Building and signing
 

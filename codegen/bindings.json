@@ -8,7 +8,8 @@
           "*"
         ],
         "metamethods": {
-          "__tostring": "toStdString"
+          "__tostring": "toStdString",
+          "__concat": "toStdString"
         }
       },
       "QByteArray": {
@@ -36,6 +37,9 @@
   },
   "qt": {
     "namespace": "qt",
+    "objects": [
+      "QTextDocument"
+    ],
     "widgets": {
       "include": [
         "QVBoxLayout",
@@ -125,7 +129,10 @@
   },
   "lsp": {
     "server": "luau-lsp",
-    "syntax": "luau"
+    "syntax": "luau",
+    "type_aliases": {
+      "Text": "string | ustring"
+    }
   },
   "schema_version": 1,
   "project": {
@@ -875,6 +882,7 @@
       }
     },
     "enum_namespaces": {
+      "Qt": {},
       "QSsl": {
         "module": "network",
         "alias": "ssl"

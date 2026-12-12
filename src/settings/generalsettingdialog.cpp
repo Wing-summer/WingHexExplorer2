@@ -150,7 +150,7 @@ QIcon GeneralSettingDialog::categoryIcon() const {
 
 QString GeneralSettingDialog::name() const { return tr("General"); }
 
-QString GeneralSettingDialog::id() const { return QStringLiteral("General"); }
+QString GeneralSettingDialog::id() const { return PageId; }
 
 void GeneralSettingDialog::restore() {
     SettingManager::instance().reset(SettingManager::Setting::App);

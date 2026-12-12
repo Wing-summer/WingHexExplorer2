@@ -42,7 +42,7 @@ class CodegenTests(unittest.TestCase):
                 runtime = (output / (module + '.luau')).read_text()
                 self.assertIn(' :: api.Module', runtime)
                 for exported in re.findall(r'^export type (\w+)', entry['types'], re.M):
-                    self.assertIn(f'export type {exported} = api.{exported}', runtime)
+                    self.assertRegex(runtime, rf'(?m)^export type {exported}(?:<[^>]+>)? = api\.{exported}\b')
             self.assertIn('MIT', (output / 'mcp/LICENSE').read_text())
             self.assertNotIn('ash/init.d.luau', managed)
 

@@ -19,6 +19,7 @@
 #define SETTINGDIALOG_H
 
 #include <QAbstractButton>
+#include <QAnyStringView>
 #include <QPixmap>
 
 #include "WingPlugin/settingpage.h"
@@ -48,7 +49,7 @@ public:
     void build();
     void showConfig(int index = -1);
     void showConfig(WingHex::SettingPage *page);
-    void showConfig(const QString &id);
+    void showConfig(QAnyStringView id);
 
 public slots:
     QByteArray saveLayout();

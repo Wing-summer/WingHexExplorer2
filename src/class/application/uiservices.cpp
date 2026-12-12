@@ -44,6 +44,13 @@ void initializeUiServices(bool scripting) {
     }
 }
 
+void addScriptEditorSettingsPages(SettingDialog *dialog) {
+    Q_ASSERT(dialog);
+    dialog->addPage(new QEditConfig(false, dialog));
+    dialog->addPage(new QEditConfig(true, dialog));
+    dialog->addPage(new LspSettingDialog(dialog));
+}
+
 SettingDialog *createScriptSettingsDialog(QWidget *parent) {
     auto &set = SettingManager::instance();
     // script settings
@@ -52,9 +59,7 @@ SettingDialog *createScriptSettingsDialog(QWidget *parent) {
             ThemeManager::StandardIcon::ScriptSettings),
         QCoreApplication::translate("MainWindow", "Scripting environment"),
         parent);
-    dialog->addPage(new QEditConfig(false, dialog));
-    dialog->addPage(new QEditConfig(true, dialog));
-    dialog->addPage(new LspSettingDialog(dialog));
+    addScriptEditorSettingsPages(dialog);
     dialog->build();
 
     const auto ge = set.settingsScriptLayout();

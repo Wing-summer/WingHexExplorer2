@@ -342,7 +342,11 @@ int runRegistrationTest() {
         std::cerr << "Qt widgets were eagerly registered\n";
         return 1;
     }
-    bindings::bind_public_reader(L, qtluau::NativeCallbacks_0_reader{});
+    qtluau::NativeCallbacks_0_reader readerCallbacks;
+    readerCallbacks.readString = [](qsizetype, const QString &, lua_State *) {
+        return QStringLiteral("42");
+    };
+    bindings::bind_public_reader(L, readerCallbacks);
     bindings::bind_public_ctl(L, qtluau::NativeCallbacks_0_ctl{});
     bindings::bind_public_log(L, qtluau::NativeCallbacks_0_log{});
     bindings::bind_toast_toast(L, qtluau::NativeCallbacks_0_toast{});
@@ -451,36 +455,61 @@ assert(not service.exists_service_host("missing"))
 assert(service.existsServiceHost == nil)
 assert(qt.QString == ustring and qt.QByteArray == bytearray)
 assert(qt.QString("text"):to_std_string() == "text")
+local plain = qt.QPlainTextEdit.new()
+plain:set_plain_text("中文😀")
+assert(plain:to_plain_text():equals("中文😀"))
+local text_changed = false
+plain:connect(ustring("text_changed"), function() text_changed = true end)
+plain:set_plain_text(ustring("其他😀"))
+assert(text_changed)
+assert(plain:set_property(ustring("objectName"), ustring("编辑器")))
+assert(plain:property(ustring("objectName")) == "编辑器")
+assert(plain:to_plain_text():equals(ustring("其他😀")))
+assert(not plain:to_plain_text():equals("其他"))
+assert(ustring("a\0😀"):equals("a\0😀"))
+assert(not ustring("a\0😀"):equals("a\0😎"))
+assert(not ustring("A"):equals("a"))
+assert(plain:to_plain_text():to_bytearray():to_hex() == "e585b6e4bb96f09f9880")
 assert(bytearray.new("data"):to_std_string() == "data")
 assert(variant.new({value = 42}):to_value().value == 42)
+assert(variant.new(42, ustring("int")):to_value() == 42)
+local form = qt.load_ui_widget_xml(ustring([[<ui version="4.0">
+    <class>Form</class>
+    <widget class="QWidget" name="Form">
+        <widget class="QLabel" name="中文标签"/>
+    </widget>
+</ui>]]))
+assert(form:find_child_widget(ustring("中文标签")):object_name():equals("中文标签"))
 assert(not pcall(qt.QDialog))
 local dialog = qt.QDialog.new()
 dialog:set_window_title("dialog")
 local window = qt.QMainWindow.new()
 local menu = window:menu_bar()
 menu:set_object_name("menu")
-assert(window:menu_widget():object_name() == "menu")
+assert(window:menu_widget():object_name():to_utf8() == "menu")
 local central = qt.QWidget.new()
 central:set_object_name("central")
 window:set_central_widget(central)
-assert(window:central_widget():object_name() == "central")
+assert(window:central_widget():object_name():to_utf8() == "central")
 local taken = window:take_central_widget()
-assert(taken:object_name() == "central")
+assert(taken:object_name():to_utf8() == "central")
 central = nil
 _test_gc()
-assert(taken:object_name() == "central")
+assert(taken:object_name():to_utf8() == "central")
 window:set_central_widget(taken)
-assert(window:central_widget():object_name() == "central")
+assert(window:central_widget():object_name():to_utf8() == "central")
 local mime = qt.QMimeData.new()
-mime:set_data("application/x-wing-test", "a\0b")
+mime:set_data(ustring("application/x-wing-test"), "a\0b")
+assert(not pcall(function() mime:set_data("application/x-wing-test", ustring("text")) end))
 qt.QClipboard.set_mime_data(mime)
 local mime_view = qt.QClipboard.mime_data()
 assert(mime_view:data("application/x-wing-test") == "a\0b")
 assert(not pcall(function() mime_view:set_data("application/x-wing-test", "changed") end))
 assert(ustring("text"):to_std_string() == "text")
+assert(reader.read_string(0):equals("42"))
 qt.QClipboard.set_text("text")
 local subtype = ustring("plain")
-assert(qt.QClipboard.text(subtype) == "text")
+assert(qt.QClipboard.text(subtype):to_utf8() == "text")
 local image = qt.QImage.new(2, 3, qt.QImage.Format.Format_ARGB32)
 image:fill(color.new(4, 5, 6))
 qt.QClipboard.set_image(image)
@@ -592,7 +621,7 @@ assert(qt.QMessageBox.warning("title", "text") == qt.QMessageBox.StandardButton.
             L, QStringLiteral(R"LUA(
 local qt = require("@qt")
 local text, ok = qt.QInputDialog.get_text("title", "label")
-assert(ok and text == "  中文 😀  ")
+assert(ok and text:to_utf8() == "  中文 😀  ")
 )LUA"),
             [](QInputDialog *dialog) {
                 dialog->setTextValue(QString::fromUtf8("  中文 😀  "));
@@ -613,7 +642,7 @@ assert(not ok and value == 42)
             L, QStringLiteral(R"LUA(
 local qt = require("@qt")
 local path, selected_filter = qt.QFileDialog.get_open_file_name("title", "", "Text (*.txt)", qt.QFileDialog.Option.DontUseNativeDialog)
-assert(path == "" and typeof(selected_filter) == "string")
+assert(path:is_empty() and type(selected_filter) == "userdata")
 )LUA"),
             [](QFileDialog *dialog) { dialog->reject(); });
     }

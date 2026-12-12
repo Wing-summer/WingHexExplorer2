@@ -45,7 +45,7 @@
     {
       "name": "retranslate",
       "arguments": [
-        "text: string | ustring"
+        "text: ustring"
       ],
       "returns": "string | ustring",
       "required": false,
@@ -204,7 +204,7 @@
     {
       "name": "on_open_file",
       "arguments": [
-        "path: string | ustring"
+        "path: ustring"
       ],
       "returns": "WingDeviceObject?",
       "required": true,

@@ -19,6 +19,7 @@
 #define SCRIPTSETTINGDIALOG_H
 
 #include <QListWidgetItem>
+#include <QString>
 #include <QWidget>
 
 #include "WingPlugin/settingpage.h"
@@ -31,6 +32,8 @@ class ScriptSettingDialog : public WingHex::SettingPage {
     Q_OBJECT
 
 public:
+    static constexpr QLatin1StringView PageId{"Script"};
+
     explicit ScriptSettingDialog(QWidget *parent = nullptr);
     virtual ~ScriptSettingDialog() override;
 
@@ -41,6 +44,7 @@ private:
     Ui::ScriptSettingDialog *ui;
 
     void loadData();
+    void updateOptionAvailability();
     void saveCategories();
     void clearConsoleHistory();
     void updateCategoryDetails(QListWidgetItem *item);

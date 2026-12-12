@@ -19,7 +19,9 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 #include <QByteArrayView>
@@ -38,6 +40,7 @@
 #include "Luau/BuiltinDefinitions.h"
 #include "Luau/Cancellation.h"
 #include "Luau/Config.h"
+#include "Luau/ConstraintSolver.h"
 #include "Luau/FileResolver.h"
 #include "Luau/FragmentAutocomplete.h"
 #include "Luau/LuauConfig.h"
@@ -48,6 +51,7 @@
 #include "Luau/TimeTrace.h"
 #include "Luau/ToString.h"
 #include "Luau/TxnLog.h"
+#include "Luau/TypeChecker2.h"
 #include "Luau/TypeFunctionRuntime.h"
 #include "Luau/TypeUtils.h"
 #include "Luau/UnifierSharedState.h"
@@ -59,6 +63,7 @@
 #include "luau/luaumoduleresolver.h"
 #include "luau/runtime/scriptfile.h"
 #include "luau/runtime/scriptrepository.h"
+#include "luau/textarguments.h"
 #include "semantictokensvisitor.h"
 #include "typehelpers.h"
 
@@ -3631,6 +3636,136 @@ std::optional<QString> LuauLanguageServer::getDocumentationForAstNode(
     return std::nullopt;
 }
 
+namespace {
+// Luau derives format argument types from the literal format string. Feed its
+// checker the same UTF-8 argument types as the VM, retaining its diagnostics.
+class TextFormatChecker final : public Luau::MagicFunction {
+public:
+    TextFormatChecker(std::shared_ptr<Luau::MagicFunction> original,
+                      Luau::TypeId text)
+        : m_original(std::move(original)), m_text(Luau::follow(text)) {}
+
+    bool infer(const Luau::MagicFunctionCallContext &context) override {
+        auto call = context;
+        call.arguments = converted(context.arguments, *context.solver->arena,
+                                   context.solver->builtinTypes->stringType);
+        return m_original->infer(call);
+    }
+
+    bool
+    typeCheck(const Luau::MagicFunctionTypeCheckContext &context) override {
+        auto call = context;
+        call.arguments = converted(context.arguments,
+                                   *context.typechecker->module->internalTypes,
+                                   context.builtinTypes->stringType);
+        return m_original->typeCheck(call);
+    }
+
+    std::optional<Luau::WithPredicate<Luau::TypePackId>>
+    handleOldSolver(Luau::TypeChecker &checker, const Luau::ScopePtr &scope,
+                    const Luau::AstExprCall &call,
+                    Luau::WithPredicate<Luau::TypePackId> arguments) override {
+        return m_original->handleOldSolver(checker, scope, call,
+                                           std::move(arguments));
+    }
+
+private:
+    Luau::TypePackId converted(Luau::TypePackId arguments,
+                               Luau::TypeArena &arena,
+                               Luau::TypeId stringType) const {
+        auto [types, tail] = Luau::flatten(arguments);
+        bool changed = false;
+        for (auto &type : types) {
+            const auto resolved = Luau::follow(type);
+            const auto *options = Luau::get<Luau::UnionType>(resolved);
+            if (resolved == m_text ||
+                (options &&
+                 std::all_of(Luau::begin(options), Luau::end(options),
+                             [this](Luau::TypeId option) {
+                                 return Luau::follow(option) == m_text ||
+                                        Luau::isString(option);
+                             }))) {
+                type = stringType;
+                changed = true;
+            }
+        }
+        return changed ? arena.addTypePack(std::move(types), tail) : arguments;
+    }
+
+    std::shared_ptr<Luau::MagicFunction> m_original;
+    Luau::TypeId m_text;
+};
+} // namespace
+
+static Luau::TypeId withTextArguments(Luau::GlobalTypes &globals,
+                                      Luau::TypeId type, Luau::TypeId text,
+                                      const TextArguments &spec) {
+    const auto *function = Luau::get<Luau::FunctionType>(Luau::follow(type));
+    if (!function) {
+        return type;
+    }
+    const auto *arguments =
+        Luau::get<Luau::TypePack>(Luau::follow(function->argTypes));
+    if (!arguments) {
+        return type;
+    }
+    auto accepted = *arguments;
+    for (int i = spec.first;
+         i <= int(accepted.head.size()) && (!spec.last || i <= spec.last);
+         ++i) {
+        auto &argument = accepted.head[i - 1];
+        if (Luau::get<Luau::GenericType>(Luau::follow(argument))) {
+            continue;
+        }
+        argument =
+            globals.globalTypes.addType(Luau::UnionType{{argument, text}});
+    }
+    auto adapted = *function;
+    if (!spec.last && adapted.magic) {
+        adapted.magic =
+            std::make_shared<TextFormatChecker>(adapted.magic, text);
+    }
+    adapted.argTypes = globals.globalTypes.addTypePack(std::move(accepted));
+    return globals.globalTypes.addType(std::move(adapted));
+}
+
+static void registerTextArguments(Luau::GlobalTypes &globals) {
+    auto &scope = *globals.globalScope;
+    const auto text = scope.lookupType("ustring");
+    if (!text) {
+        return;
+    }
+    // The original library tables may belong to Luau's frozen builtin arena.
+    std::unordered_map<std::string, Luau::TableType *> libraries;
+    for (const auto &spec : BuiltinTextArguments) {
+        auto *binding = Luau::tryGetGlobalBindingRef(
+            globals, spec.library ? spec.library : spec.function);
+        if (!binding) {
+            continue;
+        }
+        auto &type = binding->typeId;
+        if (!spec.library) {
+            type = withTextArguments(globals, type, text->type, spec);
+            continue;
+        }
+        auto &table = libraries[spec.library];
+        if (!table) {
+            const auto *original =
+                Luau::get<Luau::TableType>(Luau::follow(type));
+            if (!original) {
+                continue;
+            }
+            type = globals.globalTypes.addType(Luau::TableType(*original));
+            table = Luau::getMutable<Luau::TableType>(type);
+        }
+        const auto property = table->props.find(spec.function);
+        if (property != table->props.end() && property->second.readTy) {
+            property->second.setType(withTextArguments(
+                globals, *property->second.readTy, text->type, spec));
+        }
+    }
+}
+
 void LuauLanguageServer::registerTypes() {
     Luau::registerBuiltinGlobals(m_frontend, m_frontend.globals);
 
@@ -3658,6 +3793,7 @@ void LuauLanguageServer::registerTypes() {
     for (const auto &entry : definitionsFilesToProcess) {
         loadDefinitionsFromFile(entry.second, DefinitionOrigin::Host);
     }
+    registerTextArguments(m_frontend.globals);
     // Plugin declarations depend on host types and keep registration order.
     loadPluginDefinitions(m_pluginDefinitionFiles);
 

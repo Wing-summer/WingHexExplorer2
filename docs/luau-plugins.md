@@ -2,9 +2,9 @@
 
 ## 包和入口 / Packages and entry points
 
-普通插件放在应用或用户数据目录的 `plugin/*.wingplg`，设备插件放在 `devdrv/*.wingdrv`。脚本包与原生插件使用相同扩展名；宿主读取文件开头的 ZIP `PK` 魔数分流：ZIP 走脚本包校验和对应 SDK 适配器，其余文件走原生 QPluginLoader。带 `PK` 魔数但损坏或不满足包协议的文件直接拒绝，不重试原生加载。插件须在插件设置中启用；证书检查、SDK 版本、PUID 和依赖规则与原生插件共用。
+普通插件放在应用或用户数据目录的 `plugin/*.wingplg`，设备插件放在 `devdrv/*.wingdrv`。脚本包与原生插件使用相同扩展名；宿主读取文件开头的 ZIP `PK` 魔数分流：ZIP 走脚本包校验和对应 SDK 适配器，其余文件走原生 QPluginLoader。带 `PK` 魔数但损坏或不满足包协议的文件直接拒绝，不重试原生加载。插件须在插件设置中启用；宿主检查脚本插件的 PUID 和依赖。原生插件继续校验声明的 SDK 版本及适用的证书。
 
-Ordinary packages use `plugin/*.wingplg`; device packages use `devdrv/*.wingdrv`, under the application or user data directory. Script and native plugins share these extensions. A leading ZIP `PK` signature selects script-package validation and the corresponding SDK adapter; other files use native QPluginLoader. A damaged or invalid package with a `PK` signature is rejected without retrying as a native plugin. Enable their IDs in plugin settings. Native and script plugins share certificate, SDK, identity and dependency checks.
+Ordinary packages use `plugin/*.wingplg`; device packages use `devdrv/*.wingdrv`, under the application or user data directory. Script and native plugins share these extensions. A leading ZIP `PK` signature selects script-package validation and the corresponding SDK adapter; other files use native QPluginLoader. A damaged or invalid package with a `PK` signature is rejected without retrying as a native plugin. Enable their IDs in plugin settings. The host validates script plugin IDs and dependencies. Native plugins are checked against their declared SDK version and any applicable certificate requirements.
 
 脚本插件使用统一 bundle 格式：根目录 `bundle.json` 指定精确入口和可执行模块清单，资源保留项目相对路径。项目描述、源码／字节码打包、资源、证书和完整目录结构见 [Luau 项目与 bundle](luau-projects.md)。
 Script plugins use the common bundle format: root `bundle.json` declares the exact entry and executable modules; resources keep project-relative paths. See [Luau projects and bundles](luau-projects.md) for the full format, resource and certificate rules.
@@ -67,7 +67,28 @@ Create UI objects through WingLuauQt. Registration callbacks use these descripti
 - `registered_dock_widgets`: `{id, name, widget, area}` 的列表 / a list of dock descriptions.
 - `registered_hex_context_menu`: QMenu 或 nil / a QMenu or nil.
 - `registered_setting_pages` 返回设置页描述列表。可选的 `icon` 提供页面图标，`show_in_ribbon = true` 在 Ribbon 设置入口中显示该页。页面支持 `restore`、`discard`、`contain_unsaved_changes` 和 `highlight_unsaved_change`。 / Returns setting-page descriptions. Optional `icon` supplies the page icon, and `show_in_ribbon = true` includes the page in the Ribbon settings menu. The same restore, discard, dirty-state, and highlight callbacks apply.
-- `registered_editor_view_widgets`: `{id, name, create, icon?}` 的列表；`create(self)` 返回 `{widget, load_state, save_state, has_unsaved_state, set_saved, toggled, on_closing, on_work_space_notify}` / factories returning a fresh view state and widget.
+- `registered_editor_view_widgets` 返回 `{id, name, create, icon?}` 列表。`create(self, source?)` 返回新视图状态 `{widget, modified_document?, load_state?, save_state?, has_unsaved_state?, set_saved?, toggled?, on_closing?, on_work_space_notify?}`。克隆时 `source` 是原视图状态，可用于共享文本等数据。设置 `modified_document` 后，宿主在该 QTextDocument 的修改状态改变时刷新编辑器的未保存标记。
+- `registered_editor_view_widgets` returns a list of `{id, name, create, icon?}`. `create(self, source?)` returns a fresh view state with the fields above. When cloning, `source` is the original view state and can supply shared data such as a text document. Set `modified_document` to refresh the editor's unsaved marker when that QTextDocument's modification state changes.
+
+从 `qt.Qt` 按枚举类型选取 Qt 常量。用 `bit32.bor` 组合标志。
+文本编辑器的 `document()` 返回 `QTextDocument`，可直接读取和更新修改状态。
+
+Select Qt constants by enum type under `qt.Qt`. Combine flags with `bit32.bor`.
+A text editor’s `document()` returns a `QTextDocument` with methods for reading
+and updating its modification state.
+
+```luau
+local qt = require("@b/qt")
+local align = qt.Qt.AlignmentFlag
+local label = qt.QLabel.new()
+label:set_alignment(bit32.bor(align.AlignRight, align.AlignVCenter))
+
+local editor = qt.QPlainTextEdit.new()
+local document = editor:document()
+if document:is_modified() then
+    print(document:character_count())
+end
+```
 
 使用 `@s/ribbon` 创建标签页、按钮组和按钮。内置分类使用 `ribbon.Category`，自定义分类提供稳定 ID 和显示名称。按钮选项支持标准图标、tooltip 和快捷键。创建按钮需要 GUI。
 
@@ -90,6 +111,10 @@ end
 使用 `@s/dock` 的 `create_dock_widget(id, label, widget, area)` 创建停靠窗口描述，也可省略 `label`。使用 `dock.Area` 选择位置。`@s/url` 提供 `file_url`、`device_url` 和 `workspace_url`，返回可直接传给宿主 API 的 `QUrl`。
 
 Use `@s/dock` to create dock descriptions with `create_dock_widget(id, label, widget, area)`. The label is optional. Use `dock.Area` to choose a location. The `@s/url` functions `file_url`, `device_url`, and `workspace_url` return `QUrl` values for host APIs.
+
+使用 `@s/editorview` 的 `create_editor_view_widget(id, name, create, icon?)` 创建编辑器视图工厂，在 `registered_editor_view_widgets` 中返回工厂列表。
+
+Use `create_editor_view_widget(id, name, create, icon?)` from `@s/editorview` to create a factory and return it in the `registered_editor_view_widgets` list.
 
 绘制回调得到作用域受限的 PaintContext 和借用控件，提供 draw_text、draw_line、fill_rect、set_pen；PaintContext 在回调结束后失效。不得复用同一 QWidget 作为多个编辑器视图的内容。
 

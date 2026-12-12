@@ -8,7 +8,7 @@ local env = require("@s/env")
 local I18n = {}
 
 local function normalize(locale)
-    assert(type(locale) == "string", "Expected a locale string")
+    if type(locale) ~= "string" then locale = locale:to_utf8() end
     return string.lower(string.gsub(locale, "_", "-"))
 end
 
@@ -35,6 +35,7 @@ function I18n.create(catalog, locale)
     end
 
     return function(source, ...)
+        if type(source) ~= "string" then source = source:to_utf8() end
         local text = source
         for _, dictionary in fallbacks do
             local translation = dictionary[source]

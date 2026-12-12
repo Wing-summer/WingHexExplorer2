@@ -961,8 +961,8 @@
     </message>
     <message>
         <location filename="../../src/settings/editorsettingdialog.cpp" line="+81"/>
-        <source>Editor</source>
-        <translation>編輯器</translation>
+        <source>Hex editing</source>
+        <translation>Hex 編輯</translation>
     </message>
 </context>
 <context>
@@ -2869,21 +2869,11 @@
     </message>
     <message>
         <location line="+3"/>
-        <source>Configure the application, hex editor, plugins, and script permissions</source>
-        <translation>設定應用程式、十六進位編輯器、外掛程式及指令碼執行權限</translation>
+        <source>Configure hex editing, scripting, plugins, and appearance</source>
+        <translation>設定 Hex 編輯、指令稿、外掛和外觀</translation>
     </message>
     <message>
-        <location line="+6"/>
-        <source>Scripting</source>
-        <translation>指令碼環境</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Configure the script editor, console, and Luau tools</source>
-        <translation>設定指令碼編輯器、主控台及 Luau 工具</translation>
-    </message>
-    <message>
-        <location line="+116"/>
+        <location line="+123"/>
         <source>Application settings</source>
         <translation>應用設定</translation>
     </message>
@@ -3464,13 +3454,13 @@ Details: %1</source>
     </message>
     <message>
         <location line="+24"/>
-        <source>Enable plugins</source>
-        <translation>啟用外部插件</translation>
+        <source>Enable plugin system</source>
+        <translation>啟用外掛系統</translation>
     </message>
     <message>
         <location line="+7"/>
-        <source>Enable plugins when running as root</source>
-        <translation>在管理員許可權啟動插件</translation>
+        <source>Enable plugins as admin</source>
+        <translation>管理員模式下啟用外掛</translation>
     </message>
     <message>
         <location line="+21"/>
@@ -3632,6 +3622,11 @@ Details: %1</source>
     </message>
     <message>
         <location line="+8"/>
+        <source>The current settings or policy block this development plugin.</source>
+        <translation>目前的設定或原則禁止載入此外掛開發專案。</translation>
+    </message>
+    <message>
+        <location line="+7"/>
         <source>Invalid plugin metadata or a plugin with this ID is already loaded.</source>
         <translation>外掛中繼資料無效，或相同 ID 的外掛已載入。</translation>
     </message>
@@ -3987,28 +3982,12 @@ Details: %1</source>
         <translation>顯式指令碼</translation>
     </message>
     <message>
-        <location line="+356"/>
-        <location line="+10"/>
-        <source>Additional plugin metadata (JSON)</source>
-        <translation>附加外掛後設資料（JSON）</translation>
-    </message>
-    <message>
-        <location line="-16"/>
-        <source>Plugin metadata</source>
-        <translation>外掛中繼資料</translation>
-    </message>
-    <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-156"/>
-        <source>Additional metadata must be a JSON object.</source>
-        <translation>附加後設資料必須是 JSON 物件。</translation>
-    </message>
-    <message>
-        <location line="+17"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-139"/>
         <source>Project ID and name are required.</source>
         <translation>必須填寫專案識別符號和名稱。</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="-384"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="-34"/>
         <source>Search project scripts</source>
         <translation>搜尋專案指令碼</translation>
     </message>
@@ -4031,6 +4010,47 @@ Details: %1</source>
         <location line="+12"/>
         <source>Last modified: %1</source>
         <translation>上次修改時間：%1</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="468"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="474"/>
+        <source>Dependencies</source>
+        <translation>相依性</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="481"/>
+        <source>Plugin ID</source>
+        <translation>外掛 ID</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="486"/>
+        <source>Minimum version</source>
+        <translation>最低版本</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="494"/>
+        <source>Leave the minimum version blank to accept any version</source>
+        <translation>最低版本留空表示接受任何版本</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="506"/>
+        <source>Add dependency</source>
+        <translation>新增相依項目</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="679"/>
+        <source>Fix the highlighted dependency fields before saving</source>
+        <translation>請修正標示的相依項目後再儲存</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="321"/>
+        <source>Enter a valid plugin ID</source>
+        <translation>請輸入有效的外掛 ID</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="322"/>
+        <source>Enter a numeric version such as 1.2.0</source>
+        <translation>請輸入數字版本，例如 1.2.0</translation>
     </message>
 </context>
 <context>
@@ -4144,19 +4164,19 @@ Details: %1</source>
         <translation>空格縮進</translation>
     </message>
     <message>
-        <location line="-151"/>
-        <source>Console</source>
-        <translation>控制台</translation>
+        <location line="-14"/>
+        <source>Script console</source>
+        <translation>指令稿主控台</translation>
     </message>
     <message>
-        <location line="+152"/>
+        <location line="-12"/>
         <source>Tabs</source>
         <translation>定位字元縮進</translation>
     </message>
     <message>
-        <location line="-148"/>
-        <source>Edit</source>
-        <translation>編輯</translation>
+        <location line="+9"/>
+        <source>Script editing</source>
+        <translation>指令稿編輯</translation>
     </message>
 </context>
 <context>
@@ -4746,8 +4766,8 @@ Details: %1</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>User scripts cannot run as root under the current security policy.</source>
-        <translation>由於限制策略，無法在 Root 模式下運行用戶腳本！</translation>
+        <source>The current policy blocks user scripts when running with administrator privileges.</source>
+        <translation>目前的原則禁止以管理員權限執行使用者指令稿。</translation>
     </message>
     <message>
         <location line="+103"/>
@@ -5069,8 +5089,8 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+7"/>
-        <source>Allow user scripts as root</source>
-        <translation>以 root 執行時允許使用者指令稿</translation>
+        <source>Allow user scripts as admin</source>
+        <translation>管理員模式下允許使用者指令稿</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -5370,12 +5390,11 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+127"/>
         <source>Editor</source>
         <translation>編輯器</translation>
     </message>
     <message>
-        <location line="-124"/>
+        <location line="+3"/>
         <source>Tools</source>
         <translation>工具</translation>
     </message>

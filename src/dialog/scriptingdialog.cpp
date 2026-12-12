@@ -80,6 +80,8 @@
 #include "model/idbwatchmodel.h"
 #include "renamesymboldialog.h"
 #include "scriptprojectdialog.h"
+#include "settings/lspsettingdialog.h"
+#include "settings/qeditconfig.h"
 #include "utilities.h"
 
 constexpr auto EMPTY_FUNC = [] {};
@@ -113,10 +115,8 @@ openScriptEditors(const QList<ScriptEditor *> &editors,
 }
 } // namespace
 
-ScriptingDialog::ScriptingDialog(SettingDialog *setdlg,
-                                 CloseBehavior closeBehavior, QWidget *parent)
-    : FramelessMainWindow(parent), m_closeBehavior(closeBehavior),
-      m_setdialog(setdlg) {
+ScriptingDialog::ScriptingDialog(CloseBehavior closeBehavior, QWidget *parent)
+    : FramelessMainWindow(parent), m_closeBehavior(closeBehavior) {
     this->setUpdatesEnabled(false);
 
     m_projectActions.reserve(4);
@@ -386,9 +386,9 @@ RibbonTabContent *ScriptingDialog::buildFilePage(RibbonTabContent *tab) {
                             shortcuts.keySequence(QKeySequences::Key::SAVE_AS));
         m_tbtneditors[ToolButtonIndex::SAVEAS_ACTION] = a;
         m_editStateWidgets << a;
-        addPannelAction(pannel,
-                        theme.standardIcon(ThemeManager::StandardIcon::SaveAll),
-                        tr("Save all"), &ScriptingDialog::on_saveall);
+        a = addPannelAction(
+            pannel, theme.standardIcon(ThemeManager::StandardIcon::SaveAll),
+            tr("Save all"), &ScriptingDialog::on_saveall);
         m_editStateWidgets << a;
     }
     return tab;
@@ -588,14 +588,15 @@ RibbonTabContent *ScriptingDialog::buildSettingPage(RibbonTabContent *tab) {
     auto pannel = tab->addGroup(tr("Settings"));
 
     addPannelAction(
-        pannel, ThemeManager::StandardIcon::File, tr("Editor"),
-        [this] { m_setdialog->showConfig(QStringLiteral("Edit")); });
+        pannel, ThemeManager::StandardIcon::File,
+        QEditConfig::editorPageTitle(),
+        [this] { Q_EMIT sigOnSettingsRequested(QEditConfig::EditorPageId); });
     addPannelAction(
         pannel, ThemeManager::StandardIcon::Console, tr("Console"),
-        [this] { m_setdialog->showConfig(QStringLiteral("Console")); });
+        [this] { Q_EMIT sigOnSettingsRequested(QEditConfig::ConsolePageId); });
     addPannelAction(
         pannel, ThemeManager::StandardIcon::Luau, QStringLiteral("Luau"),
-        [this] { m_setdialog->showConfig(QStringLiteral("Luau")); });
+        [this] { Q_EMIT sigOnSettingsRequested(LspSettingDialog::PageId); });
     return tab;
 }
 

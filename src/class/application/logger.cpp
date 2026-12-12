@@ -56,15 +56,7 @@ Logger::Logger(QObject *parent)
         m_stream->setDevice(m_file.get());
     }
 
-    if (qEnvironmentVariableBool("WINGHEX_DEBUG", false)) {
-        setLogLevel(Level::q4DEBUG);
-    } else {
-#ifdef QT_DEBUG
-        setLogLevel(Level::q4DEBUG);
-#else
-        setLogLevel(Level::q3INFO);
-#endif
-    }
+    setLogLevel(defaultLevel());
 }
 
 Logger::~Logger() {
@@ -132,7 +124,9 @@ void Logger::critical(const QString &message) {
     }
 }
 
-void Logger::setLogLevel(Level level) { m_level = level; }
+void Logger::setLogLevel(Level level) {
+    m_level = SettingManager::isLogLevelForced() ? Level::q4DEBUG : level;
+}
 
 QString Logger::getString(Level level) {
     switch (level) {

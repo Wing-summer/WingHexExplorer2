@@ -18,6 +18,8 @@
 #ifndef DIFFSETTINGDIALOG_H
 #define DIFFSETTINGDIALOG_H
 
+#include <QString>
+
 #include "WingPlugin/settingpage.h"
 
 namespace Ui {
@@ -28,6 +30,10 @@ class DiffSettingDialog final : public WingHex::SettingPage {
     Q_OBJECT
 
 public:
+    static constexpr QLatin1StringView PageId{"Diff"};
+
+    static QString pageTitle();
+
     explicit DiffSettingDialog(QWidget *parent = nullptr);
 
 public:

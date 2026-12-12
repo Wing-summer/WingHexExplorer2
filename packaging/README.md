@@ -24,13 +24,13 @@ python packaging/release.py package linux-x86_64 v2.3.9-rc1 --backend archive
 
 本地运行需要已安装 WingSetup 的 Python 环境和相应平台工具。单个目标的 CMake
 输出、暂存树和包分别位于 `build/packaging/<矩阵任务>/build`、`stage` 和 `dist`。
-标签构建会生成固定版本的 AUR 配方归档，里面有 `PKGBUILD` 和 `.SRCINFO`，随 GitHub 和 Gitee
-发行版提供。管理脚本可从 Actions 的 `installation-recipes` 下载。macOS 软件包采用临时签名，未公证。
+标签构建会生成固定版本的 AUR 配方归档，里面有 `PKGBUILD` 和 `.SRCINFO`，可从 GitHub 发行页下载。
+管理脚本可从 Actions 的 `installation-recipes` 下载。macOS 软件包采用临时签名，未公证。
 
 Local builds require WingSetup and the platform tools. Each matrix job stores the
 CMake output, staging trees and packages in `build/packaging/<job>/build`, `stage`
 and `dist`. The GitHub draft contains the verified packages and checksums.
-Tagged builds include a fixed-version AUR recipe archive with `PKGBUILD` and `.SRCINFO` on GitHub and Gitee.
+Tagged builds include a fixed-version AUR recipe archive with `PKGBUILD` and `.SRCINFO` on GitHub.
 The management scripts are in the `installation-recipes` Actions artifact.
 macOS packages are ad-hoc signed and have no notarization ticket.
 
@@ -116,7 +116,7 @@ retains `build/configure.log` on CMake configuration failures.
 | 文件 / File | 用途 / Purpose |
 | --- | --- |
 | [`matrix.json`](matrix.json) | 声明发布目标、运行器、架构、Qt SDK 和包格式。 / Declares release targets, runners, architectures, Qt SDKs, and package formats. |
-| [`release.py`](release.py) | 提供本地和 CI 入口。读取矩阵，调用 CMake 和 WingSetup，校验各任务的产物清单及 SHA-256，并筛选 Gitee 附件。 / Provides the local and CI entry point. Reads the matrix, calls CMake and WingSetup, verifies each job’s manifest and SHA-256 hashes, and selects Gitee attachments. |
+| [`release.py`](release.py) | 提供本地和 CI 入口。读取矩阵，调用 CMake 和 WingSetup，校验各任务的产物清单及 SHA-256。 / Provides the local and CI entry point. Reads the matrix, calls CMake and WingSetup, and verifies each job’s manifest and SHA-256 hashes. |
 | [`build.py`](build.py) | 通过 WingSetup Hook 将 CMake 安装结果整理成各平台的包内目录，并补齐语言、脚本、文档、图标和运行依赖。也负责生成 Windows 便携包的相对路径快捷方式。 / Uses WingSetup hooks to arrange CMake’s installed files, stage runtime assets, and generate relative shortcuts for the Windows portable ZIP. |
 | [`appimagetool.sh`](appimagetool.sh) | 在 AppImage 输出目录调用 appimagetool，让更新索引与镜像保存在同一目录。 / Runs appimagetool in the output directory so it writes the update index beside the image. |
 | [`qt_sdk.py`](qt_sdk.py) | 查询当前 Qt SDK，安装 Windows x64 SDK 和绑定生成所需的 QDoc 索引。 / Queries the selected Qt SDK and installs the Windows x64 SDK and QDoc indexes for binding generation. |
@@ -134,7 +134,7 @@ retains `build/configure.log` on CMake configuration failures.
 | [`github-draft.sh`](github-draft.sh) | 创建或续传 GitHub Release 草稿，核对同名附件的摘要并上传缺失附件。 / Creates or resumes a GitHub Release draft, checks hashes for existing attachments, and uploads missing files. |
 | [`release-notes.md`](release-notes.md) | 新建 GitHub 草稿时使用的中英双语模板。`{{SHA256SUMS}}` 将校验和转成 Markdown 表格，`SHA256SUMS.txt` 留在构建产物中供流水线校验。 / Bilingual template for new GitHub drafts. `{{SHA256SUMS}}` renders the checksums as a Markdown table. `SHA256SUMS.txt` stays in the build artifacts for workflow verification. |
 | [`gitee-notes.md`](gitee-notes.md) | Gitee 的中文发行模板，自动生成 Gitee 上的版本比较链接。 / Chinese release template for Gitee, with a comparison link on Gitee. |
-| [`gitee_publish.py`](gitee_publish.py) | 使用独立说明在 Gitee 发布版本，并同步选定的 GitHub 附件。 / Publishes a Gitee release with its own notes and selected GitHub attachments. |
+| [`gitee_publish.py`](gitee_publish.py) | 从 GitHub 发行清单读取 SHA-256，在 Gitee 写入校验和表格和下载链接。 / Reads SHA-256 checksums from the GitHub release manifest and writes the checksum table and download link on Gitee. |
 
 ### 安装器与桌面入口 / Installers and desktop entries
 
@@ -183,8 +183,7 @@ from the finished Flatpak.
 | --- | --- |
 | [`qt-build-test.yml`](../.github/workflows/qt-build-test.yml) | 执行 `main` 的三平台编译检查。 / Compiles the application on three platforms for `main`. |
 | [`package-release.yml`](../.github/workflows/package-release.yml) | 由版本标签触发，运行打包矩阵、汇总产物并上传 GitHub 草稿。 / Runs the packaging matrix for version tags, collects the artifacts, and uploads them to a GitHub draft. |
-| [`gitee-review.yml`](../.github/workflows/gitee-review.yml) | 在标签打包工作流成功后筛选附件并生成 Gitee 待审包。 / Selects attachments and prepares the Gitee review bundle after the tagged release workflow succeeds. |
-| [`gitee-publish.yml`](../.github/workflows/gitee-publish.yml) | GitHub Release 发布后，在 Gitee 发布同一个版本。 / Publishes the same version on Gitee after the GitHub Release is published. |
+| [`gitee-publish.yml`](../.github/workflows/gitee-publish.yml) | GitHub Release 发布后，在 Gitee 写入校验和表格和 GitHub 下载链接。 / Posts the checksum table and GitHub download link on Gitee after the GitHub Release is published. |
 
 ## Gitee 同步发布 / Gitee release mirroring
 
@@ -194,18 +193,14 @@ Settings → Secrets and variables → Actions → Secrets 中保存 `GITEE_TOKE
 `wing-cloud/WingHexExplorer2`，可以设置仓库变量 `GITEE_REPOSITORY` 覆盖。
 
 GitHub 草稿使用 [`release-notes.md`](release-notes.md) 生成中英双语说明，可在草稿里直接编辑。
-点击发布后，Gitee 同步同一标签和预发行状态，使用中文标题及 [`gitee-notes.md`](gitee-notes.md) 中的说明。
+点击发布后，工作流仅读取 GitHub 发行附件中的 `release.json`，并在 Gitee 的同一标签下发布中文说明、
+GitHub 下载链接和所有发行包的 SHA-256 表格。安装包统一从 GitHub 下载。
 发布脚本和模板都从发行标签指向的提交读取。如需为某个版本单独写中文说明，在打标签前提交
 `packaging/gitee-notes/<标签>.md`，例如 `packaging/gitee-notes/v3.0.0-rc1.md`。普通 Markdown 即可，
-也可用 `{{TAG}}`、`{{STATUS}}`、`{{GITHUB_RELEASE_URL}}`、`{{SHA256SUMS}}` 和 `{{CHANGELOG}}`
-自动填入标签、版本类型、对应的 GitHub 发行页、所选 Gitee 附件的校验和表格和 Gitee 比较链接。
+也可用 `{{TAG}}`、`{{STATUS_ZH}}`、`{{GITHUB_RELEASE_URL}}`、`{{SHA256SUMS}}` 和 `{{CHANGELOG}}`
+自动填入标签、版本类型、对应的 GitHub 发行页、完整的校验和表格和 Gitee 比较链接。
+`{{SHA256SUMS}}` 仅插入表格，标题由模板提供。自定义模板省略下载链接或表格时，工作流会在文末补上。
 比较链接的起点是 Gitee 上较早且版本号最高的正式发行版。没有这样的版本时省略链接。
-
-附件筛选范围为固定版本 AUR 配方、Windows x86_64 安装器、Linux x86_64 AppImage 和 macOS arm64 DMG。
-AUR 配方优先占用附件配额。
-可用仓库变量 `GITEE_ASSET_LIMIT` 与 `GITEE_REMAINING_BUDGET` 设置单件上限和实际剩余配额，
-单位为字节。超限的附件会跳过并列在任务摘要中。发布 GitHub 草稿前仍可在
-`gitee-review` 产物中审阅筛选结果。
 
 The Gitee mirror webhook syncs Git tags. The release workflow waits for the matching tag
 to reach Gitee. Store `GITEE_TOKEN` in GitHub Actions Secrets
@@ -214,18 +209,15 @@ The default destination is `wing-cloud/WingHexExplorer2`. Override it through
 the `GITEE_REPOSITORY` repository variable.
 
 GitHub drafts start with the bilingual [`release-notes.md`](release-notes.md) template and can
-be edited on GitHub. Publishing the draft triggers a Gitee release with the same tag and
-prerelease status, a Chinese title, and notes from [`gitee-notes.md`](gitee-notes.md).
+be edited on GitHub. Publishing the draft reads only the GitHub release's `release.json`
+attachment and posts Chinese notes from [`gitee-notes.md`](gitee-notes.md), a GitHub download
+link, and the complete SHA-256 table on the matching Gitee tag. Download the packages from GitHub.
 The workflow reads the publishing script and templates from the tagged commit.
 To supply Chinese notes for a specific version, commit `packaging/gitee-notes/<tag>.md`
 before creating the tag. For example, use
 `packaging/gitee-notes/v3.0.0-rc1.md`. Plain Markdown works, with optional `{{TAG}}`,
-`{{STATUS}}`, `{{GITHUB_RELEASE_URL}}`, `{{SHA256SUMS}}`, and `{{CHANGELOG}}` placeholders.
-The checksum table lists the selected Gitee attachments. The comparison starts at the highest
-earlier stable version published on Gitee. When none exists, the link is omitted.
-
-Attachment candidates are the fixed-version AUR recipe, Windows x86_64 installer, Linux x86_64 AppImage,
-and macOS arm64 DMG. The AUR recipe is checked against the quota first.
-Set the individual attachment limit and remaining repository quota in bytes with
-`GITEE_ASSET_LIMIT` and `GITEE_REMAINING_BUDGET`. Skipped files appear in the job summary.
-The `gitee-review` artifact remains available before publication.
+`{{STATUS_ZH}}`, `{{GITHUB_RELEASE_URL}}`, `{{SHA256SUMS}}`, and `{{CHANGELOG}}` placeholders.
+`{{SHA256SUMS}}` inserts the table, with its heading defined in the template.
+The workflow appends a download link and checksum section when the custom template omits them.
+The comparison starts at the highest earlier stable version published on Gitee.
+When none exists, the link is omitted.

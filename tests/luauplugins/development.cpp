@@ -21,6 +21,7 @@
 #include <QTimer>
 #include <QToolButton>
 
+#include "QWingRibbon/ribbon.h"
 #include "WingPlugin/binding/builder.h"
 
 #include "class/application/applicationmode.h"
@@ -34,6 +35,12 @@
 #include "luau/runtime/scriptmachine.h"
 #include "luau/scriptbuild.h"
 #include "model/idbtreemodel.h"
+#include "settings/diffsettingdialog.h"
+#include "settings/editorsettingdialog.h"
+#include "settings/lspsettingdialog.h"
+#include "settings/othersettingsdialog.h"
+#include "settings/qeditconfig.h"
+#include "settings/scriptsettingdialog.h"
 
 namespace {
 void require(bool condition, const char *message) {
@@ -66,6 +73,72 @@ void dismissDialogs() {
             dialog->reject();
         }
     }
+}
+
+void verifyMergedSettings(MainWindow *host, SettingDialog *settings,
+                          QListWidget *pages) {
+    Q_ASSERT(host);
+    Q_ASSERT(settings);
+    Q_ASSERT(pages);
+    const QStringList scriptPages{
+        ScriptSettingDialog::PageId, QEditConfig::EditorPageId,
+        QEditConfig::ConsolePageId, LspSettingDialog::PageId};
+    const auto ids = settings->pageIds();
+    const auto first = ids.indexOf(scriptPages.first());
+    require(first >= 0 && ids.mid(first, scriptPages.size()) == scriptPages,
+            "Application settings do not contain the script pages together");
+
+    auto *ribbon = host->findChild<Ribbon *>();
+    require(ribbon, "Host Ribbon is missing");
+    QWidget *settingsTab = nullptr;
+    for (int index = 0; index < ribbon->count(); ++index) {
+        if (ribbon->tabText(index) == MainWindow::tr("Settings")) {
+            settingsTab = ribbon->widget(index);
+            break;
+        }
+    }
+    require(settingsTab, "Host settings Ribbon tab is missing");
+    const auto hostButtons = settingsTab->findChildren<QToolButton *>();
+    for (const auto &shortcut : {qMakePair(EditorSettingDialog::pageTitle(),
+                                           EditorSettingDialog::PageId),
+                                 qMakePair(DiffSettingDialog::pageTitle(),
+                                           DiffSettingDialog::PageId)}) {
+        const auto button = std::find_if(
+            hostButtons.cbegin(), hostButtons.cend(),
+            [&shortcut](const QToolButton *candidate) {
+                return candidate->accessibleName() == shortcut.first;
+            });
+        require(button != hostButtons.cend(),
+                "Hex settings shortcut is missing");
+        QTimer::singleShot(50, host, dismissDialogs);
+        (*button)->click();
+        require(host->findChildren<SettingDialog *>().size() == 1 &&
+                    ids.value(pages->currentRow()) == shortcut.second,
+                "Hex settings shortcut did not select the shared page");
+    }
+
+    require(QMetaObject::invokeMethod(host, "on_scriptwindow"),
+            "Cannot open the hosted script editor");
+    auto *editor = host->findChild<ScriptingDialog *>();
+    require(editor, "Hosted script editor is missing");
+    const auto buttons = editor->findChildren<QToolButton *>();
+    const QStringList shortcuts{QEditConfig::editorPageTitle(),
+                                QStringLiteral("Console"),
+                                QStringLiteral("Luau")};
+    for (qsizetype i = 0; i < shortcuts.size(); ++i) {
+        auto found =
+            std::find_if(buttons.cbegin(), buttons.cend(),
+                         [&shortcuts, i](const QToolButton *button) {
+                             return button->accessibleName() == shortcuts.at(i);
+                         });
+        require(found != buttons.cend(), "Script settings shortcut is missing");
+        QTimer::singleShot(50, host, dismissDialogs);
+        (*found)->click();
+        require(host->findChildren<SettingDialog *>().size() == 1 &&
+                    pages->currentRow() == first + i + 1,
+                "Script settings shortcut did not select the shared page");
+    }
+    delete editor;
 }
 
 void verifyMergedVariables() {
@@ -228,6 +301,7 @@ int main(int argc, char **argv) {
     settingsDialog->showConfig(QStringLiteral("unknown-settings-page"));
     require(settingsList->currentRow() == 0,
             "An unknown settings ID did not return to the first page");
+    verifyMergedSettings(&host, settingsDialog, settingsList);
     auto &plugins = PluginSystem::instance();
     const auto initialPlugins = plugins.plugins().size();
     require(machine.isInited(), "Host VM is not initialized");
@@ -245,8 +319,7 @@ int main(int argc, char **argv) {
     writeFile(path, QJsonDocument(QJsonObject{{"id", "DevelopmentProbe"},
                                               {"name", "Development probe"},
                                               {"version", "1.0.0"},
-                                              {"kind", "plugin"},
-                                              {"SDK", SDKVERSION}})
+                                              {"kind", "plugin"}})
                         .toJson());
     writeFile(directory.filePath("module.luau"), R"(local module = {}
 function module.hit(self)
@@ -303,10 +376,8 @@ plugin.service.export({
 })
 return Demo:new()
 )");
-    auto *settings = createScriptSettingsDialog(nullptr);
     {
-        ScriptingDialog window(settings,
-                               ScriptingDialog::CloseBehavior::CloseEditors);
+        ScriptingDialog window(ScriptingDialog::CloseBehavior::CloseEditors);
         window.initConsole();
         require(window.openProject(path), "Cannot open plugin project");
         ScriptEditor *moduleEditor = nullptr;
@@ -424,8 +495,9 @@ return Demo:new()
         const auto settingPages = settingsDialog->pageIds();
         const auto settingsRow =
             settingPages.indexOf(QStringLiteral("DevelopmentSettings"));
-        require(settingsRow >= 0 && settingsRow < settingPages.indexOf(
-                                                      QStringLiteral("Others")),
+        require(settingsRow >= 0 &&
+                    settingsRow <
+                        settingPages.indexOf(OtherSettingsDialog::PageId),
                 "Development settings were not inserted before the final page");
         QPointer<QToolButton> settingsButton;
         for (auto *candidate : host.findChildren<QToolButton *>()) {
@@ -542,7 +614,6 @@ return Demo:new()
                 "Closing the project did not unload the plugin");
         require(window.about2Close(), "Cannot close stopped project");
     }
-    delete settings;
     const auto repository =
         QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath())
             .absoluteFilePath(QStringLiteral("../.."));

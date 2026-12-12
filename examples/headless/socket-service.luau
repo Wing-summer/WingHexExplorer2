@@ -3,7 +3,7 @@
 -- Submit this entry with task.execute; task.stop owns its lifetime.
 local network = require("@b/network")
 local server = network.tcp_server.new()
-assert(server:listen(network.host_address.new("127.0.0.1"), 0), tostring(server:error_string()))
+assert(server:listen(network.host_address.new("127.0.0.1"), 0), server:error_string())
 println(server:server_port())
 server:connect("new_connection", function()
     while server:has_pending_connections() do

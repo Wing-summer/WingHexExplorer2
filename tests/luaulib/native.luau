@@ -22,4 +22,48 @@ local native = binary.register_cffi("abi-native", ffi, "WingStdTest", { fields =
 assert(native.size == ffi.sizeof("WingStdTest") and native.fields[2].offset == ffi.offsetof("WingStdTest", "b"))
 assert(not pcall(binary.register_cffi, "abi-missing", ffi, "WingStdTest", {fields = {{name = "missing", type = "u8"}}}))
 assert(binary.decode(native, binary.encode(native, {a = 7, b = 123456})).values.b == 123456)
+local bytes = require("@s/bytes")
+local text = "中文\0😀"
+local unicode = ustring(text)
+local data = unicode:to_bytearray()
+assert(bytes.decode_utf8(data):equals(text))
+assert(bytes.decode_utf8(text):equals(text))
+assert(bytes.decode_utf8(bytearray.new("")):is_empty())
+assert(bytes.string(data) == text and bytes.string(unicode) == text)
+assert(bytes.to_hex(unicode) == bytes.to_hex(text))
+local b64 = require("@s/base64")
+assert(buffer.tostring(b64.decode(ustring(b64.encode(unicode)))) == text)
+local lz4 = require("@s/lz4")
+assert(lz4.decompress(lz4.compress(unicode)) == text)
+local tr = require("@s/i18n").create({ zh = { Hello = "你好 %s" } }, ustring("zh_CN"))
+assert(tr(ustring("Hello"), ustring("Wing")) == "你好 Wing")
+assert(tr(unicode) == text)
+binary.register(unicode, {fields = {{name = ustring("字段"), type = ustring("u8")}}, endian = ustring("big")})
+assert(binary.decode(unicode, bytearray.new("A")).values["字段"] == 65)
+local reader = require("@s/binaryreader").new(1, function() return "A" end)
+reader:struct(0, ustring("x:1"), ustring("s"))
+assert(reader.marks[1].name == "s.x")
+
+local utable = require("@s/utable")
+local key = ustring("中文\0😀")
+local original = {[key] = false}
+local map = utable(original)
+assert(map["中文\0😀"] == false and original["中文\0😀"] == nil)
+assert(not pcall(utable, {[key] = true, ["中文\0😀"] = false}))
+map["中文\0😀"] = true
+assert(map[ustring("中文\0😀")] == true)
+for k in map do
+    assert(k == "中文\0😀")
+end
+map[key] = nil
+assert(next(map) == nil)
+
+local counts: utable.Map<number> = utable.new()
+counts[key] = 42
+assert(utable.clone(counts)["中文\0😀"] == 42)
+local list = utable.create(2, "x")
+utable.insert(list, "y")
+assert(utable.concat(list) == "xxy")
+local args = utable.pack("x", nil, "y")
+assert(args.n == 3 and args[3] == "y")
 println("PASS standard library native host")

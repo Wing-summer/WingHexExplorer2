@@ -6,6 +6,7 @@ local qt = require("@b/qt")
 local host = require("@b/winghex")
 local ribbon = require("@s/ribbon")
 local dock = require("@s/dock")
+local editorview = require("@s/editorview")
 local summary = require("./lib/summary")
 local inspector = require("./lib/inspector")
 local tr = require("./lib/messages")
@@ -163,18 +164,18 @@ local function create_summary_view(_factory: plugin.WingViewFactory): (plugin.Wi
     layout:add_widget(notes)
     local description = qt.QLabel.new("")
     layout:add_widget(description)
-    local saved = ""
+    local saved = ustring("")
     return {
         widget = widget,
         load_state = function(_state: plugin.WingViewState, data: string | bytearray)
-            saved = tostring(data)
+            saved = ustring(if type(data) == "string" then data else data:to_std_string())
             notes:set_text(saved)
         end,
         save_state = function(_state: plugin.WingViewState)
-            return notes:text()
+            return notes:text():to_bytearray()
         end,
         has_unsaved_state = function(_state: plugin.WingViewState)
-            return notes:text() ~= saved
+            return not notes:text():equals(saved)
         end,
         set_saved = function(_state: plugin.WingViewState)
             saved = notes:text()
@@ -192,12 +193,8 @@ end
 
 function Demo.registered_editor_view_widgets(_self: DemoState): ({plugin.WingViewFactory})
     return {
-        {
-            id = "LuauSummaryView",
-            name = tr("Byte summary"),
-            icon = host.standard_icon(host.StandardIcon.Plugin),
-            create = create_summary_view,
-        },
+        editorview.create_editor_view_widget("LuauSummaryView", tr("Byte summary"),
+            create_summary_view, host.standard_icon(host.StandardIcon.Plugin)),
     }
 end
 

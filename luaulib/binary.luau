@@ -27,32 +27,38 @@ local function range(offset, size, length)
     integer(offset, "offset"); integer(size, "size")
     assert(offset <= length and size <= length - offset, "Binary range out of bounds")
 end
+local function text(value: Text): string
+    return if type(value) == "string" then value else value:to_utf8()
+end
 local function schema_of(value)
-    local schema = if type(value) == "string" then registry[value] else value
+    local schema = if type(value) == "table" then value else registry[text(value)]
     assert(type(schema) == "table" and schema._binarySchema == true, "Unknown binary structure")
     return schema
 end
 function Binary.register(name, definition)
-    assert(type(name) == "string" and name ~= "" and registry[name] == nil, "Duplicate or invalid structure name")
+    name = text(name)
+    assert(name ~= "" and registry[name] == nil, "Duplicate or invalid structure name")
     local fields, ending, names = {}, 0, {}
-    local endian = definition.endian or "little"
+    local endian = text(definition.endian or "little")
+    local member = definition.member and text(definition.member)
     assert(endian == "little" or endian == "big", "Invalid byte order")
     for _, source in definition.fields do
-        assert(type(source.name) == "string" and source.name ~= "" and not names[source.name], "Duplicate or invalid field name")
-        names[source.name] = true
-        local kind = source.type
+        local fieldName = text(source.name)
+        assert(fieldName ~= "" and not names[fieldName], "Duplicate or invalid field name")
+        names[fieldName] = true
+        local kind = if type(source.type) == "table" then source.type else text(source.type)
         local primitive = primitives[kind]
         local nested = if not primitive and kind ~= "bytes" and kind ~= "string" then schema_of(kind) else nil
         local width = if primitive then primitive[1] elseif nested then nested.size else integer(source.size, "field size")
         local count = integer(source.count or 1, "array count")
         local offset = integer(source.offset or ending, "field offset")
-        local order = source.endian or endian
+        local order = text(source.endian or endian)
         assert(order == "little" or order == "big", "Invalid byte order")
         local size = integer(width * count, "field extent")
         -- Overlap is permitted only for a union with an explicitly selected member.
         assert(definition.union == true or offset >= ending, "Overlapping structure fields")
-        if definition.union ~= true or source.name == definition.member then
-            table.insert(fields, table.freeze({ name = source.name, type = kind, primitive = primitive,
+        if definition.union ~= true or fieldName == member then
+            table.insert(fields, table.freeze({ name = fieldName, type = kind, primitive = primitive,
                 schema = nested, width = width, count = count, array = source.count ~= nil,
                 offset = offset, size = size, endian = order, group = source.group or 1 }))
         end
@@ -67,6 +73,7 @@ function Binary.register(name, definition)
 end
 function Binary.register_cffi(name, ffi, ctype, definition)
     assert(type(ffi) == "table" and type(ffi.sizeof) == "function", "Expected an isolated cffi instance")
+    ctype = text(ctype)
     local layout = table.clone(definition)
     layout.fields = {}
     layout.size = ffi.sizeof(ctype)
@@ -74,7 +81,7 @@ function Binary.register_cffi(name, ffi, ctype, definition)
     assert(layout.size % alignment == 0, "Invalid cffi alignment")
     for _, field in definition.fields do
         local copy = table.clone(field)
-        local offset, bit, width = ffi.offsetof(ctype, field.name)
+        local offset, bit, width = ffi.offsetof(ctype, text(field.name))
         assert(type(offset) == "number", "Unknown cffi field: " .. field.name)
         assert(bit == nil and width == nil, "C bitfields require explicit disk layouts")
         assert(copy.offset == nil or copy.offset == offset, "cffi field offset mismatch")

@@ -18,6 +18,7 @@
 #ifndef GENERALSETTINGDIALOG_H
 #define GENERALSETTINGDIALOG_H
 
+#include <QString>
 #include <QWidget>
 
 #include "WingPlugin/settingpage.h"
@@ -30,6 +31,8 @@ class GeneralSettingDialog : public WingHex::SettingPage {
     Q_OBJECT
 
 public:
+    static constexpr QLatin1StringView PageId{"General"};
+
     explicit GeneralSettingDialog(QWidget *parent = nullptr);
     virtual ~GeneralSettingDialog() override;
 

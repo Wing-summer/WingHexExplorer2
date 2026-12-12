@@ -84,12 +84,11 @@ QMenu *ScriptManager::buildUpScriptDirMenu(QWidget *parent,
         }
 
         auto action = menu->addAction(icon, name, parent, [=] {
-            if (Utilities::isRoot() && !isSys &&
-                !SettingManager::instance().allowUsrScriptInRoot()) {
+            if (!isSys && !SettingManager::instance().userScriptsAllowed()) {
                 WingMessageBox::critical(
                     parent, tr("Run script"),
-                    tr("User scripts cannot run as root under the current "
-                       "security policy."));
+                    tr("The current policy blocks user scripts when running "
+                       "with administrator privileges."));
                 return;
             }
             ScriptManager::instance().runScript(file);

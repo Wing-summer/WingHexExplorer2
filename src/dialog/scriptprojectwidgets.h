@@ -20,6 +20,7 @@
 
 #include <memory>
 
+#include <QEvent>
 #include <QHash>
 #include <QLineEdit>
 #include <QListWidget>
@@ -55,6 +56,9 @@ public:
 
     ScriptProject project() const;
 
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override;
+
 private:
     std::unique_ptr<Ui::ProjectDialog> ui;
 
@@ -62,7 +66,14 @@ private:
                               const QString &filter);
     void setupEntryField(QLineEdit *edit, QPushButton *browse);
     void setupCertificateField();
-    void updatePluginTab();
+    void setupDependencies();
+    void updateDependenciesTab();
+    void updateRemoveDependency();
+    void addDependency();
+    void removeDependency();
+    void appendDependency(const QString &id, const QString &version);
+    bool updateDependencyValidation();
+    void saveDependencies();
     void setupPathList(QListWidget *list, QPushButton *add, QPushButton *remove,
                        const QStringList &values, bool directories);
 

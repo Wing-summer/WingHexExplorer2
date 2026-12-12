@@ -20,6 +20,7 @@
 
 #include <QListWidget>
 #include <QPushButton>
+#include <QString>
 #include <QTextBrowser>
 #include <QWidget>
 
@@ -37,6 +38,8 @@ class PluginSettingDialog : public WingHex::SettingPage {
     Q_OBJECT
 
 public:
+    static constexpr QLatin1StringView PageId{"Plugin"};
+
     explicit PluginSettingDialog(QWidget *parent = nullptr);
     virtual ~PluginSettingDialog() override;
 

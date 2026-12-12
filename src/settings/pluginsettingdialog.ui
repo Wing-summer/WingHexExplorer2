@@ -56,14 +56,14 @@
       <item>
        <widget class="QCheckBox" name="cbEnablePlugin">
         <property name="text">
-         <string>Enable plugins</string>
+         <string>Enable plugin system</string>
         </property>
        </widget>
       </item>
       <item>
        <widget class="QCheckBox" name="cbEnablePluginRoot">
         <property name="text">
-         <string>Enable plugins when running as root</string>
+         <string>Enable plugins as admin</string>
         </property>
        </widget>
       </item>

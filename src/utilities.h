@@ -52,17 +52,6 @@
 
 #define PROEXT ".wingpro"
 
-Q_DECL_UNUSED static inline bool qEnvironmentVariableBool(const char *varName,
-                                                          bool defaultValue) {
-    bool ok;
-    auto value = qEnvironmentVariableIntValue(varName, &ok);
-    if (ok) {
-        return !!value;
-    } else {
-        return defaultValue;
-    }
-}
-
 template <class Key, class T>
 class Cache {
     struct Chain {
@@ -270,7 +259,7 @@ public:
         }
         return isAdmin;
 #else
-        return getuid() == 0;
+        return geteuid() == 0;
 #endif
     }
 
@@ -498,6 +487,11 @@ public:
             }
         }
         return true;
+    }
+
+    inline static bool isValidPluginId(const QString &id) {
+        constexpr auto MaxPluginIdLength = 36; // UUID length without braces.
+        return id.length() <= MaxPluginIdLength && isValidIdentifier(id);
     }
 
     inline static QString getUrlString(const QString &fileName) {

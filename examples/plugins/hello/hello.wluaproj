@@ -6,6 +6,5 @@
   "kind": "plugin",
   "entry": "main.luau",
   "resources": [],
-  "scripts": [],
-  "SDK": 22
+  "scripts": []
 }

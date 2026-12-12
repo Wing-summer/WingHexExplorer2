@@ -2423,12 +2423,12 @@ bool PluginSystem::doneRegisterScriptObj() {
 
     QString currentPlugin;
     try {
-        for (const auto &plugin : plugins()) {
+        for (auto &&plugin : plugins()) {
             currentPlugin = getPUID(plugin);
             plugin->onRegisterScriptObj(
                 engine->global().beginNamespace(currentPlugin));
         }
-        for (const auto &device : devices()) {
+        for (auto &&device : devices()) {
             currentPlugin = getPUID(device);
             device->onRegisterScriptObj(
                 engine->global().beginNamespace(currentPlugin));
@@ -2886,12 +2886,13 @@ int PluginSystem::acquireDocumentHandle(IWingPlugin *plugin, EditorView *view,
     return handle;
 }
 
-PluginInfo PluginSystem::parsePluginMetadata(const QJsonObject &meta) {
+PluginInfo PluginSystem::parsePluginMetadata(const QJsonObject &meta,
+                                             bool isScript) {
     PluginInfo info;
 
     info.id = meta["Id"].toString().trimmed();
 
-    info.SDKVersion = meta["SDK"].toInt();
+    info.SDKVersion = isScript ? SDKVERSION : meta["SDK"].toInt();
     info.version =
         QVersionNumber::fromString(meta["Version"].toString().trimmed());
 
@@ -2937,17 +2938,11 @@ PluginInfo PluginSystem::parsePluginMetadata(const QJsonObject &meta) {
 
 PluginSystem::PluginStatus
 PluginSystem::checkPluginMetadata(const PluginInfo &meta) {
-    constexpr auto puidLimit = 36; // same as uuid length, so enough
-
     if (meta.SDKVersion != SDKVERSION) {
         return PluginStatus::SDKVersion;
     }
 
-    if (meta.id.length() > puidLimit) {
-        return PluginStatus::InvalidID;
-    }
-
-    if (!Utilities::isValidIdentifier(meta.id)) {
+    if (!Utilities::isValidPluginId(meta.id)) {
         return PluginStatus::InvalidID;
     }
 
@@ -3261,7 +3256,16 @@ ScriptPluginResult PluginSystem::startDevelopmentPlugin(
                    "is invalid."),
                 {}};
     }
-    auto meta = parsePluginMetadata(package->manifest());
+    const bool device = package->kind() == ScriptPluginPackage::Kind::Device;
+    const auto &settings = SettingManager::instance();
+    if (device ? !settings.deviceExtensionsEnabled()
+               : !settings.ordinaryPluginsEnabled()) {
+        return {ScriptPluginError::Initialization,
+                tr("The current settings or policy block this development "
+                   "plugin."),
+                {}};
+    }
+    auto meta = parsePluginMetadata(package->manifest(), true);
     if (checkPluginMetadata(meta) != PluginStatus::Valid ||
         isPluginLoaded(meta.id)) {
         return {ScriptPluginError::Initialization,
@@ -3269,7 +3273,7 @@ ScriptPluginResult PluginSystem::startDevelopmentPlugin(
                    "already loaded."),
                 {}};
     }
-    for (const auto &dependency : meta.dependencies) {
+    for (auto &&dependency : meta.dependencies) {
         if (!isPluginLoaded(dependency)) {
             return {
                 ScriptPluginError::Initialization,
@@ -3284,7 +3288,6 @@ ScriptPluginResult PluginSystem::startDevelopmentPlugin(
                 {}};
     }
     const QDir settingsDir(session->settings.path());
-    const bool device = package->kind() == ScriptPluginPackage::Kind::Device;
     IWingPluginBase *plugin =
         device ? static_cast<IWingPluginBase *>(new ScriptDevicePlugin(package))
                : static_cast<IWingPluginBase *>(new ScriptPlugin(package));
@@ -3519,7 +3522,7 @@ void PluginSystem::detachPluginUi(IWingPluginBase *plugin) {
     }
     const auto owner = quintptr(plugin);
     auto *viewMenu = m_win->m_toolBtneditors[MainWindow::EDITOR_WINS]->menu();
-    for (auto *action : viewMenu->actions()) {
+    for (auto &&action : viewMenu->actions()) {
         if (action->property("__WING_SCRIPT_PLUGIN__").value<quintptr>() ==
             owner) {
             delete action;
@@ -4016,66 +4019,31 @@ QWidget *PluginSystem::mainWindow() const { return m_win; }
 void PluginSystem::loadAllPlugins() {
     Q_ASSERT(m_win || !ApplicationMode::hasMainWindow());
 
-    auto &set = SettingManager::instance();
-    bool enableSet = set.enablePlugin();
+    auto &settings = SettingManager::instance();
+    m_enabledExtIDs = settings.enabledExtPlugins();
+    m_enabledDevIDs = settings.enabledDevPlugins();
 
-    auto disAll =
-        qEnvironmentVariableBool("WINGHEX_DISABLE_PLUGIN_SYSTEM", false);
-    auto marcoEnabled = !disAll;
-
-    m_enabledExtIDs = set.enabledExtPlugins();
-    m_enabledDevIDs = set.enabledDevPlugins();
-
-    if (enableSet) {
-        if (marcoEnabled) {
-            constexpr bool enabled =
-#ifdef QT_DEBUG
-                false
-#else
-                true
-#endif
-                ;
-
-            if (enabled &&
-                qEnvironmentVariableBool("WINGHEX_CERT_SKIP", false)) {
-                if (ApplicationMode::headless()) {
-                    Logger::critical(tr("Certificate bypass requires "
-                                        "interactive confirmation"));
-                    throw CrashCode::PluginSetting;
-                }
-                if (WingMessageBox::critical(
-                        m_win, qAppName(),
-                        tr("Skipping certificate verification is dangerous. "
-                           "Are you sure you want to continue?"),
-                        QMessageBox::Yes | QMessageBox::No) ==
-                    QMessageBox::No) {
-                    throw CrashCode::PluginSetting;
-                }
+    const bool devices = settings.deviceExtensionsEnabled();
+    const bool plugins = settings.ordinaryPluginsEnabled();
+    if (devices || plugins) {
+#ifndef QT_DEBUG
+        if (WingCert::skipsVerification()) {
+            if (ApplicationMode::headless()) {
+                Logger::critical(tr("Certificate bypass requires "
+                                    "interactive confirmation"));
+                throw CrashCode::PluginSetting;
             }
-            bool enabledrv = true, enableplg = true;
-            auto disdrv =
-                qEnvironmentVariableBool("WINGHEX_DISABLE_EXTDRV", false);
-            if (disdrv) {
-                enabledrv = false;
+            if (WingMessageBox::critical(
+                    m_win, qAppName(),
+                    tr("Skipping certificate verification is dangerous. "
+                       "Are you sure you want to continue?"),
+                    QMessageBox::Yes | QMessageBox::No) == QMessageBox::No) {
+                throw CrashCode::PluginSetting;
             }
-
-            auto displg =
-                qEnvironmentVariableBool("WINGHEX_DISABLE_PLUGIN", false);
-            if (displg || !set.enablePlugin()) {
-                enableplg = false;
-            }
-
-            if (Utilities::isRoot()) {
-                auto dis = qEnvironmentVariableBool(
-                    "WINGHEX_DISALLOW_ROOT_PLUGIN", true);
-                if (dis || !set.enablePlgInRoot()) {
-                    enableplg = false;
-                }
-            }
-
-            PluginLoader(*this, enabledrv, enableplg).load();
-            Logger::info(tr("Plugins loaded!"));
         }
+#endif
+        PluginLoader(*this, devices, plugins).load();
+        Logger::info(tr("Plugins loaded!"));
     }
 
     m_curLoadingPlg.clear();

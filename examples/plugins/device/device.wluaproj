@@ -9,6 +9,5 @@
   "scripts": [],
   "build": {
     "packageBytecode": true
-  },
-  "SDK": 22
+  }
 }

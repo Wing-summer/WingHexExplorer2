@@ -23,20 +23,20 @@ local Ribbon = {
     }),
 }
 
-function Ribbon.create_tool_button(text: string, on_clicked: (() -> ())?, options: ButtonOptions?): ToolButton
+function Ribbon.create_tool_button(text: Text, on_clicked: (() -> ())?, options: ButtonOptions?): ToolButton
     local button = qt.QToolButton.new()
     button:set_text(text)
     if options then
         local icon = options.icon
         if icon ~= nil then
             local value = if type(icon) == "number" then host.standard_icon(icon) else icon
-            assert(button:set_property("icon", value), "Invalid Ribbon button icon")
+            button:set_icon(value)
         end
         if options.tooltip then
             button:set_tool_tip(options.tooltip)
         end
         if options.shortcut then
-            assert(button:set_property("shortcut", options.shortcut), "Invalid Ribbon shortcut")
+            button:set_shortcut(options.shortcut)
         end
     end
     if on_clicked then
@@ -45,19 +45,19 @@ function Ribbon.create_tool_button(text: string, on_clicked: (() -> ())?, option
     return button
 end
 
-function Ribbon.create_toolbox(name: string, ...: ToolButton): ToolBox
-    return { name = name, tools = { ... } }
+function Ribbon.create_toolbox(name: Text, ...: ToolButton): ToolBox
+    return { name = tostring(name), tools = { ... } }
 end
 
-function Ribbon.create_ribbon_toolbox(category: string, name_or_first: (string | ToolBox)?, ...: ToolBox): RibbonToolBox
-    local display_name = category
+function Ribbon.create_ribbon_toolbox(category: Text, name_or_first: (Text | ToolBox)?, ...: ToolBox): RibbonToolBox
+    local display_name = tostring(category)
     local toolboxes = { ... }
-    if type(name_or_first) == "string" then
-        display_name = name_or_first
-    elseif name_or_first then
+    if type(name_or_first) == "table" then
         table.insert(toolboxes, 1, name_or_first)
+    elseif name_or_first then
+        display_name = tostring(name_or_first)
     end
-    return { category = category, display_name = display_name, toolboxes = toolboxes }
+    return { category = tostring(category), display_name = display_name, toolboxes = toolboxes }
 end
 
 return table.freeze(Ribbon) :: api.Module

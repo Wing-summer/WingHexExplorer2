@@ -96,8 +96,10 @@
 #include "settings/diffsettingdialog.h"
 #include "settings/editorsettingdialog.h"
 #include "settings/generalsettingdialog.h"
+#include "settings/lspsettingdialog.h"
 #include "settings/othersettingsdialog.h"
 #include "settings/pluginsettingdialog.h"
+#include "settings/qeditconfig.h"
 #include "settings/scriptsettingdialog.h"
 #include "updateavailabledialog.h"
 
@@ -598,7 +600,7 @@ void MainWindow::buildUpRibbonBar() {
             buildScriptPage(m_ribbon->addTab(tr("Script")));
     }
 
-    if (set.enablePlugin()) {
+    if (set.pluginSystemEnabled()) {
         m_ribbonMaps[RibbonCatagories::PLUGIN] =
             buildPluginPage(m_ribbon->addTab(tr("Plugin")));
     }
@@ -1849,18 +1851,17 @@ RibbonTabContent *MainWindow::buildSettingPage(RibbonTabContent *tab) {
             pannel, ThemeManager::StandardIcon::Tools, tr("Application"),
             &MainWindow::on_settingGeneral,
             shortcuts.keySequence(QKeySequences::Key::SETTING_GENERAL), nullptr,
-            tr("Configure the application, hex editor, plugins, and script "
-               "permissions"));
-
-        if (set.scriptEnabled()) {
-            addPannelAction(
-                pannel, ThemeManager::StandardIcon::ScriptSettings,
-                tr("Scripting"), &MainWindow::on_settingScript, {}, nullptr,
-                tr("Configure the script editor, console, and Luau tools"));
-        }
+            tr("Configure hex editing, scripting, plugins, and appearance"));
+        addPannelAction(pannel, ThemeManager::StandardIcon::Edit,
+                        EditorSettingDialog::pageTitle(), [this] {
+                            showSettingsPage(EditorSettingDialog::PageId);
+                        });
+        addPannelAction(pannel, ThemeManager::StandardIcon::Compare,
+                        DiffSettingDialog::pageTitle(),
+                        &MainWindow::on_settingCompare);
     }
 
-    if (set.enablePlugin()) {
+    if (set.pluginSystemEnabled()) {
         auto pannel = tab->addGroup(tr("Plugin settings"));
         m_pluginSettingsGroup = pannel;
         pannel->setVisible(false);
@@ -1915,15 +1916,17 @@ void MainWindow::registerPluginSettingPage(IWingPlugin *plugin,
                            "name as the ID."));
     }
 
-    const QStringList builtInIds{
-        QStringLiteral("General"), QStringLiteral("Editor"),
-        QStringLiteral("Plugin"),  QStringLiteral("Script"),
-        QStringLiteral("Diff"),    QStringLiteral("Others")};
+    static const QStringList BuiltInPageIds{
+        GeneralSettingDialog::PageId, EditorSettingDialog::PageId,
+        PluginSettingDialog::PageId,  ScriptSettingDialog::PageId,
+        DiffSettingDialog::PageId,    OtherSettingsDialog::PageId,
+        QEditConfig::EditorPageId,    QEditConfig::ConsolePageId,
+        LspSettingDialog::PageId};
     const auto matchesId = [&id](const SettingPage *registered) {
         return id.compare(SettingDialog::pageId(registered),
                           Qt::CaseInsensitive) == 0;
     };
-    if (builtInIds.contains(id, Qt::CaseInsensitive) ||
+    if (BuiltInPageIds.contains(id, Qt::CaseInsensitive) ||
         std::any_of(m_settingPages.cbegin(), m_settingPages.cend(),
                     matchesId)) {
         Logger::critical(logPrefix +
@@ -1981,6 +1984,7 @@ void MainWindow::ensureSettingsDialog() {
     connect(scriptSettings, &ScriptSettingDialog::sigOnUserRepositoryChanged,
             this, &MainWindow::refreshScriptRunnerMenus);
     m_setdialog->addPage(scriptSettings);
+    addScriptEditorSettingsPages(m_setdialog);
     m_setdialog->addPage(new DiffSettingDialog(m_setdialog));
     for (auto *page : std::as_const(m_settingPages)) {
         m_setdialog->addPage(page);
@@ -1998,11 +2002,9 @@ void MainWindow::ensureSettingsDialog() {
     });
 }
 
-void MainWindow::ensureScriptSettingsDialog() {
-    if (m_scriptsetdlg) {
-        return;
-    }
-    m_scriptsetdlg = createScriptSettingsDialog(this);
+void MainWindow::showSettingsPage(QAnyStringView id) {
+    ensureSettingsDialog();
+    m_setdialog->showConfig(id);
 }
 
 void MainWindow::installPluginEditorWidgets() {
@@ -3368,23 +3370,15 @@ void MainWindow::openComparisonSource(DiffDialog::Side side) {
 }
 
 void MainWindow::on_settingCompare() {
-    ensureSettingsDialog();
-    m_setdialog->showConfig(QStringLiteral("Diff"));
+    showSettingsPage(DiffSettingDialog::PageId);
 }
 
 void MainWindow::on_settingGeneral() {
-    ensureSettingsDialog();
-    m_setdialog->showConfig(QStringLiteral("General"));
-}
-
-void MainWindow::on_settingScript() {
-    ensureScriptSettingsDialog();
-    m_scriptsetdlg->showConfig();
+    showSettingsPage(GeneralSettingDialog::PageId);
 }
 
 void MainWindow::on_settingPlugin() {
-    ensureSettingsDialog();
-    m_setdialog->showConfig(QStringLiteral("Plugin"));
+    showSettingsPage(PluginSettingDialog::PageId);
 }
 
 void MainWindow::on_about() { AboutSoftwareDialog().exec(); }
@@ -4557,10 +4551,10 @@ void MainWindow::createScriptDialog(SplashDialog *d) {
         QPointer<SplashDialog> splash(d ? d : new SplashDialog(this));
         splash->setInfoText(tr("Initializing script editor"));
 
-        ensureScriptSettingsDialog();
         m_scriptDialog = new ScriptingDialog(
-            m_scriptsetdlg, ScriptingDialog::CloseBehavior::HideWithOpenEditors,
-            this);
+            ScriptingDialog::CloseBehavior::HideWithOpenEditors, this);
+        connect(m_scriptDialog, &ScriptingDialog::sigOnSettingsRequested, this,
+                &MainWindow::showSettingsPage);
         connect(m_scriptDialog, &ScriptingDialog::destroyed, this,
                 [this]() { m_scriptDialog = nullptr; });
         m_scriptDialog->initConsole();

@@ -24,6 +24,7 @@
 #include "scriptbundleapi.h"
 #include SCRIPTMACHINE_LUAU_BINDING
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 
@@ -58,6 +59,7 @@
 #include "luau/luauinspector.h"
 #include "luau/luauutil.h"
 #include "luau/plugin/pluginiodevice.h"
+#include "luau/textarguments.h"
 #include "luau/wingluaurequire.h"
 #include "scriptexecution.h"
 #include "utilities.h"
@@ -132,16 +134,70 @@ qtluau::QtArgument<QUrl> scriptWorkspaceUrl(qtluau::QtArgument<QString> path) {
     return {WingHex::workspaceUrl(path.value)};
 }
 
+qtluau::QtArgument<QString> decodeUtf8(qtluau::QtArgument<QByteArray> data) {
+    return {QString::fromUtf8(data.value)};
+}
+
 QColor scriptGetColor(qtluau::QtArgument<QString> caption,
                       qtluau::QtArgument<QWidget *> parent) {
     return PluginSystem::instance().dlgGetColor(nullptr, caption.value,
                                                 parent.value);
 }
 
+int callTextBuiltin(lua_State *state) {
+    const auto &spec =
+        BuiltinTextArguments[lua_tointeger(state, lua_upvalueindex(2))];
+    const auto original = lua_tocfunction(state, lua_upvalueindex(1));
+    // Successful assertions return every original argument, including userdata.
+    if (spec.onFailure && lua_toboolean(state, 1)) {
+        return original(state);
+    }
+    const int top = lua_gettop(state);
+    const int last = spec.last ? std::min(spec.last, top) : top;
+    for (int index = spec.first; index <= last; ++index) {
+        if (lua_type(state, index) != LUA_TUSERDATA) {
+            continue;
+        }
+        const auto value = luabridge::LuaRef::fromStack(state, index);
+        if (value.isInstance<qtluau::QtValueRef<QString>>()) {
+            const auto text = qtluau::qtFromLua<std::string>(value);
+            lua_pushlstring(state, text.data(), text.size());
+            lua_replace(state, index);
+        }
+    }
+    return original(state);
+}
+
+void registerTextBuiltins(lua_State *state) {
+    int index = 0;
+    for (const auto &spec : BuiltinTextArguments) {
+        const int top = lua_gettop(state);
+        if (spec.library) {
+            lua_getglobal(state, spec.library);
+        }
+        const int table = spec.library ? -1 : LUA_GLOBALSINDEX;
+        lua_getfield(state, table, spec.function);
+        // These non-yielding library functions have no captured state. Calling
+        // them in the same frame preserves errors, varargs and multiple
+        // results.
+        if (lua_iscfunction(state, -1) && !lua_getupvalue(state, -1, 1)) {
+            lua_pushinteger(state, index);
+            lua_pushcclosure(state, callTextBuiltin, spec.function, 2);
+            lua_setfield(state, spec.library ? -2 : LUA_GLOBALSINDEX,
+                         spec.function);
+        }
+        lua_settop(state, top);
+        ++index;
+    }
+}
+
 void registerStandardLibrary(lua_State *state, WingLuauRequire &require,
                              bool ui) {
+    registerTextBuiltins(state);
+
     luabridge::getGlobalNamespace(state)
         .beginNamespace("winghex")
+        .addFunction("decode_utf8", &decodeUtf8)
         .addFunction("standard_icon", &scriptStandardIcon)
         .addFunction("standard_pixmap", &scriptStandardPixmap)
         .addFunction("standard_icon_data", &scriptStandardIconData)

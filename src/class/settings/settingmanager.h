@@ -52,6 +52,14 @@ public:
     void reset(Settings cat);
 
 public:
+    static bool canConfigurePluginSystem();
+    static bool canConfigurePlugins();
+    static bool canConfigureAdminPlugins();
+    static bool canConfigureDeviceExtensions();
+    static bool canConfigureAdminScripts();
+    static bool isLogLevelForced();
+
+public:
     QByteArray dockLayout() const;
     int themeID() const;
     QString defaultLang() const;
@@ -68,6 +76,11 @@ public:
 
     QList<RecentFileManager::RecentInfo> recentHexFiles() const;
     bool enablePlugin() const;
+    bool pluginSystemEnabled() const;
+    bool ordinaryPluginsEnabled() const;
+    bool deviceExtensionsEnabled() const;
+    bool userScriptsAllowed() const;
+
     bool editorShowHeader() const;
     bool editorCursorSync() const;
     QString appFontFamily() const;

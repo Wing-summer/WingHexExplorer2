@@ -78,9 +78,11 @@ QIcon EditorSettingDialog::categoryIcon() const {
         ThemeManager::StandardIcon::Edit);
 }
 
-QString EditorSettingDialog::name() const { return tr("Editor"); }
+QString EditorSettingDialog::pageTitle() { return tr("Hex editing"); }
 
-QString EditorSettingDialog::id() const { return QStringLiteral("Editor"); }
+QString EditorSettingDialog::name() const { return pageTitle(); }
+
+QString EditorSettingDialog::id() const { return PageId; }
 
 void EditorSettingDialog::restore() {
     SettingManager::instance().reset(SettingManager::Setting::Editor);

@@ -13,7 +13,7 @@ declare TestPlugin: {
     test_d: (value: {[string]: unknown}) -> (),
     test_e: () -> boolean,
     test_f: () -> string,
-    test_g: () -> string,
+    test_g: () -> ustring,
     test_h: () -> {[string]: unknown},
     createTestShareMem: (name: TestPluginText) -> boolean,
     destoryTestShareMem: () -> boolean,
@@ -24,7 +24,7 @@ declare TestPlugin: {
     pluginMetaTestEnabled: () -> boolean,
     testCrash: () -> (),
     testAdd: (left: TestPluginNumeric, right: TestPluginNumeric) -> number,
-    definition_echo: ((value: TestPluginNumeric) -> number) & ((value: TestPluginText) -> string),
+    definition_echo: ((value: TestPluginNumeric) -> number) & ((value: TestPluginText) -> ustring),
     raiseScriptException: () -> (),
     TestObj: {
         new: (() -> TestPluginObject) & ((value: TestPluginNumeric) -> TestPluginObject),

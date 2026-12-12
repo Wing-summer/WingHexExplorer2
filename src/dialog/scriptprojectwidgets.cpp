@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <QAction>
 #include <QCompleter>
 #include <QDateTime>
 #include <QDialogButtonBox>
@@ -28,12 +29,17 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QFutureWatcher>
-#include <QJsonDocument>
+#include <QHeaderView>
+#include <QJsonArray>
 #include <QLabel>
+#include <QLineEdit>
 #include <QLocale>
 #include <QMap>
+#include <QSizePolicy>
 #include <QStandardItemModel>
 #include <QStyle>
+#include <QTableWidget>
+#include <QVersionNumber>
 #include <QtConcurrent>
 
 #include "class/file/fileutilities.h"
@@ -46,6 +52,14 @@
 #include "utilities.h"
 
 namespace {
+void showDependencyError(QLineEdit &editor, const QString &error) {
+    auto *warning = editor.actions().constFirst();
+    warning->setVisible(!error.isEmpty());
+    warning->setToolTip(error);
+    editor.setToolTip(error);
+    editor.setAccessibleDescription(error);
+}
+
 QFileInfoList projectEntryScripts(const QString &root) {
     QFileInfoList scripts;
     QDirIterator files(root, QDir::Files | QDir::Readable | QDir::Hidden,
@@ -134,19 +148,8 @@ ProjectDialog::ProjectDialog(const ScriptProject &project, QWidget *parent)
     ui->debug->setCurrentIndex(project.options.debugLevel);
     ui->packageMode->setCurrentIndex(project.packageBytecode ? 1 : 0);
     setupCertificateField();
+    setupDependencies();
 
-    connect(ui->kind, &QComboBox::currentIndexChanged, this,
-            &ProjectDialog::updatePluginTab);
-    updatePluginTab();
-
-    auto plugin = project.metadata;
-    for (const auto &key :
-         {"id", "name", "author", "version", "entry", "icon", "readme",
-          "license", "homepage", "description", "certificate", "kind",
-          "resources", "scripts", "build"}) {
-        plugin.remove(QLatin1String(key));
-    }
-    ui->plugin->setPlainText(QString::fromUtf8(QJsonDocument(plugin).toJson()));
     connect(ui->buttons, &QDialogButtonBox::accepted, this,
             &ProjectDialog::accept);
     connect(ui->buttons, &QDialogButtonBox::rejected, this,
@@ -158,23 +161,11 @@ ProjectDialog::ProjectDialog(const ScriptProject &project, QWidget *parent)
 
 ProjectDialog::~ProjectDialog() = default;
 
-void ProjectDialog::updatePluginTab() {
-    ui->tabs->setTabVisible(ui->tabs->indexOf(ui->pluginTab),
-                            ui->kind->currentData() !=
-                                QStringLiteral("script"));
-}
-
 void ProjectDialog::accept() {
-    QJsonParseError error;
-    const auto extra =
-        QJsonDocument::fromJson(ui->plugin->toPlainText().toUtf8(), &error);
-    if (error.error != QJsonParseError::NoError || !extra.isObject()) {
-        WingMessageBox::critical(
-            this, tr("Project properties"),
-            tr("Additional metadata must be a JSON object."));
+    if (!updateDependencyValidation()) {
+        ui->tabs->setCurrentWidget(ui->dependenciesTab);
         return;
     }
-    m_project.metadata = extra.object();
     for (auto it = m_fields.begin(); it != m_fields.end(); ++it) {
         m_project.metadata.insert(it.key(), it.value()->text().trimmed());
     }
@@ -192,9 +183,8 @@ void ProjectDialog::accept() {
         return;
     }
     m_project.kind = ui->kind->currentData().toString();
-    if (m_project.kind != QStringLiteral("script") &&
-        !m_project.metadata.contains(QStringLiteral("SDK"))) {
-        m_project.metadata.insert(QStringLiteral("SDK"), WingHex::SDKVERSION);
+    if (m_project.kind != QStringLiteral("script")) {
+        saveDependencies();
     }
     m_project.entry = m_fields.value(QStringLiteral("entry"))->text().trimmed();
     m_project.resources = paths(ui->resources);
@@ -226,6 +216,161 @@ void ProjectDialog::accept() {
 }
 
 ScriptProject ProjectDialog::project() const { return m_project; }
+
+bool ProjectDialog::eventFilter(QObject *object, QEvent *event) {
+    if (event->type() == QEvent::FocusIn) {
+        auto *table = ui->dependencies;
+        const auto rowCount = table->rowCount();
+        for (int row = 0; row < rowCount; ++row) {
+            if (table->cellWidget(row, 0) == object) {
+                table->setCurrentCell(row, 0);
+                break;
+            }
+            if (table->cellWidget(row, 1) == object) {
+                table->setCurrentCell(row, 1);
+                break;
+            }
+        }
+    }
+    return FramelessDialogBase::eventFilter(object, event);
+}
+
+void ProjectDialog::setupDependencies() {
+    auto errorSizePolicy = ui->dependencyError->sizePolicy();
+    errorSizePolicy.setRetainSizeWhenHidden(true);
+    ui->dependencyError->setSizePolicy(errorSizePolicy);
+    ui->dependencies->horizontalHeader()->setSectionResizeMode(
+        QHeaderView::Stretch);
+    const auto dependencies =
+        m_project.metadata.value(QStringLiteral("Dependencies")).toArray();
+    for (const auto &dependency : dependencies) {
+        if (dependency.isString()) {
+            const auto text = dependency.toString();
+            appendDependency(text.section(':', 0, 0).trimmed(),
+                             text.section(':', 1).trimmed());
+        } else if (dependency.isObject()) {
+            const auto object = dependency.toObject();
+            appendDependency(
+                object.value(QStringLiteral("Id")).toString().trimmed(),
+                object.value(QStringLiteral("Version")).toString().trimmed());
+        }
+    }
+    connect(ui->kind, &QComboBox::currentIndexChanged, this,
+            &ProjectDialog::updateDependenciesTab);
+    connect(ui->dependencies, &QTableWidget::currentCellChanged, this,
+            &ProjectDialog::updateRemoveDependency);
+    connect(ui->addDependency, &QPushButton::clicked, this,
+            &ProjectDialog::addDependency);
+    connect(ui->removeDependency, &QPushButton::clicked, this,
+            &ProjectDialog::removeDependency);
+    updateDependenciesTab();
+    updateRemoveDependency();
+}
+
+void ProjectDialog::updateDependenciesTab() {
+    ui->tabs->setTabVisible(ui->tabs->indexOf(ui->dependenciesTab),
+                            ui->kind->currentData() !=
+                                QStringLiteral("script"));
+    updateDependencyValidation();
+}
+
+void ProjectDialog::updateRemoveDependency() {
+    ui->removeDependency->setEnabled(ui->dependencies->currentRow() >= 0);
+}
+
+void ProjectDialog::addDependency() {
+    auto *table = ui->dependencies;
+    const auto row = table->rowCount();
+    appendDependency({}, {});
+    table->setCurrentCell(row, 0);
+    table->cellWidget(row, 0)->setFocus();
+    updateDependencyValidation();
+}
+
+void ProjectDialog::removeDependency() {
+    auto *table = ui->dependencies;
+    const auto row = table->currentRow();
+    if (row >= 0) {
+        table->removeRow(row);
+        updateDependencyValidation();
+    }
+}
+
+void ProjectDialog::appendDependency(const QString &id,
+                                     const QString &version) {
+    auto *table = ui->dependencies;
+    const auto row = table->rowCount();
+    table->insertRow(row);
+    const auto warning = table->style()->standardIcon(
+        QStyle::SP_MessageBoxWarning, nullptr, table);
+    auto column = 0;
+    for (const auto &value : {id, version}) {
+        auto *editor = new QLineEdit(value, table);
+        editor->setAccessibleName(table->horizontalHeaderItem(column)->text());
+        editor->addAction(warning, QLineEdit::TrailingPosition)
+            ->setVisible(false);
+        table->setCellWidget(row, column, editor);
+        editor->installEventFilter(this);
+        connect(editor, &QLineEdit::textChanged, this,
+                &ProjectDialog::updateDependencyValidation);
+        ++column;
+    }
+}
+
+bool ProjectDialog::updateDependencyValidation() {
+    auto *table = ui->dependencies;
+    const auto rowCount = ui->kind->currentData() == QStringLiteral("script")
+                              ? 0
+                              : table->rowCount();
+    const auto idError = tr("Enter a valid plugin ID");
+    const auto versionError = tr("Enter a numeric version such as 1.2.0");
+    bool valid = true;
+    for (int row = 0; row < rowCount; ++row) {
+        auto *idEditor = static_cast<QLineEdit *>(table->cellWidget(row, 0));
+        auto *versionEditor =
+            static_cast<QLineEdit *>(table->cellWidget(row, 1));
+        const auto id = idEditor->text().trimmed();
+        const auto version = versionEditor->text().trimmed();
+        qsizetype suffixIndex = 0;
+        const bool validId = Utilities::isValidPluginId(id);
+        const bool validVersion =
+            version.isEmpty() ||
+            (!QVersionNumber::fromString(version, &suffixIndex).isNull() &&
+             suffixIndex == version.size());
+        showDependencyError(*idEditor, validId ? QString() : idError);
+        showDependencyError(*versionEditor,
+                            validVersion ? QString() : versionError);
+        valid = valid && validId && validVersion;
+    }
+    ui->dependencyError->setVisible(!valid);
+    ui->buttons->button(QDialogButtonBox::Ok)->setEnabled(valid);
+    return valid;
+}
+
+void ProjectDialog::saveDependencies() {
+    auto *table = ui->dependencies;
+    QJsonArray dependencies;
+    const auto rowCount = table->rowCount();
+    for (int row = 0; row < rowCount; ++row) {
+        const auto *idEditor =
+            static_cast<QLineEdit *>(table->cellWidget(row, 0));
+        const auto *versionEditor =
+            static_cast<QLineEdit *>(table->cellWidget(row, 1));
+        const auto id = idEditor->text().trimmed();
+        const auto version = versionEditor->text().trimmed();
+        QJsonObject dependency{{QStringLiteral("Id"), id}};
+        if (!version.isEmpty()) {
+            dependency.insert(QStringLiteral("Version"), version);
+        }
+        dependencies.append(dependency);
+    }
+    const auto key = QStringLiteral("Dependencies");
+    if (dependencies.isEmpty()) {
+        m_project.metadata.remove(key);
+    } else {
+        m_project.metadata.insert(key, dependencies);
+    }
+}
 
 void ProjectDialog::connectResourceField(QLineEdit *edit, QPushButton *browse,
                                          const QString &filter) {

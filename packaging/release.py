@@ -545,50 +545,6 @@ def collect(source: Path, destination: Path, tag: str, sha: str) -> None:
     index(destination, attachments, tag, sha)
 
 
-def gitee_candidates(manifest: dict) -> list[dict]:
-    """Select the mirror installers and prioritize the tagged AUR recipe."""
-    wanted = {("windows", "x86_64", "inno"), ("linux", "x86_64", "appimage"),
-              ("macos", "aarch64", "dmg")}
-    candidates = []
-    aur = None
-    for asset in manifest["assets"]:
-        key = (asset["platform"], asset["arch"], asset["format"])
-        if key in wanted:
-            wanted.remove(key)
-            candidates.append(asset)
-        elif key == ("linux", "any", "aur") and asset.get("target") == "aur":
-            aur = asset
-    if wanted:
-        raise ValueError(f"Missing Gitee candidates: {wanted}")
-    return [aur, *candidates] if aur is not None else candidates
-
-
-def prepare_gitee(source: Path, destination: Path, limit: int, budget: int) -> None:
-    """Prepare a private review artifact for the supported mirror assets."""
-    manifest = json.loads((source / "release.json").read_text(encoding="utf-8"))
-    destination.mkdir()
-    selected = []
-    notes = [f"# {APP} {manifest['tag']}", "",
-             f"预发行 / Pre-release: {manifest['prerelease']}", ""]
-    for asset in gitee_candidates(manifest):
-        name = asset["file"]
-        if Path(name).name != name:
-            raise ValueError(f"Invalid Gitee attachment name: {name}")
-        path = source / name
-        if digest(path) != asset["sha256"]:
-            raise ValueError(f"Invalid Gitee attachment checksum: {name}")
-        size = path.stat().st_size
-        if size > limit or size > budget:
-            notes.append(f"- 跳过 / Skipped `{name}` ({size} bytes). 超出附件配额 / Quota exceeded.")
-        else:
-            budget -= size
-            shutil.copy2(path, destination / name)
-            selected.append(asset)
-            notes.append(f"- 待审 / For review `{name}` ({size} bytes).")
-    index(destination, selected, manifest["tag"], manifest["sha"])
-    (destination / "RELEASE_NOTES.md").write_text("\n".join(notes) + "\n", encoding="utf-8")
-
-
 def workflow_matrix() -> dict:
     """Group macOS packages into one runner while retaining per-target receipts."""
     enabled = release_jobs()
@@ -625,11 +581,6 @@ def main() -> None:
     combined.add_argument("destination", type=Path)
     combined.add_argument("tag")
     combined.add_argument("sha")
-    mirror = sub.add_parser("gitee")
-    mirror.add_argument("source", type=Path)
-    mirror.add_argument("destination", type=Path)
-    mirror.add_argument("--limit", type=int, default=100_000_000)
-    mirror.add_argument("--budget", type=int, default=1_000_000_000)
     args = parser.parse_args()
     if args.command == "matrix":
         print(json.dumps(workflow_matrix(), separators=(",", ":")))
@@ -639,10 +590,8 @@ def main() -> None:
         package_job(args.job, args.tag, args.build_dir, args.backend)
     elif args.command == "aur-recipes":
         export_aur_recipes(args.tag, args.destination)
-    elif args.command == "collect":
-        collect(args.source, args.destination, args.tag, args.sha)
     else:
-        prepare_gitee(args.source, args.destination, args.limit, args.budget)
+        collect(args.source, args.destination, args.tag, args.sha)
 
 
 if __name__ == "__main__":

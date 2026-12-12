@@ -18,6 +18,7 @@
 #ifndef LSPSETTINGDIALOG_H
 #define LSPSETTINGDIALOG_H
 
+#include <QString>
 #include <QWidget>
 
 #include "WingPlugin/settingpage.h"
@@ -30,6 +31,8 @@ class LspSettingDialog : public WingHex::SettingPage {
     Q_OBJECT
 
 public:
+    static constexpr QLatin1StringView PageId{"Scripting.Luau"};
+
     explicit LspSettingDialog(QWidget *parent = nullptr);
     ~LspSettingDialog();
 

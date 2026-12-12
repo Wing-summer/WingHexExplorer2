@@ -71,13 +71,16 @@ ScriptSettingDialog::ScriptSettingDialog(QWidget *parent)
 
     connect(ui->cbEnable, &QCheckBox::toggled, this,
             &ScriptSettingDialog::optionNeedRestartChanged);
-    connect(ui->cbAllowUsrScript, &QCheckBox::toggled, this,
-            &ScriptSettingDialog::optionNeedRestartChanged);
     connect(ui->listWidget, &QListWidget::itemChanged, this,
             &ScriptSettingDialog::updateSaveButton);
+
+    connect(ui->cbAllowUsrScript, &QCheckBox::toggled, this,
+            &ScriptSettingDialog::optionNeedRestartChanged);
     auto set = &SettingManager::instance();
     connect(ui->cbEnable, &QCheckBox::toggled, set,
             &SettingManager::setScriptEnabled);
+    connect(ui->cbEnable, &QCheckBox::toggled, this,
+            &ScriptSettingDialog::updateOptionAvailability);
     connect(ui->cbAllowUsrScript, &QCheckBox::toggled, set,
             &SettingManager::setAllowUsrScriptInRoot);
     connect(ui->cbFileWrite, &QCheckBox::toggled, set,
@@ -93,6 +96,7 @@ ScriptSettingDialog::ScriptSettingDialog(QWidget *parent)
             &ScriptSettingDialog::editSelectedProperties);
     connect(ui->clearInputHistory, &QPushButton::clicked, this,
             &ScriptSettingDialog::clearConsoleHistory);
+
     createCategoryMenu();
 }
 
@@ -103,15 +107,12 @@ void ScriptSettingDialog::loadData() {
     const bool enabled = settings.scriptEnabled();
     for (const auto &[option, checked] :
          {qMakePair(ui->cbEnable, enabled),
-          qMakePair(ui->cbAllowUsrScript, settings.allowUsrScriptInRoot()),
           qMakePair(ui->cbFileWrite, settings.scriptFileEnableOverwrite()),
           qMakePair(ui->cbFileSysWrite, settings.scriptFileSystemWrite())}) {
         const QSignalBlocker blocker(option);
         option->setChecked(checked);
     }
-    ui->cbAllowUsrScript->setEnabled(enabled);
-    ui->cbFileWrite->setEnabled(enabled);
-    ui->cbFileSysWrite->setEnabled(enabled);
+    updateOptionAvailability();
     ui->groupBox_2->setEnabled(enabled);
     updateCategoryDetails(nullptr);
     const QSignalBlocker blocker(ui->listWidget);
@@ -131,6 +132,19 @@ void ScriptSettingDialog::loadData() {
         appendCategory(*ui->listWidget, scripts.sysDirMeta(category),
                        hiddenSystem.contains(category));
     }
+}
+
+void ScriptSettingDialog::updateOptionAvailability() {
+    const auto &settings = SettingManager::instance();
+    const bool enabled = settings.scriptEnabled();
+    const bool adminConfigurable =
+        enabled && SettingManager::canConfigureAdminScripts();
+    const QSignalBlocker blocker(ui->cbAllowUsrScript);
+    ui->cbAllowUsrScript->setChecked(adminConfigurable &&
+                                     settings.allowUsrScriptInRoot());
+    ui->cbAllowUsrScript->setEnabled(adminConfigurable);
+    ui->cbFileWrite->setEnabled(enabled);
+    ui->cbFileSysWrite->setEnabled(enabled);
 }
 
 void ScriptSettingDialog::updateCategoryDetails(QListWidgetItem *item) {
@@ -251,7 +265,7 @@ QIcon ScriptSettingDialog::categoryIcon() const {
 
 QString ScriptSettingDialog::name() const { return tr("Script"); }
 
-QString ScriptSettingDialog::id() const { return QStringLiteral("Script"); }
+QString ScriptSettingDialog::id() const { return PageId; }
 
 bool ScriptSettingDialog::containUnsavedChanges() const {
     for (int row = 0; row < ui->listWidget->count(); ++row) {

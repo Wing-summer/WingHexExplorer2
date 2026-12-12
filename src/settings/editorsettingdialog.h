@@ -18,6 +18,7 @@
 #ifndef EDITORSETTINGDIALOG_H
 #define EDITORSETTINGDIALOG_H
 
+#include <QString>
 #include <QWidget>
 
 #include "WingPlugin/settingpage.h"
@@ -30,6 +31,10 @@ class EditorSettingDialog : public WingHex::SettingPage {
     Q_OBJECT
 
 public:
+    static constexpr QLatin1StringView PageId{"Editor"};
+
+    static QString pageTitle();
+
     explicit EditorSettingDialog(QWidget *parent = nullptr);
     ~EditorSettingDialog();
 

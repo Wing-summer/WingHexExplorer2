@@ -229,7 +229,7 @@ private:
                               bool select = true);
 
 private:
-    PluginInfo parsePluginMetadata(const QJsonObject &meta);
+    PluginInfo parsePluginMetadata(const QJsonObject &meta, bool isScript);
 
     PluginStatus checkPluginMetadata(const PluginInfo &meta);
 

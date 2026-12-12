@@ -14,16 +14,29 @@ sources, generated `.d.luau` declarations and licenses without network access.
 | 模块 / Module | 功能 / Purpose |
 | --- | --- |
 | `env` | 深度只读的宿主 UI 语言、应用和运行时 Qt 版本 / Deeply read-only UI locale, application and runtime Qt versions |
+| `utable` | 支持 UTF-8 文本键的表 / Tables with UTF-8 text keys |
 | `i18n` | 每脚本独立词典和 `tr` / Independent dictionaries and `tr` |
 | `icons` | `StandardIcon` 枚举及当前主题图像 / StandardIcon IDs and current-theme images |
 | `ribbon` | 构建插件 Ribbon 标签页、按钮组和按钮 / Plugin Ribbon tabs, button groups and buttons |
 | `dock` | 构建插件停靠窗口描述 / Plugin dock descriptions |
+| `editorview` | 构建编辑器视图工厂 / Editor view factories |
 | `url` | 构建文件、设备和工作区 URL / File, device and workspace URLs |
 | `binary` | 固定布局编解码、cffi 布局适配 / Fixed layouts and cffi adaptation |
 | `analysis` | 文档作用域、事务写回及标注 / Document scopes, transactional writes and annotations |
 | `binaryreader` | PE/ELF 有界随机访问解析计划 / Bounded random-access parser plans |
 | `bytes`, `base64`, `lz4` | 字节转换、规范 Base64、LZ4 block / Byte conversion, canonical Base64, LZ4 blocks |
 | `mcp` | MIT 许可的 MCP 2026-07-28 核心及 HTTP 服务 / MIT MCP 2026-07-28 core and HTTP server |
+
+文本参数可以传入 `string` 或 `ustring`。使用 `bytes.decode_utf8(data)` 将工作区的 `string | bytearray` 直接解码为 `ustring`。保存时用 `to_bytearray()` 获取 UTF-8 字节。字节工具接收 `ustring` 时使用 UTF-8，接收 `string`、`bytearray` 或 `buffer` 时保留原始字节。
+
+Text parameters accept `string` or `ustring`. Use `bytes.decode_utf8(data)` to decode workspace data of type `string | bytearray` into a `ustring`. Save UTF-8 bytes with `to_bytearray()`. Byte utilities encode `ustring` as UTF-8 and preserve the bytes of `string`, `bytearray` and `buffer`.
+
+```luau
+local bytes = require("@s/bytes")
+local function load_note(data: string | bytearray): ustring
+    return bytes.decode_utf8(data)
+end
+```
 
 ## 部署与声明 / Deployment and declarations
 
@@ -46,6 +59,49 @@ global declarations. Deployment removes only obsolete, unmodified files it owns.
 内置模块 `@b/winghex` 的声明及依赖随 WingLuauQt 绑定一起生成和部署。`StandardIcon` 的键来自 Qt 元对象数据，与运行时使用同一枚举。
 
 The declaration for `@b/winghex` and its dependencies are generated and deployed with the WingLuauQt bindings. Qt meta-object data supplies the `StandardIcon` keys from the same enum the runtime uses.
+
+## 文本类型 / Text type
+
+全局类型别名 `Text` 等价于 `string | ustring`，无需 `require`。
+它适用于接受两种文本的参数。返回值类型已知时，仍可明确写出 `string` 或 `ustring`。
+
+The global alias `Text` means `string | ustring` and needs no import.
+Use it for parameters that accept either type. Keep a specific return type
+when the function always returns `string` or `ustring`.
+
+```luau
+local function greeting(name: Text): string
+    return string.format("Hello, %s", name)
+end
+
+print(greeting("WingHex"))
+print(greeting(ustring("世界")))
+```
+
+## 文本键 / Text keys
+
+```luau
+local utable = require("@s/utable")
+local counts = utable { hello = 42 }
+local key = ustring("hello")
+counts[key] += 1
+assert(counts.hello == 43)
+
+local names: utable.Map<string> = utable.new()
+names[ustring("名称")] = "WingHex"
+assert(names["名称"] == "WingHex")
+```
+
+`utable(source)` 和 `utable.new(source)` 浅拷贝源表。普通索引读写将
+`ustring` 键转为 UTF-8 `string`，初始化时遇到重复文本键会报错。
+遍历得到字符串键，使用 `rawget` 或 `rawset` 时请直接传字符串。
+`utable.create` 和 `utable.pack` 也支持文本键。原生 `table` 保持不变。
+
+`utable(source)` and `utable.new(source)` make a shallow copy. Normal indexing
+converts `ustring` keys to UTF-8 strings. Duplicate text keys raise an error
+during construction. Iteration yields string keys. Use strings directly with
+`rawget` and `rawset`. Tables from `utable.create` and `utable.pack` also support
+text keys. The native `table` library stays unchanged.
 
 ## 翻译与图标 / Translation and icons
 

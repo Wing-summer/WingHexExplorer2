@@ -63,7 +63,7 @@
       <item row="0" column="1">
        <widget class="QCheckBox" name="cbAllowUsrScript">
         <property name="text">
-         <string>Allow user scripts as root</string>
+         <string>Allow user scripts as admin</string>
         </property>
        </widget>
       </item>

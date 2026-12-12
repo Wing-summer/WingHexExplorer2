@@ -6,11 +6,18 @@
       "$value": "Environment"
     }
   },
+  "utable": {
+    "doc": "Tables with UTF-8 text keys. / 支持 UTF-8 文本键的表。",
+    "types": "export type Map<V, K = never> = { [K | Text]: V }\ntype From<T> = T & Map<index<T & { [never]: any }, keyof<T>>>\ntype New = (() -> Map<any>) & (<T>(source: T) -> From<T>)\ntype Library = typeof(table) & { new: New }\ntype Call = ((self: Library) -> Map<any>) & (<T>(self: Library, source: T) -> From<T>)",
+    "exports": {
+      "$value": "setmetatable<Library, { __call: Call }>"
+    }
+  },
   "i18n": {
     "doc": "Locale-neutral dictionaries with parent-tag fallback. / 与语种无关的词典，按语言标签逐级回退。",
-    "types": "export type Catalog = { [string]: { [string]: string } }\nexport type Translator = (source: string, ...any) -> string",
+    "types": "export type Catalog = { [string]: { [string]: string } }\nexport type Translator = (source: Text, ...any) -> string",
     "exports": {
-      "create": "(catalog: Catalog, locale: string?) -> Translator"
+      "create": "(catalog: Catalog, locale: Text?) -> Translator"
     }
   },
   "icons": {
@@ -25,12 +32,12 @@
   },
   "ribbon": {
     "doc": "Construct plugin Ribbon tabs, button groups, and buttons. / 构建插件 Ribbon 标签页、按钮组和按钮。",
-    "types": "local qt = require(\"@b/qt\")\nlocal host = require(\"@b/winghex\")\nexport type ToolButton = typeof(qt.QToolButton.new())\nexport type ButtonOptions = { icon: (host.Icon | number)?, tooltip: string?, shortcut: string? }\nexport type ToolBox = { name: string, tools: {ToolButton} }\nexport type RibbonToolBox = { category: string, display_name: string, toolboxes: {ToolBox} }\nexport type Categories = { File: string, Edit: string, View: string, Script: string, Plugin: string, Settings: string, About: string }",
+    "types": "local qt = require(\"@b/qt\")\nlocal host = require(\"@b/winghex\")\nexport type ToolButton = typeof(qt.QToolButton.new())\nexport type ButtonOptions = { icon: (host.Icon | number)?, tooltip: Text?, shortcut: Text? }\nexport type ToolBox = { name: string, tools: {ToolButton} }\nexport type RibbonToolBox = { category: string, display_name: string, toolboxes: {ToolBox} }\nexport type Categories = { File: string, Edit: string, View: string, Script: string, Plugin: string, Settings: string, About: string }",
     "exports": {
       "Category": "Categories",
-      "create_tool_button": "(text: string, on_clicked: (() -> ())?, options: ButtonOptions?) -> ToolButton",
-      "create_toolbox": "(name: string, ...ToolButton) -> ToolBox",
-      "create_ribbon_toolbox": "((category: string, ...ToolBox) -> RibbonToolBox) & ((category: string, display_name: string, ...ToolBox) -> RibbonToolBox)"
+      "create_tool_button": "(text: Text, on_clicked: (() -> ())?, options: ButtonOptions?) -> ToolButton",
+      "create_toolbox": "(name: Text, ...ToolButton) -> ToolBox",
+      "create_ribbon_toolbox": "((category: Text, ...ToolBox) -> RibbonToolBox) & ((category: Text, display_name: Text, ...ToolBox) -> RibbonToolBox)"
     }
   },
   "dock": {
@@ -38,22 +45,30 @@
     "types": "local qt = require(\"@b/qt\")\nexport type Widget = typeof(qt.QWidget.new())\nexport type DockWidget = { id: string, name: string, widget: Widget, area: number? }\nexport type Areas = { None: number, Left: number, Right: number, Top: number, Bottom: number }",
     "exports": {
       "Area": "Areas",
-      "create_dock_widget": "((id: string, widget: Widget, area: number?) -> DockWidget) & ((id: string, name: string, widget: Widget, area: number?) -> DockWidget)"
+      "create_dock_widget": "((id: Text, widget: Widget, area: number?) -> DockWidget) & ((id: Text, name: Text, widget: Widget, area: number?) -> DockWidget)"
+    }
+  },
+  "editorview": {
+    "doc": "Construct a plugin editor view factory. / 构建插件编辑器视图工厂。",
+    "types": "local plugin = require(\"@b/plugin\")\nlocal host = require(\"@b/winghex\")\nexport type ViewState = plugin.WingViewState\nexport type ViewFactory = plugin.WingViewFactory\nexport type CreateView = (factory: ViewFactory, source: ViewState?) -> ViewState\nexport type Icon = host.Icon | Text",
+    "exports": {
+      "create_editor_view_widget": "(id: Text, name: Text, create: CreateView, icon: Icon?) -> ViewFactory"
     }
   },
   "url": {
     "doc": "Construct host document URLs. / 构建宿主文档 URL。",
     "types": "local host = require(\"@b/winghex\")\nexport type Url = typeof(host.file_url(\"\"))",
     "exports": {
-      "file_url": "(filename: string | ustring) -> Url",
-      "device_url": "(extension: string | ustring, filename: string | ustring) -> Url",
-      "workspace_url": "(filename: string | ustring) -> Url"
+      "file_url": "(filename: Text) -> Url",
+      "device_url": "(extension: Text, filename: Text) -> Url",
+      "workspace_url": "(filename: Text) -> Url"
     }
   },
   "bytes": {
     "doc": "Strict hexadecimal and string/buffer conversions. / 严格十六进制及字节转换。",
-    "types": "export type Bytes = string | buffer",
+    "types": "export type Bytes = Text | bytearray | buffer",
     "exports": {
+      "decode_utf8": "(data: string | bytearray) -> ustring",
       "buffer": "(value: Bytes) -> buffer",
       "string": "(value: Bytes) -> string",
       "from_hex": "(value: Bytes) -> buffer",
@@ -64,42 +79,42 @@
     "doc": "Canonical padded Base64. / 带填充的规范 Base64。",
     "types": "",
     "exports": {
-      "encode": "(value: string | buffer) -> string",
-      "decode": "(value: string | buffer) -> buffer"
+      "encode": "(value: Text | bytearray | buffer) -> string",
+      "decode": "(value: Text | bytearray | buffer) -> buffer"
     }
   },
   "lz4": {
     "doc": "LZ4 block format; bounded decompression. / LZ4 块格式及有界解压。",
     "types": "",
     "exports": {
-      "compress": "(value: string | buffer) -> string",
-      "decompress": "(value: string | buffer, maxBytes: number?) -> string"
+      "compress": "(value: Text | bytearray | buffer) -> string",
+      "decompress": "(value: Text | bytearray | buffer, maxBytes: number?) -> string"
     }
   },
   "binary": {
     "doc": "Fixed binary layouts; offsets are zero based. / 固定二进制布局，偏移从零开始。",
-    "types": "export type Field = { name: string, type: string | Schema, offset: number?, size: number?, count: number?, endian: string?, group: number? }\nexport type Definition = { fields: {Field}, size: number?, endian: string?, union: boolean?, member: string? }\nexport type Schema = { name: string, size: number, endian: string, fields: {Field} }\nexport type Source = { size: number, read: (offset: number, size: number) -> string }\nexport type Options = { maxBytes: number?, maxDepth: number?, maxWork: number? }\nexport type Mark = { path: string?, name: string?, offset: number, size: number, raw: string?, group: number?, bookmark: boolean?, foreground: any?, background: any? }\nexport type Result = { schema: Schema, values: {[string]: any}, fields: {Mark}, original: string, offset: number, size: number }",
+    "types": "export type Field = { name: Text, type: Text | Schema, offset: number?, size: number?, count: number?, endian: Text?, group: number? }\nexport type Definition = { fields: {Field}, size: number?, endian: Text?, union: boolean?, member: Text? }\nexport type Schema = { name: string, size: number, endian: string, fields: {Field} }\nexport type Source = { size: number, read: (offset: number, size: number) -> string }\nexport type Options = { maxBytes: number?, maxDepth: number?, maxWork: number? }\nexport type Mark = { path: Text?, name: Text?, offset: number, size: number, raw: string?, group: number?, bookmark: boolean?, foreground: any?, background: any? }\nexport type Result = { schema: Schema, values: {[string]: any}, fields: {Mark}, original: string, offset: number, size: number }",
     "exports": {
-      "register": "(name: string, definition: Definition) -> Schema",
-      "register_cffi": "(name: string, ffi: any, ctype: string, definition: Definition) -> Schema",
-      "decode": "(schema: string | Schema, source: string | buffer | Source, offset: number?, options: Options?) -> Result",
-      "encode": "(schema: string | Schema, values: {[string]: any}, original: (string | buffer)?, options: Options?) -> string"
+      "register": "(name: Text, definition: Definition) -> Schema",
+      "register_cffi": "(name: Text, ffi: any, ctype: Text, definition: Definition) -> Schema",
+      "decode": "(schema: Text | Schema, source: Text | bytearray | buffer | Source, offset: number?, options: Options?) -> Result",
+      "encode": "(schema: Text | Schema, values: {[string]: any}, original: (Text | bytearray | buffer)?, options: Options?) -> string"
     }
   },
   "analysis": {
     "doc": "Scoped document parsing, transactional writes and annotations. / 作用域文档解析、事务写回与标注。",
-    "types": "local binary = require(\"@s/binary\")\nlocal hexdoc = require(\"@s/hexdoc\")\nexport type Document = hexdoc.Document\nexport type AnnotationOptions = { title: string?, offset: number?, tr: ((source: string) -> string)? }",
+    "types": "local binary = require(\"@s/binary\")\nlocal hexdoc = require(\"@s/hexdoc\")\nexport type Document = hexdoc.Document\nexport type AnnotationOptions = { title: Text?, offset: number?, tr: ((source: string) -> (Text))? }",
     "exports": {
       "current": "<A..., R...>(callback: (Document, A...) -> R..., A...) -> R...",
-      "transaction": "<R...>(document: Document, title: string, callback: () -> R...) -> R...",
-      "read": "(document: Document, schema: string | binary.Schema, offset: number?, options: binary.Options?) -> binary.Result",
-      "write": "(document: Document, result: binary.Result, values: {[string]: any}?, title: string?) -> binary.Result",
+      "transaction": "<R...>(document: Document, title: Text, callback: () -> R...) -> R...",
+      "read": "(document: Document, schema: Text | binary.Schema, offset: number?, options: binary.Options?) -> binary.Result",
+      "write": "(document: Document, result: binary.Result, values: {[string]: any}?, title: Text?) -> binary.Result",
       "annotate": "(document: Document, marks: {binary.Mark}, options: AnnotationOptions?) -> number"
     }
   },
   "binaryreader": {
     "doc": "Bounded random-access PE/ELF parser plans. / PE/ELF 有界随机读取和标注计划。",
-    "types": "export type Mark = {offset: number, size: number, name: string, group: number, order: number}\nexport type Reader = { size: number, little: boolean, marks: {Mark}, read: (number, number) -> string,\n range: (Reader, number, number) -> (), bytes: (Reader, number, number) -> string, uint: (Reader, number, number) -> number,\n delta: (Reader, number, number, number) -> number, mark: (Reader, number, number, string, number?) -> (),\n struct: (Reader, number, string, string, number?) -> number, array: (Reader, number, number, number, number, (number, number) -> ()) -> (),\n cstring: (Reader, number, number?, string, number?) -> string, finish: (Reader) -> () }",
+    "types": "export type Mark = {offset: number, size: number, name: string, group: number, order: number}\nexport type Reader = { size: number, little: boolean, marks: {Mark}, read: (number, number) -> string,\n range: (Reader, number, number) -> (), bytes: (Reader, number, number) -> string, uint: (Reader, number, number) -> number,\n delta: (Reader, number, number, number) -> number, mark: (Reader, number, number, Text, number?) -> (),\n struct: (Reader, number, Text, Text, number?) -> number, array: (Reader, number, number, number, number, (number, number) -> ()) -> (),\n cstring: (Reader, number, number?, Text, number?) -> string, finish: (Reader) -> () }",
     "exports": {
       "number": "(value: any) -> number",
       "new": "(size: any, read: (number, number) -> string) -> Reader"
@@ -107,7 +122,7 @@
   },
   "mcp/init": {
     "doc": "MCP 2026-07-28 server with explicit HTTP lifetime. / 显式 HTTP 生命周期的 MCP 服务。",
-    "types": "export type ServerOptions = { name: string, version: string }\nexport type ToolDefinition = { name: string, description: string?, inputSchema: any? }\nexport type ResourceDefinition = { uri: string, name: string?, description: string?, mimeType: string? }\nexport type PromptDefinition = { name: string, description: string?, arguments: any? }\nexport type HttpOptions = { host: string?, port: number?, path: string?, allowedOrigins: {string}?, maxMessageBytes: number?, maxConnections: number? }\nexport type Transport = { host: string, port: number, path: string, stop: (Transport) -> () }\nexport type Server = { tool: (Server, ToolDefinition, (any) -> any) -> (), resource: (Server, ResourceDefinition, (any) -> any) -> (), prompt: (Server, PromptDefinition, (any) -> any) -> (), use: (Server, any) -> (), dispatch: (Server, any) -> any?, serve_http: (Server, HttpOptions?) -> Transport, stop: (Server) -> () }",
+    "types": "export type ServerOptions = { name: Text, version: Text }\nexport type ToolDefinition = { name: Text, description: Text?, inputSchema: any? }\nexport type ResourceDefinition = { uri: Text, name: Text?, description: Text?, mimeType: Text? }\nexport type PromptDefinition = { name: Text, description: Text?, arguments: any? }\nexport type HttpOptions = { host: Text?, port: number?, path: Text?, allowedOrigins: {Text}?, maxMessageBytes: number?, maxConnections: number? }\nexport type Transport = { host: string, port: number, path: string, stop: (Transport) -> () }\nexport type Server = { tool: (Server, ToolDefinition, (any) -> any) -> (), resource: (Server, ResourceDefinition, (any) -> any) -> (), prompt: (Server, PromptDefinition, (any) -> any) -> (), use: (Server, any) -> (), dispatch: (Server, any) -> any?, serve_http: (Server, HttpOptions?) -> Transport, stop: (Server) -> () }",
     "exports": {
       "ProtocolVersion": "string",
       "new": "(options: ServerOptions) -> Server"
@@ -124,17 +139,18 @@
       }
     },
     "doc": "Read-only native host module, loaded with @b/winghex. / 只读宿主模块，使用 @b/winghex 加载。",
-    "types": "local network = require(\"@b/network\")\nexport type Environment = env.Environment\ndeclare extern type StandardIconValue extends _qtluau_QVariant with\n    type_name: (self: StandardIconValue) -> \"QIcon\"\nend\ndeclare extern type StandardPixmapValue extends _qtluau_QVariant with\n    type_name: (self: StandardPixmapValue) -> \"QPixmap\"\nend\nexport type Icon = StandardIconValue\nexport type Pixmap = StandardPixmapValue",
+    "types": "local network = require(\"@b/network\")\nexport type Environment = env.Environment\ndeclare extern type StandardPixmapValue extends _qtluau_QVariant with\n    type_name: (self: StandardPixmapValue) -> \"QPixmap\"\nend\nexport type Icon = _qtluau_QIcon\nexport type Pixmap = StandardPixmapValue",
     "exports": {
       "env": "Environment",
       "StandardIcon": "IconIds",
+      "decode_utf8": "(data: string | bytearray) -> ustring",
       "standard_icon": "(id: number) -> Icon",
       "standard_pixmap": "(id: number) -> Pixmap",
       "standard_icon_data": "(id: number) -> string",
-      "get_color": "(title: string | ustring, parent: _qt_QWidget?) -> color",
-      "file_url": "(filename: string | ustring) -> _qt_QUrl",
-      "device_url": "(extension: string | ustring, filename: string | ustring) -> _qt_QUrl",
-      "workspace_url": "(filename: string | ustring) -> _qt_QUrl",
+      "get_color": "(title: Text, parent: _qt_QWidget?) -> color",
+      "file_url": "(filename: Text) -> _qt_QUrl",
+      "device_url": "(extension: Text, filename: Text) -> _qt_QUrl",
+      "workspace_url": "(filename: Text) -> _qt_QUrl",
       "release_socket_on_disconnect": "(socket: typeof(network.tcp_socket.new())) -> ()",
       "bundle": "bundle.Module",
       "guiAvailable": "boolean"
@@ -145,8 +161,8 @@
     "types": "export type Info = { id: string, name: string, version: string?, author: string?, kind: string?, entry: string? }",
     "exports": {
       "info": "() -> Info?",
-      "read": "(path: string) -> buffer",
-      "list": "(path: string?) -> {string}"
+      "read": "(path: Text) -> buffer",
+      "list": "(path: Text?) -> {string}"
     }
   }
 }

@@ -20,6 +20,7 @@
 
 #include <memory>
 
+#include <QAnyStringView>
 #include <QFutureWatcher>
 #include <QMainWindow>
 #include <QObject>
@@ -152,7 +153,7 @@ private:
 
     void registerPluginSettingPage(IWingPlugin *plugin, SettingPage *page);
     void ensureSettingsDialog();
-    void ensureScriptSettingsDialog();
+    void showSettingsPage(QAnyStringView id);
     void installPluginEditorWidgets();
     void registerPluginEditorWidgets(
         WingHex::IWingPlugin *plugin,
@@ -244,7 +245,6 @@ private slots:
     void on_compare();
     void on_settingCompare();
     void on_settingGeneral();
-    void on_settingScript();
     void on_settingPlugin();
 
     void on_about();
@@ -592,7 +592,6 @@ private:
 
     bool m_initializing = true;
     SettingDialog *m_setdialog = nullptr;
-    SettingDialog *m_scriptsetdlg = nullptr;
     RecentFileManager *m_recentmanager = nullptr;
     QMenu *m_recentMenu = nullptr;
 

@@ -70,7 +70,7 @@ function Methods:mark(offset, size, name, group)
     self:range(offset, size)
     if size == 0 then return end
     assert(#self.marks < 200000, "Annotation limit exceeded")
-    table.insert(self.marks, { offset = offset, size = size, name = name, group = group or 1, order = #self.marks + 1 })
+    table.insert(self.marks, { offset = offset, size = size, name = tostring(name), group = group or 1, order = #self.marks + 1 })
 end
 
 -- Layout syntax: field:size, separated by whitespace. Values stay as raw bytes;

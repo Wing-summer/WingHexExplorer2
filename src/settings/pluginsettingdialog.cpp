@@ -177,33 +177,20 @@ PluginSettingDialog::PluginSettingDialog(QWidget *parent)
 
     reload();
 
-    if (qEnvironmentVariableBool("WINGHEX_DISABLE_PLUGIN_SYSTEM", false)) {
-        ui->groupBox->setEnabled(false);
-        ui->tabPluginInfo->setEnabled(false);
-        ui->tabDevInfo->setEnabled(false);
-        return;
-    }
-    ui->cbEnablePlugin->setEnabled(
-        !qEnvironmentVariableBool("WINGHEX_DISABLE_PLUGIN", false));
-    ui->cbEnablePluginRoot->setEnabled(
-        !qEnvironmentVariableBool("WINGHEX_DISALLOW_ROOT_PLUGIN", true));
-    ui->tabDevInfo->setEnabled(
-        !qEnvironmentVariableBool("WINGHEX_DISABLE_EXTDRV", false));
-    for (auto *option : {ui->cbEnablePlugin, ui->cbEnablePluginRoot}) {
-        if (option->isEnabled()) {
-            connect(option, &QCheckBox::toggled, this,
-                    &PluginSettingDialog::optionNeedRestartChanged);
-        }
-    }
-
     auto &pluginSystem = PluginSystem::instance();
     populatePluginLists(pluginSystem);
 
-    auto set = &SettingManager::instance();
-    connect(ui->cbEnablePlugin, &QCheckBox::toggled, set,
+    auto *settings = &SettingManager::instance();
+    connect(ui->cbEnablePlugin, &QCheckBox::toggled, settings,
             &SettingManager::setEnablePlugin);
-    connect(ui->cbEnablePluginRoot, &QCheckBox::toggled, set,
+    connect(ui->cbEnablePlugin, &QCheckBox::toggled, this,
+            &PluginSettingDialog::reload);
+    connect(ui->cbEnablePlugin, &QCheckBox::toggled, this,
+            &PluginSettingDialog::optionNeedRestartChanged);
+    connect(ui->cbEnablePluginRoot, &QCheckBox::toggled, settings,
             &SettingManager::setEnablePlgInRoot);
+    connect(ui->cbEnablePluginRoot, &QCheckBox::toggled, this,
+            &PluginSettingDialog::optionNeedRestartChanged);
 
     connect(ui->plglist, &QListWidget::itemChanged, this,
             &PluginSettingDialog::onPluginCheckChanged);
@@ -328,16 +315,24 @@ void PluginSettingDialog::populatePluginLists(PluginSystem &pluginSystem) {
 PluginSettingDialog::~PluginSettingDialog() { delete ui; }
 
 void PluginSettingDialog::reload() {
-    this->blockSignals(true);
-    auto &set = SettingManager::instance();
-    auto ep = set.enablePlugin();
-    ui->cbEnablePlugin->setChecked(ep);
-    if (ep) {
-        ui->cbEnablePluginRoot->setChecked(set.enablePlgInRoot());
-    } else {
-        ui->cbEnablePluginRoot->setEnabled(false);
-    }
-    this->blockSignals(false);
+    const auto &settings = SettingManager::instance();
+    const bool systemConfigurable = SettingManager::canConfigurePluginSystem();
+    const bool systemChecked = systemConfigurable && settings.enablePlugin();
+    const bool adminConfigurable =
+        systemChecked && SettingManager::canConfigureAdminPlugins();
+
+    const QSignalBlocker pluginsBlocker(ui->cbEnablePlugin);
+    const QSignalBlocker adminBlocker(ui->cbEnablePluginRoot);
+    ui->cbEnablePlugin->setChecked(systemChecked);
+    ui->cbEnablePlugin->setEnabled(systemConfigurable);
+    ui->cbEnablePluginRoot->setChecked(adminConfigurable &&
+                                       settings.enablePlgInRoot());
+    ui->cbEnablePluginRoot->setEnabled(adminConfigurable);
+    ui->tabWidget->setTabEnabled(ui->tabWidget->indexOf(ui->tabPluginInfo),
+                                 SettingManager::canConfigurePlugins());
+    ui->tabWidget->setTabEnabled(
+        ui->tabWidget->indexOf(ui->tabDevInfo),
+        SettingManager::canConfigureDeviceExtensions());
 }
 
 QIcon PluginSettingDialog::categoryIcon() const {
@@ -347,7 +342,7 @@ QIcon PluginSettingDialog::categoryIcon() const {
 
 QString PluginSettingDialog::name() const { return tr("Plugin"); }
 
-QString PluginSettingDialog::id() const { return QStringLiteral("Plugin"); }
+QString PluginSettingDialog::id() const { return PageId; }
 
 bool PluginSettingDialog::containUnsavedChanges() const {
     return ui->btndevSave->isEnabled() || ui->btnplgSave->isEnabled();
