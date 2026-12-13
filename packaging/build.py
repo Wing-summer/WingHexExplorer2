@@ -25,7 +25,7 @@ APP = "WingHexExplorer2"
 APP_ID = "com.wingsummer.winghexexplorer2"
 MODES = (("WingHexDiff", "--diff", "app-diff"),
          ("WingHexScript", "--script", "app-script"))
-RECIPES = {"aur", "script"}
+RECIPES = {"script"}
 OPENSSL_SONAMES = ("libssl.so.3", "libcrypto.so.3")
 
 
@@ -506,7 +506,6 @@ def package_config(job: dict, stage: Path, work: Path, version: str,
         "archive": {"payload": str(work / "portable")},
         "makeself": {"payload": str(work / "portable"),
                      "startup": str(PACKAGING / "self-extract.sh")},
-        "aur": {"recipe": str(work / "recipe-input/aur")},
         "script": {"recipe": str(PACKAGING / "recipes/script"), "entry": "install.sh"},
     }
     if qt_target is not None:

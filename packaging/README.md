@@ -24,13 +24,13 @@ python packaging/release.py package linux-x86_64 v2.3.9-rc1 --backend archive
 
 本地运行需要已安装 WingSetup 的 Python 环境和相应平台工具。单个目标的 CMake
 输出、暂存树和包分别位于 `build/packaging/<矩阵任务>/build`、`stage` 和 `dist`。
-标签构建会生成固定版本的 AUR 配方归档，里面有 `PKGBUILD` 和 `.SRCINFO`，可从 GitHub 发行页下载。
+AUR 配方在各自的 AUR 仓库维护，不由此发版流水线生成。Arch 二进制包（`.pkg.tar.zst`）仍通过发行流程构建。
 管理脚本可从 Actions 的 `installation-recipes` 下载。macOS 软件包采用临时签名，未公证。
 
 Local builds require WingSetup and the platform tools. Each matrix job stores the
 CMake output, staging trees and packages in `build/packaging/<job>/build`, `stage`
 and `dist`. The GitHub draft contains the verified packages and checksums.
-Tagged builds include a fixed-version AUR recipe archive with `PKGBUILD` and `.SRCINFO` on GitHub.
+AUR recipes are maintained in their AUR repositories. The release pipeline still builds Arch binary packages (`.pkg.tar.zst`).
 The management scripts are in the `installation-recipes` Actions artifact.
 macOS packages are ad-hoc signed and have no notarization ticket.
 
@@ -39,16 +39,6 @@ macOS packages are ad-hoc signed and have no notarization ticket.
 
 Release packages include an empty `scripts/` directory next to the executable.
 Example scripts are available from [`examples/`](../examples/README.md) in the source repository.
-
-在安装了 `makepkg` 的环境下运行以下命令，为固定标签和跟踪 `dev` 的 `-git` 版本分别生成
-`PKGBUILD` 和 `.SRCINFO`，可将它们复制到各自的 AUR Git 仓库。
-
-Run the following command with `makepkg` installed to generate `PKGBUILD` and `.SRCINFO`
-for the fixed tag and the `-git` variant tracking `dev`. Copy each pair into its AUR Git checkout.
-
-```sh
-python packaging/release.py aur-recipes v3.0.0-rc1 build/aur-recipes/v3.0.0-rc1
-```
 
 RISC-V 暂停自动发版。标签构建和草稿汇总共同读取 `matrix.json` 的发布开关。
 本地构建仍可使用 `riscv64-ci.sh`，恢复自动发布前应以空编译缓存测量一次完整的编译、打包和校验，
@@ -150,7 +140,7 @@ retains `build/configure.log` on CMake configuration failures.
 | [`x-winghex.xml`](x-winghex.xml) | 将 `.wingpro` 识别为 `application/x-winghex`，并指定工作区文档图标。 / Maps `.wingpro` to `application/x-winghex` and specifies its document icon. |
 | [`register-shortcuts.sh`](register-shortcuts.sh)、[`unregister-shortcuts.sh`](unregister-shortcuts.sh) | 按便携包的解压位置，为当前用户注册或移除三个桌面入口。 / Register or remove the three desktop entries for the current user using the extracted package’s location. |
 | [`self-extract.sh`](self-extract.sh) | Makeself 解包后执行的安装入口，将应用目录复制到用户指定位置。 / Runs after Makeself extraction and copies the application directory to the user’s chosen location. |
-| [`recipes/PKGBUILD.in`](recipes/PKGBUILD.in)、[`recipes/script/install.sh`](recipes/script/install.sh) | 分别提供 AUR 正式版及 `-git` 配方模板，以及为已解压的便携包注册入口的管理脚本。 / Provide the template for tagged and `-git` AUR recipes and a helper that registers entries for an extracted portable package. |
+| [`recipes/script/install.sh`](recipes/script/install.sh) | 为已解压的便携包注册入口的管理脚本。 / Registers entries for an extracted portable package. |
 
 Linux 安装包和 Flatpak 安装三个桌面入口。便携包解压后可用
 `register-shortcuts.sh` 将三个入口注册到当前用户的应用菜单。AppImage

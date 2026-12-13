@@ -2,7 +2,7 @@
 
 感谢所有支持开源的朋友。
 
-本次提供 Windows、Linux、macOS 和 FreeBSD 的发行包及固定版本 AUR 配方，均由 GitHub Actions 构建。
+本次提供 Windows、Linux、macOS 和 FreeBSD 的发行包，由 GitHub Actions 构建。
 
 请前往 [GitHub 发行页]({{GITHUB_RELEASE_URL}}) 下载。
 

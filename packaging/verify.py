@@ -308,13 +308,6 @@ def verify_artifact(path: Path, fmt: str, platform: str, *, execute_payload: boo
     """Inspect a packaged artifact and optionally exercise native entry points."""
     if not path.is_file() or not path.stat().st_size:
         raise ValueError(f"Missing or empty package: {path}")
-    if fmt == "aur":
-        with tarfile.open(path, "r:gz") as archive:
-            members = [member for member in archive if member.name != "."]
-            if (len(members) != 2 or any(not member.isfile() for member in members)
-                    or {member.name.removeprefix("./") for member in members} != {"PKGBUILD", ".SRCINFO"}):
-                raise ValueError(f"Invalid AUR recipe archive: {path}")
-        return
     if fmt == "zsync" or (not execute_payload and fmt == "inno"):
         return
     with TemporaryDirectory(prefix="winghex-verify-") as temporary:
