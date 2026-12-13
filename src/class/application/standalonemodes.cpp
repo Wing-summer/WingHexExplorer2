@@ -18,6 +18,7 @@
 #include "standalonemodes.h"
 
 #include <QApplication>
+#include <QMessageBox>
 #include <QPointer>
 #include <QScopeGuard>
 
@@ -26,7 +27,6 @@
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
 #include "define.h"
-#include "dialog/common/wingmessagebox.h"
 #include "dialog/diffdialog.h"
 #include "dialog/scriptingdialog.h"
 #include "dialog/settingdialog.h"
@@ -61,7 +61,7 @@ int runStandaloneMode(const StartupOptions &options) {
         return qApp->exec();
     }
     if (!SettingManager::instance().scriptEnabled()) {
-        WingMessageBox::critical(
+        QMessageBox::critical(
             nullptr, qAppName(),
             ScriptingDialog::tr("Scripting is disabled in settings."));
         return int(CrashCode::ScriptDisabled);
@@ -70,7 +70,7 @@ int runStandaloneMode(const StartupOptions &options) {
     environment.loadPlugins();
     if (!ScriptEnvironment::initializeMachine() ||
         !ScriptEnvironment::finishRegistration()) {
-        WingMessageBox::critical(
+        QMessageBox::critical(
             nullptr, qAppName(),
             ScriptingDialog::tr("The script engine failed to start."));
         return int(CrashCode::ScriptInitFailed);
@@ -96,7 +96,7 @@ int runStandaloneMode(const StartupOptions &options) {
     window->show();
     PluginSystem::instance().dispatchAppReadyEvent();
     if (!failed.isEmpty()) {
-        WingMessageBox::critical(
+        QMessageBox::critical(
             window, ScriptingDialog::tr("Error"),
             ScriptingDialog::tr("Could not open the following scripts:\n%1")
                 .arg(failed.join(QLatin1Char('\n'))));

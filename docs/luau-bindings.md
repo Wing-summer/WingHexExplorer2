@@ -57,9 +57,50 @@ The generated binding pipeline is mandatory. ScriptMachine initialization/cleanu
 
 生成绑定链路始终启用；ScriptMachine 初始化、清理、定义加载和 PluginSystem 转发直接使用它，不再保留旧注册回退或条件开关。已移除被替代的 AngelScript addon 源码及剪贴板、文件权限空壳。
 
+## Dialogs / 对话框
+
+`qt.QInputDialog`, `qt.QMessageBox`, `qt.QColorDialog` and `qt.QFileDialog` support static shortcuts and reusable instances. `qt.QProgressDialog` provides an instance API. All five follow the host title bar setting for Qt widgets. Use `exec()` to wait for a result, `open()` for a window-modal dialog that returns immediately, or `show()` for a modeless dialog by default. Keep a reference to the instance in the script or plugin while it is in use.
+
+`qt.QInputDialog`、`qt.QMessageBox`、`qt.QColorDialog` 和 `qt.QFileDialog` 支持静态快捷调用和可重复使用的实例。`qt.QProgressDialog` 提供实例接口。五种对话框使用 Qt 控件时都遵循宿主标题栏设置。`exec()` 等待对话框关闭并返回结果，`open()` 以窗口模态方式显示并立即返回，`show()` 默认以非模态方式显示。异步显示期间，脚本或插件需要保留实例引用。
+
+```luau
+local qt = require("@qt")
+local input = qt.QInputDialog.new()
+input:set_window_title("Rename")
+input:set_label_text("Name")
+input:connect("text_value_selected", function(name)
+    print(name:to_utf8())
+end)
+input:open()
+```
+
+Signal callbacks are queued. Use the value passed to the callback when the dialog may have been reopened. Hiding a dialog does not emit `finished`. For message boxes the result identifies the button, so compare it with `qt.QMessageBox.StandardButton` values.
+
+信号回调排队执行。若对话框可能在回调前再次打开，优先使用信号携带的值。`hide()` 不触发 `finished`。消息框的结果表示所选按钮，可与 `qt.QMessageBox.StandardButton` 中的值比较。
+
+`QColorDialog.get_color()` opens the Wing color picker. `QColorDialog.new()` creates a Qt color dialog with its own signals. The system file picker keeps the system title bar. To request a Qt file dialog, set `qt.QFileDialog.Option.DontUseNativeDialog` before configuring the instance.
+
+`QColorDialog.get_color()` 使用 Wing 取色器，`QColorDialog.new()` 创建带有原生 Qt 信号的颜色对话框。系统文件选择器保留系统标题栏。如需使用 Qt 文件选择器，在配置实例前设置 `qt.QFileDialog.Option.DontUseNativeDialog`。
+
+```luau
+local qt = require("@qt")
+local progress = qt.QProgressDialog.new("Loading", "Cancel", 0, 100)
+progress:set_minimum_duration(500)
+progress:connect("canceled", function()
+    print("Canceled")
+end)
+progress:set_value(0)
+-- Call from the task's progress callback / 在任务进度回调中调用
+local function update(value: number)
+    if not progress:was_canceled() then
+        progress:set_value(value)
+    end
+end
+```
+
 ## Modules and type files / 模块与类型文件
 
-Globals are reader, ctl, log, hex and ScriptMachine output functions. hex contains HexPosition, MetadataInfo, ErrFile and SelectionMode. QColor is color. Containers become tables with no List/Map aliases. Qt dialog names remain QMessageBox, QInputDialog, QFileDialog and QColorDialog; methods follow snake_case.
+Globals are reader, ctl, log, hex and ScriptMachine output functions. hex contains HexPosition, MetadataInfo, ErrFile and SelectionMode. QColor is color. Containers become tables with no List/Map aliases. Qt dialog names remain QMessageBox, QInputDialog, QFileDialog, QColorDialog and QProgressDialog. Methods follow snake_case.
 
 Native value userdata uses `qtluau::QtValueRef<QString>` and `qtluau::QtValueRef<QByteArray>`; the Luau names remain `ustring` and `bytearray`. Use the framework's conversion API for ordinary strings and containers, with explicit UTF-8 at host text boundaries.
 

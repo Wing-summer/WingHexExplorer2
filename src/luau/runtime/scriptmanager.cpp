@@ -21,6 +21,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPixmap>
 
 #include "class/file/fileutilities.h"
@@ -28,7 +29,6 @@
 #include "class/settings/settingmanager.h"
 #include "control/common/compositeiconengine.h"
 #include "dbghelper.h"
-#include "dialog/common/wingmessagebox.h"
 #include "dialog/scriptprojectdialog.h"
 #include "scriptchunk.h"
 #include "utilities.h"
@@ -85,7 +85,7 @@ QMenu *ScriptManager::buildUpScriptDirMenu(QWidget *parent,
 
         auto action = menu->addAction(icon, name, parent, [=] {
             if (!isSys && !SettingManager::instance().userScriptsAllowed()) {
-                WingMessageBox::critical(
+                QMessageBox::critical(
                     parent, tr("Run script"),
                     tr("The current policy blocks user scripts when running "
                        "with administrator privileges."));

@@ -110,6 +110,12 @@
     ],
     "members": [
       "QObject::moveToThread",
+      "QFileDialog::proxyModel",
+      "QFileDialog::setProxyModel",
+      "QFileDialog::itemDelegate",
+      "QFileDialog::setItemDelegate",
+      "QFileDialog::iconProvider",
+      "QFileDialog::setIconProvider",
       "QDate::fromString(QStringView,QStringView,int,QCalendar)",
       "QDateTime::fromString(QStringView,QStringView,int,QCalendar)",
       "QHttpHeaders::setDateTimeValue",
@@ -595,7 +601,70 @@
         0
       ]
     },
+    "inherited_members": {
+      "QDialog": [
+        "show",
+        "open",
+        "exec",
+        "setVisible",
+        "isVisible",
+        "isHidden",
+        "hide",
+        "close",
+        "raise",
+        "activateWindow",
+        "resize",
+        "size",
+        "width",
+        "height",
+        "move",
+        "pos",
+        "setModal",
+        "isModal",
+        "setWindowModality",
+        "windowModality",
+        "setSizeGripEnabled",
+        "isSizeGripEnabled",
+        "sizeHint",
+        "minimumSizeHint",
+        "done",
+        "accept",
+        "reject",
+        "finished",
+        "accepted",
+        "rejected",
+        "result",
+        "setResult",
+        "setWindowTitle",
+        "windowTitle",
+        "windowTitleChanged",
+        "setWindowIcon",
+        "windowIcon",
+        "windowIconChanged"
+      ]
+    },
     "class_adapters": {
+      "QInputDialog": {
+        "instance_base": "QDialog"
+      },
+      "QMessageBox": {
+        "instance_base": "QDialog"
+      },
+      "QColorDialog": {
+        "includes": [
+          "src/dialog/colorpickerdialog.h"
+        ],
+        "methods": {
+          "getColor": "ColorPickerDialog::getColor"
+        },
+        "instance_base": "QDialog"
+      },
+      "QProgressDialog": {
+        "instance_base": "QDialog"
+      },
+      "QFileDialog": {
+        "instance_base": "QDialog"
+      },
       "QFile": {
         "includes": [
           "src/luau/runtime/scriptfilesystem.h"

@@ -38,10 +38,14 @@
 #include <qt_windows.h>
 #endif
 
+#include <QFileDialog>
+#include <QInputDialog>
+
 #include "Qt-Advanced-Docking-System/src/DockAreaWidget.h"
 
 #include "class/application/applicationmode.h"
 #include "class/application/logger.h"
+#include "class/application/uiservices.h"
 #include "class/file/fileaccesscheck.h"
 #include "class/file/workspacemanager.h"
 #include "class/security/wingcert.h"
@@ -51,9 +55,6 @@
 #include "control/toast.h"
 #include "define.h"
 #include "dialog/colorpickerdialog.h"
-#include "dialog/common/wingfiledialog.h"
-#include "dialog/common/winginputdialog.h"
-#include "dialog/common/wingmessagebox.h"
 #include "dialog/framelessdialogbase.h"
 #include "dialog/mainwindow.h"
 #include "generated_bindings.hpp"
@@ -261,7 +262,7 @@ void PluginSystem::msgAboutQt(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        WingMessageBox::aboutQt(parent, title);
+        QMessageBox::aboutQt(parent, title);
     }
 }
 
@@ -275,8 +276,8 @@ PluginSystem::msgInformation(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingMessageBox::information(parent, title, text, buttons,
-                                           defaultButton);
+        return QMessageBox::information(parent, title, text, buttons,
+                                        defaultButton);
     }
     return QMessageBox::StandardButton::NoButton;
 }
@@ -291,8 +292,8 @@ PluginSystem::msgQuestion(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingMessageBox::question(parent, title, text, buttons,
-                                        defaultButton);
+        return QMessageBox::question(parent, title, text, buttons,
+                                     defaultButton);
     }
     return QMessageBox::StandardButton::NoButton;
 }
@@ -307,8 +308,8 @@ PluginSystem::msgWarning(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingMessageBox::warning(parent, title, text, buttons,
-                                       defaultButton);
+        return QMessageBox::warning(parent, title, text, buttons,
+                                    defaultButton);
     }
     return QMessageBox::StandardButton::NoButton;
 }
@@ -323,8 +324,8 @@ PluginSystem::msgCritical(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingMessageBox::critical(parent, title, text, buttons,
-                                        defaultButton);
+        return QMessageBox::critical(parent, title, text, buttons,
+                                     defaultButton);
     }
     return QMessageBox::StandardButton::NoButton;
 }
@@ -336,7 +337,7 @@ void PluginSystem::msgAbout(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        WingMessageBox::about(parent, title, text);
+        QMessageBox::about(parent, title, text);
     }
 }
 
@@ -350,8 +351,9 @@ PluginSystem::msgbox(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingMessageBox::msgbox(parent, icon, title, text, buttons,
-                                      defaultButton);
+        QMessageBox box(icon, title, text, buttons, parent);
+        box.setDefaultButton(defaultButton);
+        return static_cast<QMessageBox::StandardButton>(box.exec());
     }
     return QMessageBox::StandardButton::NoButton;
 }
@@ -369,8 +371,8 @@ QString PluginSystem::dlgGetText(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingInputDialog::getText(parent, title, label, echo, text, ok,
-                                        inputMethodHints);
+        return QInputDialog::getText(parent, title, label, echo, text, ok, {},
+                                     inputMethodHints);
     }
     return {};
 }
@@ -388,8 +390,8 @@ PluginSystem::dlgGetMultiLineText(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingInputDialog::getMultiLineText(parent, title, label, text, ok,
-                                                 inputMethodHints);
+        return QInputDialog::getMultiLineText(parent, title, label, text, ok,
+                                              {}, inputMethodHints);
     }
     return {};
 }
@@ -407,8 +409,8 @@ QString PluginSystem::dlgGetItem(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingInputDialog::getItem(parent, title, label, items, current,
-                                        editable, ok, inputMethodHints);
+        return QInputDialog::getItem(parent, title, label, items, current,
+                                     editable, ok, {}, inputMethodHints);
     }
     return {};
 }
@@ -425,8 +427,8 @@ int PluginSystem::dlgGetInt(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingInputDialog::getInt(parent, title, label, value, minValue,
-                                       maxValue, step, ok);
+        return QInputDialog::getInt(parent, title, label, value, minValue,
+                                    maxValue, step, ok);
     }
     return 0;
 }
@@ -444,8 +446,8 @@ double PluginSystem::dlgGetDouble(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingInputDialog::getDouble(parent, title, label, value, minValue,
-                                          maxValue, decimals, ok, step);
+        return QInputDialog::getDouble(parent, title, label, value, minValue,
+                                       maxValue, decimals, ok, {}, step);
     }
     return qQNaN();
 }
@@ -460,8 +462,8 @@ QString PluginSystem::dlgGetExistingDirectory(const QObject *sender,
     }
 
     if (checkThreadAff()) {
-        return WingFileDialog::getExistingDirectory(parent, caption, dir,
-                                                    options);
+        return QFileDialog::getExistingDirectory(parent, caption, dir,
+                                                 fileDialogOptions(options));
     }
     return {};
 }
@@ -477,8 +479,9 @@ QString PluginSystem::dlgGetOpenFileName(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingFileDialog::getOpenFileName(parent, caption, dir, filter,
-                                               selectedFilter, options);
+        return QFileDialog::getOpenFileName(parent, caption, dir, filter,
+                                            selectedFilter,
+                                            fileDialogOptions(options));
     }
     return {};
 }
@@ -492,8 +495,9 @@ QStringList PluginSystem::dlgGetOpenFileNames(
     }
 
     if (checkThreadAff()) {
-        return WingFileDialog::getOpenFileNames(parent, caption, dir, filter,
-                                                selectedFilter, options);
+        return QFileDialog::getOpenFileNames(parent, caption, dir, filter,
+                                             selectedFilter,
+                                             fileDialogOptions(options));
     }
     return {};
 }
@@ -509,8 +513,9 @@ QString PluginSystem::dlgGetSaveFileName(const QObject *sender, QWidget *parent,
     }
 
     if (checkThreadAff()) {
-        return WingFileDialog::getSaveFileName(parent, caption, dir, filter,
-                                               selectedFilter, options);
+        return QFileDialog::getSaveFileName(parent, caption, dir, filter,
+                                            selectedFilter,
+                                            fileDialogOptions(options));
     }
     return {};
 }
@@ -3808,8 +3813,9 @@ bool PluginSystem::loadPlugin(IWingDevice *p, PluginInfo &meta,
 
                     if (file.isEmpty()) {
                         // common dialog
-                        file = WingFileDialog::getOpenFileName(
-                            m_win, tr("Select file"), m_win->m_lastusedpath);
+                        file = QFileDialog::getOpenFileName(
+                            m_win, tr("Select file"), m_win->m_lastusedpath, {},
+                            nullptr, fileDialogOptions());
                     }
 
                     EditorView *view = nullptr;
@@ -3970,7 +3976,7 @@ void PluginSystem::loadAllPlugins() {
                                     "interactive confirmation"));
                 throw CrashCode::PluginSetting;
             }
-            if (WingMessageBox::critical(
+            if (QMessageBox::critical(
                     m_win, qAppName(),
                     tr("Skipping certificate verification is dangerous. "
                        "Are you sure you want to continue?"),

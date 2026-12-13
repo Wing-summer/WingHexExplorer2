@@ -33,12 +33,10 @@ public:
 
 protected:
     void showEvent(QShowEvent *event) override;
-    bool event(QEvent *event) override;
 
 private:
 #ifdef WINGHEX_USE_FRAMELESS
     FramelessHelper *m_helper = nullptr;
-    bool m_useFrameLess = true;
 #endif
 #ifdef QT_DEBUG
     bool m_isBuilt = false;

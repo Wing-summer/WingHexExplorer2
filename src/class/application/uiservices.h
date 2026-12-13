@@ -18,6 +18,7 @@
 #ifndef UISERVICES_H
 #define UISERVICES_H
 
+#include <QFileDialog>
 #include <QWidget>
 
 #include "dialog/settingdialog.h"
@@ -25,5 +26,6 @@
 void addScriptEditorSettingsPages(SettingDialog *dialog);
 SettingDialog *createScriptSettingsDialog(QWidget *parent);
 void initializeUiServices(bool scripting);
+QFileDialog::Options fileDialogOptions(QFileDialog::Options options = {});
 
 #endif // UISERVICES_H

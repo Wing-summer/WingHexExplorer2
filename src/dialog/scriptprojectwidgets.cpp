@@ -27,6 +27,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDirIterator>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHeaderView>
@@ -35,6 +36,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QMap>
+#include <QMessageBox>
 #include <QSizePolicy>
 #include <QStandardItemModel>
 #include <QStyle>
@@ -42,11 +44,10 @@
 #include <QVersionNumber>
 #include <QtConcurrent>
 
+#include "class/application/uiservices.h"
 #include "class/file/fileutilities.h"
 #include "class/security/wingcert.h"
 #include "class/settings/thememanager.h"
-#include "common/wingfiledialog.h"
-#include "common/wingmessagebox.h"
 #include "luau/runtime/scriptfile.h"
 #include "model/scriptfilesystemmodel.h"
 #include "utilities.h"
@@ -178,8 +179,8 @@ void ProjectDialog::accept() {
             : ui->certificate->itemData(certificateIndex).toString());
     if (m_project.metadata.value(QStringLiteral("id")).toString().isEmpty() ||
         m_project.metadata.value(QStringLiteral("name")).toString().isEmpty()) {
-        WingMessageBox::critical(this, tr("Project properties"),
-                                 tr("Project ID and name are required."));
+        QMessageBox::critical(this, tr("Project properties"),
+                              tr("Project ID and name are required."));
         return;
     }
     m_project.kind = ui->kind->currentData().toString();
@@ -194,8 +195,8 @@ void ProjectDialog::accept() {
     m_project.packageBytecode = ui->packageMode->currentIndex() == 1;
     auto normalized = ScriptBuild::normalizeProject(m_project);
     if (!normalized) {
-        WingMessageBox::critical(this, tr("Project properties"),
-                                 normalized.message);
+        QMessageBox::critical(this, tr("Project properties"),
+                              normalized.message);
         return;
     }
     const auto &entry = normalized.project.entry;
@@ -205,9 +206,8 @@ void ProjectDialog::accept() {
         QFileInfo(entryPath).isDir() ||
         (existingProject &&
          FileUtilities::readableFile(m_project.root, entry).isEmpty())) {
-        WingMessageBox::warning(
-            this, tr("Project properties"),
-            tr("Choose an entry script inside the project."));
+        QMessageBox::warning(this, tr("Project properties"),
+                             tr("Choose an entry script inside the project."));
         m_fields.value(QStringLiteral("entry"))->setFocus();
         return;
     }
@@ -377,8 +377,9 @@ void ProjectDialog::connectResourceField(QLineEdit *edit, QPushButton *browse,
     connect(browse, &QPushButton::clicked, this, [this, edit, browse, filter] {
         const auto current =
             FileUtilities::filePath(m_project.root, edit->text());
-        const auto file = WingFileDialog::getOpenFileName(
-            this, browse->accessibleName(), current, filter);
+        const auto file = QFileDialog::getOpenFileName(
+            this, browse->accessibleName(), current, filter, nullptr,
+            fileDialogOptions());
         const auto relative = projectPath(file);
         if (!relative.isEmpty()) {
             edit->setText(relative);
@@ -469,11 +470,14 @@ void ProjectDialog::setupPathList(QListWidget *list, QPushButton *add,
 
 void ProjectDialog::addPaths(QListWidget *list, bool directories) {
     const auto files =
-        directories ? QStringList{WingFileDialog::getExistingDirectory(
-                          this, tr("Resource directories"), m_project.root)}
-                    : WingFileDialog::getOpenFileNames(
-                          this, tr("Explicit scripts"), m_project.root,
-                          tr("Luau source (*.luau *.lua)"));
+        directories
+            ? QStringList{QFileDialog::getExistingDirectory(
+                  this, tr("Resource directories"), m_project.root,
+                  fileDialogOptions(QFileDialog::ShowDirsOnly))}
+            : QFileDialog::getOpenFileNames(this, tr("Explicit scripts"),
+                                            m_project.root,
+                                            tr("Luau source (*.luau *.lua)"),
+                                            nullptr, fileDialogOptions());
     for (const auto &file : files) {
         const auto relative = projectPath(file);
         if (!relative.isEmpty() &&
@@ -501,7 +505,7 @@ QString ProjectDialog::projectPath(const QString &path) {
     const auto canonical = FileUtilities::canonicalFilePath(path);
     if (canonical.isEmpty() || canonical == m_project.root ||
         !FileUtilities::containsPath(m_project.root, canonical)) {
-        WingMessageBox::warning(
+        QMessageBox::warning(
             this, tr("Project properties"),
             tr("Choose a file or directory inside the project."));
         return {};

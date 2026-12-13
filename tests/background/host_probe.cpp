@@ -21,6 +21,9 @@
 
 #include "control/console/backgroundscriptoutput.h"
 #include "luau/runtime/scriptmachine.h"
+#ifdef WINGHEX_USE_FRAMELESS
+#include "widgetframe/framelesshelper.h"
+#endif
 
 #define CHECK(condition)                                                       \
     do {                                                                       \
@@ -314,13 +317,40 @@ bool verifyPanel(const QString &directory) {
     CHECK(waitFor([&machine] { return machine.activeBackgroundTasks() == 0; }));
     CHECK(close->isEnabled());
     const auto input =
-        writeScript(directory, QStringLiteral("input"), "input()");
+        writeScript(directory, QStringLiteral("input"), "println(input())");
+    const auto value = QStringLiteral("  中文 😀  ");
+    bool accepted = false;
+    QTimer answer;
+    QObject::connect(&answer, &QTimer::timeout, &panel, [&] {
+        auto *window = QApplication::activeModalWidget();
+        if (!window) {
+            return;
+        }
+        answer.stop();
+        auto *dialog = qobject_cast<QInputDialog *>(window);
+        if (!dialog) {
+            window->close();
+            return;
+        }
+        accepted = dialog->parentWidget() == &panel &&
+                   dialog->labelText().contains(QFileInfo(input).fileName());
+        dialog->setTextValue(value);
+        dialog->accept();
+    });
+    answer.start(10);
+    panel.runScript(input);
+    CHECK(waitFor([&machine] { return machine.activeBackgroundTasks() == 0; }));
+    CHECK(accepted);
+    editor = qobject_cast<QPlainTextEdit *>(stack->currentWidget());
+    CHECK(editor && editor->toPlainText().contains(value));
+    CHECK(!panel.findChild<QInputDialog *>());
+
     panel.runScript(input);
     bool cancelled = false;
     QTimer cancel;
     QObject::connect(&cancel, &QTimer::timeout, &panel, [&] {
-        if (panel.findChild<QInputDialog *>()) {
-            cancelled = true;
+        if (auto *window = QApplication::activeModalWidget()) {
+            cancelled = qobject_cast<QInputDialog *>(window) != nullptr;
             stop->trigger();
             cancel.stop();
         }
@@ -328,6 +358,7 @@ bool verifyPanel(const QString &directory) {
     cancel.start(10);
     CHECK(waitFor([&machine] { return machine.activeBackgroundTasks() == 0; }));
     CHECK(cancelled);
+    CHECK(!panel.findChild<QInputDialog *>());
     panel.resize(360, 220);
     QCoreApplication::processEvents();
     CHECK(stack->width() >= 100);
@@ -352,6 +383,9 @@ int main(int argc, char **argv) {
                        config.path());
     app.setOrganizationName(QStringLiteral("WingHexTests"));
     app.setApplicationName(QStringLiteral("BackgroundProbe"));
+#ifdef WINGHEX_USE_FRAMELESS
+    FramelessHelper::initialize();
+#endif
     QTranslator translator;
     const auto translation =
         qEnvironmentVariable("WINGHEX_BACKGROUND_TRANSLATION");

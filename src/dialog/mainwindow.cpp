@@ -27,14 +27,18 @@
 #include <QActionGroup>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QLocale>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPicture>
 #include <QPointer>
@@ -80,9 +84,6 @@
 #include "control/searchabletextbrowser.h"
 #include "control/toast.h"
 #include "define.h"
-#include "dialog/common/wingfiledialog.h"
-#include "dialog/common/winginputdialog.h"
-#include "dialog/common/wingmessagebox.h"
 #include "dialog/layoutdeldialog.h"
 #include "dialog/mutisavedialog.h"
 #include "dialog/saveresultdialog.h"
@@ -486,9 +487,9 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
                                ScriptMachine::instance().contextState(
                                    ScriptMachine::Interactive)));
         } else {
-            WingMessageBox::critical(nullptr, qAppName(),
-                                     tr("The script engine failed to start and "
-                                        "will be automatically disabled."));
+            QMessageBox::critical(nullptr, qAppName(),
+                                  tr("The script engine failed to start and "
+                                     "will be automatically disabled."));
             set.setScriptEnabled(false);
             throw CrashCode::ScriptInitFailed;
         }
@@ -1890,7 +1891,7 @@ RibbonTabContent *MainWindow::buildAboutPage(RibbonTabContent *tab) {
         addPannelAction(pannel, ThemeManager::StandardIcon::Wiki, tr("Wiki"),
                         &MainWindow::on_wiki);
         addPannelAction(pannel, ThemeManager::StandardIcon::Qt, tr("About Qt"),
-                        [this] { WingMessageBox::aboutQt(this); });
+                        [this] { QMessageBox::aboutQt(this); });
         addPannelAction(pannel, ThemeManager::StandardIcon::Update,
                         tr("Check for updates"), &MainWindow::on_update);
     }
@@ -2191,17 +2192,18 @@ void MainWindow::on_newfile() { newfileGUI(); }
 
 void MainWindow::on_openfile() {
     auto status = showStatus(tr("Choose files to open"));
-    const auto files = WingFileDialog::getOpenFileNames(this, tr("Open files"),
-                                                        m_lastusedpath);
+    const auto files =
+        QFileDialog::getOpenFileNames(this, tr("Open files"), m_lastusedpath,
+                                      {}, nullptr, fileDialogOptions());
     status.finish();
     openSelectedDocuments(files);
 }
 
 void MainWindow::on_openworkspace() {
     auto status = showStatus(tr("Choose workspaces to open"));
-    const auto files = WingFileDialog::getOpenFileNames(
+    const auto files = QFileDialog::getOpenFileNames(
         this, tr("Open workspaces"), m_lastusedpath,
-        tr("Workspace files (*.wingpro)"));
+        tr("Workspace files (*.wingpro)"), nullptr, fileDialogOptions());
     status.finish();
     openSelectedDocuments(files, true);
 }
@@ -2318,8 +2320,8 @@ void MainWindow::on_convpro() {
 
     const auto ret = saveEditor(editor, {}, false, true);
     if (ret == ErrFile::WorkSpaceUnSaved) {
-        WingMessageBox::critical(this, tr("Error"),
-                                 tr("Failed to convert to workspace"));
+        QMessageBox::critical(this, tr("Error"),
+                              tr("Failed to convert to workspace"));
     } else {
         if (reportErrFileError(ret,
                                theme.standardPixmap(
@@ -2356,8 +2358,9 @@ void MainWindow::on_exportfile() {
     }
 
     auto status = showStatus(tr("Choose an export location"));
-    auto filename = WingFileDialog::getSaveFileName(
-        this, tr("Please select the export file path"), lastpath);
+    auto filename = QFileDialog::getSaveFileName(
+        this, tr("Please select the export file path"), lastpath, {}, nullptr,
+        fileDialogOptions());
     status.finish();
     if (filename.isEmpty() || !editor || !editor->isDocumentOpen()) {
         return;
@@ -2390,8 +2393,9 @@ void MainWindow::on_savesel() {
     }
 
     auto status = showStatus(tr("Choose a save location"));
-    auto filename = WingFileDialog::getSaveFileName(
-        this, tr("Please select the file save location"), lastpath);
+    auto filename = QFileDialog::getSaveFileName(
+        this, tr("Please select the file save location"), lastpath, {}, nullptr,
+        fileDialogOptions());
     if (filename.isEmpty() || !editor || !editor->isDocumentOpen()) {
         return;
     }
@@ -2408,7 +2412,7 @@ void MainWindow::on_savesel() {
                      tr("Selection saved"));
     } else {
         status.finish();
-        WingMessageBox::critical(
+        QMessageBox::critical(
             this, tr("Error"),
             tr("Could not save the selection. Check file permissions.") +
                 QStringLiteral(" - ") + qfile.errorString());
@@ -2663,9 +2667,9 @@ void MainWindow::on_baseAddr() {
         return;
     }
     bool b;
-    auto num = WingInputDialog::getText(this, tr("Base address"),
-                                        tr("Please enter the base address"),
-                                        QLineEdit::Normal, QString(), &b);
+    auto num = QInputDialog::getText(this, tr("Base address"),
+                                     tr("Please enter the base address"),
+                                     QLineEdit::Normal, QString(), &b);
     if (b) {
         quintptr qnum = num.toULongLong(&b, 0);
         if (b) {
@@ -2694,7 +2698,7 @@ void MainWindow::on_hexWidth() {
     }
     bool ok;
     auto doc = view->document();
-    auto r = WingInputDialog::getItem(
+    auto r = QInputDialog::getItem(
         this, tr("Bytes per line"), tr("Select an item:"),
         Utilities::hexLineWidthStrings(),
         Utilities::hexLineWidthIdx(doc->hexLineWidth()), false, &ok);
@@ -2760,9 +2764,9 @@ void MainWindow::on_fill() {
         return;
     }
     bool b;
-    auto in = WingInputDialog::getText(this, tr("Fill"),
-                                       tr("Enter the fill byte value:"),
-                                       QLineEdit::Normal, QString(), &b);
+    auto in = QInputDialog::getText(this, tr("Fill"),
+                                    tr("Enter the fill byte value:"),
+                                    QLineEdit::Normal, QString(), &b);
     if (b) {
         auto v = in.toUInt(&b, 0);
         auto limit = std::numeric_limits<uchar>().max();
@@ -2834,23 +2838,22 @@ void MainWindow::on_bookmark() {
 
     auto pos = hexeditor->currentOffset();
 
-    if (doc->existBookMark(pos)) {
-        auto bcomment = doc->bookMark(pos);
-        bool ok;
+    const bool exists = doc->existBookMark(pos);
+    QInputDialog dialog(this);
+    dialog.setWindowTitle(tr("Bookmark"));
+    dialog.setLabelText(tr("Please enter your comment:"));
+    dialog.setTextValue(exists ? doc->bookMark(pos) : QString());
+    if (auto *edit = dialog.findChild<QLineEdit *>()) {
+        edit->setMaxLength(QHEXVIEW_COMMENT_LIMIT);
+    }
+    if (exists) {
         hexeditor->renderer()->enableCursor();
-        auto comment = WingInputDialog::getText(
-            this, tr("Bookmark"), tr("Please enter your comment:"),
-            QLineEdit::Normal, bcomment, &ok);
-        if (ok) {
-            doc->ModBookMark(pos, comment);
-        }
-    } else {
-        bool ok;
-        auto comment = WingInputDialog::getText(
-            this, tr("Bookmark"), tr("Please enter your comment:"), QString(),
-            QHEXVIEW_COMMENT_LIMIT, &ok);
-        if (ok) {
-            doc->AddBookMark(pos, comment);
+    }
+    if (dialog.exec() == QDialog::Accepted) {
+        if (exists) {
+            doc->ModBookMark(pos, dialog.textValue());
+        } else {
+            doc->AddBookMark(pos, dialog.textValue());
         }
     }
 }
@@ -3145,9 +3148,9 @@ void MainWindow::on_exportfindresult() {
     }
     const auto fileUrl = editor->fileNameUrl();
     auto status = showStatus(tr("Choose an export location"));
-    auto filename = WingFileDialog::getSaveFileName(
+    auto filename = QFileDialog::getSaveFileName(
         this, tr("Please select the file save location"), m_lastusedpath,
-        {"Json (*.json)"});
+        {"Json (*.json)"}, nullptr, fileDialogOptions());
     if (filename.isEmpty()) {
         return;
     }
@@ -3230,14 +3233,14 @@ void MainWindow::on_saveLayout() {
     static auto suffix = QStringLiteral(".wing-layout");
     while (true) {
         bool ok;
-        auto fileID = WingInputDialog::getText(this, tr("Save layout"),
-                                               tr("Enter a value:"),
-                                               QLineEdit::Normal, {}, &ok);
+        auto fileID =
+            QInputDialog::getText(this, tr("Save layout"), tr("Enter a value:"),
+                                  QLineEdit::Normal, {}, &ok);
         if (ok) {
             fileID = fileID.trimmed();
             auto &lm = LayoutManager::instance();
             if (lm.contains(fileID)) {
-                WingMessageBox::critical(
+                QMessageBox::critical(
                     this, tr("Save layout"),
                     tr("Save failed for duplicated layout identifier"));
                 continue;
@@ -3329,8 +3332,9 @@ void MainWindow::on_delLayout() {
 void MainWindow::on_exportlog() {
     auto status = showStatus(tr("Choose an export location"));
 
-    auto fileName = WingFileDialog::getSaveFileName(
-        this, tr("Export logs"), m_lastusedpath, tr("Logs (*.log)"));
+    auto fileName = QFileDialog::getSaveFileName(
+        this, tr("Export logs"), m_lastusedpath, tr("Logs (*.log)"), nullptr,
+        fileDialogOptions());
     if (!fileName.isEmpty()) {
         status.setText(tr("Exporting logs..."));
         auto &theme = ThemeManager::instance();
@@ -3391,8 +3395,9 @@ void MainWindow::openComparisonSource(DiffDialog::Side side) {
         return;
     }
     auto status = showStatus(tr("Choose files to open"));
-    const auto path = WingFileDialog::getOpenFileName(dialog, tr("Open file"),
-                                                      m_lastusedpath);
+    const auto path =
+        QFileDialog::getOpenFileName(dialog, tr("Open file"), m_lastusedpath,
+                                     {}, nullptr, fileDialogOptions());
     if (path.isEmpty()) {
         return;
     }
@@ -3471,7 +3476,7 @@ void MainWindow::checkForUpdates(bool manual) {
 
             if (!result.succeeded()) {
                 if (manual) {
-                    WingMessageBox::critical(
+                    QMessageBox::critical(
                         this, qAppName(),
                         tr("Unable to check for updates.\n\nDetails: %1")
                             .arg(result.errorMessage));
@@ -3481,7 +3486,7 @@ void MainWindow::checkForUpdates(bool manual) {
 
             if (!result.release.updateAvailable) {
                 if (manual) {
-                    WingMessageBox::information(
+                    QMessageBox::information(
                         this, qAppName(),
                         tr("You are using the latest version."));
                 }
@@ -3561,8 +3566,8 @@ EditorView *MainWindow::findEditorView(const QUrl &filename) {
 bool MainWindow::newOpenFileSafeCheck() {
     const auto &views = EditorView::instances();
     if (views.size() >= std::numeric_limits<size_t>::max() - 1) {
-        WingMessageBox::critical(this, tr("Error"),
-                                 tr("Too many files are open."));
+        QMessageBox::critical(this, tr("Error"),
+                              tr("Too many files are open."));
         return false;
     }
     return true;
@@ -3632,7 +3637,7 @@ void MainWindow::closeEditorWithPrompt(EditorView *view) {
         return;
     }
     if (editor->hasCloneChildren() &&
-        WingMessageBox::question(
+        QMessageBox::question(
             this, tr("Warning"),
             tr("This edit page has been cloned for editing. Closing it "
                "will also close the associated pages. Are you sure to "
@@ -3655,7 +3660,7 @@ void MainWindow::closeEditorWithPrompt(EditorView *view) {
                 return;
             }
             if (!saved && editor && editor->isDocumentOpen() &&
-                WingMessageBox::critical(
+                QMessageBox::critical(
                     this, tr("Error"),
                     tr("%1 Close anyway?").arg(saved.reason.toHtmlEscaped()),
                     QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
@@ -4014,7 +4019,7 @@ void MainWindow::openFiles(const QStringList &files) {
 
     status.finish();
     if (!errof.isEmpty()) {
-        WingMessageBox::critical(
+        QMessageBox::critical(
             this, tr("Error"),
             tr("Could not open the following file. Check that it exists and "
                "that you have permission to read it:") +
@@ -4132,7 +4137,7 @@ ErrFile MainWindow::openWorkSpace(const QString &file, EditorView **editor) {
     }
 
     if (res == ErrFile::WorkSpaceUnSaved) {
-        WingMessageBox::warning(
+        QMessageBox::warning(
             this, qAppName(),
             tr("File fingerprint match failed. Please verify whether the file "
                "you opened has been modified externally."));
@@ -4190,9 +4195,9 @@ ErrFile MainWindow::saveEditor(EditorView *editor, const QString &filename,
     if (chooseWorkspace) {
         const auto status = showStatus(tr("Choose a workspace location"));
         QString curFile = newName + PROEXT;
-        auto wsfile = WingFileDialog::getSaveFileName(
+        auto wsfile = QFileDialog::getSaveFileName(
             this, tr("Save workspace"), curFile,
-            tr("WingHex workspaces (*.wingpro)"));
+            tr("WingHex workspaces (*.wingpro)"), nullptr, fileDialogOptions());
         if (wsfile.isEmpty()) {
             return ErrFile::UnSaved;
         }
@@ -4377,9 +4382,10 @@ void MainWindow::saveTableContent(QAbstractItemModel *model) {
 
     auto status = showStatus(tr("Choose an export location"));
     QString selFilter;
-    auto filename = WingFileDialog::getSaveFileName(
+    auto filename = QFileDialog::getSaveFileName(
         this, tr("Please select the file save location"), m_lastusedpath,
-        QStringLiteral("Json (*.json);;CSV (*.csv)"), &selFilter);
+        QStringLiteral("Json (*.json);;CSV (*.csv)"), &selFilter,
+        fileDialogOptions());
     if (filename.isEmpty()) {
         return;
     }
@@ -4412,7 +4418,7 @@ void MainWindow::saveTableContent(QAbstractItemModel *model) {
         QFile file(filename);
         if (!file.open(QFile::WriteOnly | QFile::Text)) {
             status.finish();
-            WingMessageBox::critical(
+            QMessageBox::critical(
                 this, tr("Error"),
                 tr("You do not have permission to access this file."));
             return;
@@ -4424,7 +4430,7 @@ void MainWindow::saveTableContent(QAbstractItemModel *model) {
         QFile file(filename);
         if (!file.open(QFile::WriteOnly | QFile::Text)) {
             status.finish();
-            WingMessageBox::critical(
+            QMessageBox::critical(
                 this, tr("Error"),
                 tr("You do not have permission to access this file."));
             return;
@@ -4663,7 +4669,7 @@ void MainWindow::loadCacheIcon() {
 
 QMessageBox::StandardButton MainWindow::saveRequest() {
     const auto status = showStatus(tr("Review unsaved changes"));
-    auto ret = WingMessageBox::warning(
+    auto ret = QMessageBox::warning(
         this, qAppName(),
         tr("Save changes to the modified files and workspaces?"),
         QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
@@ -4692,43 +4698,41 @@ bool MainWindow::reportErrFileError(ErrFile err, const QPixmap &toastIcon,
         return true;
     } break;
     case WingHex::DevNotFound: {
-        WingMessageBox::critical(this, tr("Error"), tr("No devices found."));
+        QMessageBox::critical(this, tr("Error"), tr("No devices found."));
     } break;
     case WingHex::Permission: {
-        WingMessageBox::critical(
+        QMessageBox::critical(
             this, tr("Error"),
             tr("You do not have permission to access this file."));
     } break;
     case WingHex::NotExist: {
-        WingMessageBox::critical(this, tr("Error"),
-                                 tr("The file does not exist."));
+        QMessageBox::critical(this, tr("Error"),
+                              tr("The file does not exist."));
     } break;
     case WingHex::IsNewFile: {
-        WingMessageBox::critical(this, tr("Error"),
-                                 tr("Could not save the workspace."));
+        QMessageBox::critical(this, tr("Error"),
+                              tr("Could not save the workspace."));
     } break;
     case WingHex::InvalidFormat: {
-        WingMessageBox::critical(this, tr("Error"),
-                                 tr("Unsupported file format"));
+        QMessageBox::critical(this, tr("Error"), tr("Unsupported file format"));
     } break;
     case WingHex::TooManyOpenedFile: {
-        WingMessageBox::critical(this, tr("Error"),
-                                 tr("Too many files are open."));
+        QMessageBox::critical(this, tr("Error"),
+                              tr("Too many files are open."));
     } break;
     case WingHex::NotAllowedInNoneGUIThread:
     case WingHex::ClonedFile:
     case WingHex::Error: {
         auto e = QMetaEnum::fromType<ErrFile>();
         if (errMsg.isEmpty()) {
-            WingMessageBox::critical(
-                this, tr("Error"),
-                tr("An unknown error occurred.") + QStringLiteral(" - ") +
-                    QString::fromLatin1(e.valueToKey(err)));
+            QMessageBox::critical(this, tr("Error"),
+                                  tr("An unknown error occurred.") +
+                                      QStringLiteral(" - ") +
+                                      QString::fromLatin1(e.valueToKey(err)));
         } else {
-            WingMessageBox::critical(
-                this, tr("Error"),
-                errMsg + QStringLiteral(" - ") +
-                    QString::fromLatin1(e.valueToKey(err)));
+            QMessageBox::critical(this, tr("Error"),
+                                  errMsg + QStringLiteral(" - ") +
+                                      QString::fromLatin1(e.valueToKey(err)));
         }
         break;
     } break;
@@ -4795,7 +4799,7 @@ void MainWindow::restoreLayout(const QByteArray &layout) {
                            view->dockAreaWidget();
                 });
             if (notSameContainer) {
-                auto ret = WingMessageBox::warning(
+                auto ret = QMessageBox::warning(
                     this, qAppName(),
                     tr("The editing views are not in the same area. Restoring "
                        "the layout will disrupt the current simultaneous "
@@ -4876,7 +4880,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         }
         if (sm.isRunning(ScriptMachine::Interactive) ||
             sm.isRunning(ScriptMachine::Background)) {
-            const auto result = WingMessageBox::warning(
+            const auto result = QMessageBox::warning(
                 this, qAppName(), tr("A script is still running. Exit anyway?"),
                 QMessageBox::Yes | QMessageBox::No);
             if (result == QMessageBox::No) {
@@ -5043,8 +5047,9 @@ EditorSaveResult MainWindow::saveDocument(EditorView *editor, bool saveAs) {
         const auto lastPath = isNewFile || view->isExtensionFile()
                                   ? m_lastusedpath
                                   : view->fileNameUrl().toLocalFile();
-        filename = WingFileDialog::getSaveFileName(
-            this, tr("Please select the file save location"), lastPath);
+        filename = QFileDialog::getSaveFileName(
+            this, tr("Please select the file save location"), lastPath, {},
+            nullptr, fileDialogOptions());
         if (filename.isEmpty()) {
             return {Status::Cancelled, tr("No file path was selected.")};
         }
@@ -5096,8 +5101,7 @@ void MainWindow::reportSaveResult(const EditorSaveResult &result) {
                          ThemeManager::StandardIcon::Save),
                      tr("File saved."));
     } else if (result.status == EditorSaveResult::Status::Failed) {
-        WingMessageBox::critical(this, qAppName(),
-                                 result.reason.toHtmlEscaped());
+        QMessageBox::critical(this, qAppName(), result.reason.toHtmlEscaped());
     }
 }
 

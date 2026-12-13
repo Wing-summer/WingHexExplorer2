@@ -265,6 +265,10 @@ bool WindowBar::eventFilter(QObject *obj, QEvent *event) {
         case QEvent::WindowTitleChange: {
             if (d_ptr->autoTitle && label) {
                 label->setText(w->windowTitle());
+                if (parentWidget() == w) {
+                    // An overlaid bar must fit even a fixed-size dialog.
+                    break;
+                }
                 constexpr auto padding = 5;
                 auto width =
                     QFontMetrics(font()).horizontalAdvance(w->windowTitle()) +

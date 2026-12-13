@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -17,8 +17,7 @@
 
 #include "framelessdialogbase.h"
 
-#include <QEvent>
-#include <QStyle>
+#include <QShowEvent>
 #include <QVBoxLayout>
 
 #ifdef WINGHEX_USE_FRAMELESS
@@ -30,8 +29,7 @@ FramelessDialogBase::FramelessDialogBase(QWidget *parent) : QDialog(parent) {
     setWindowFlag(Qt::WindowMinimizeButtonHint, false);
 
 #ifdef WINGHEX_USE_FRAMELESS
-    m_useFrameLess = !SettingManager::instance().useNativeTitleBar();
-    if (m_useFrameLess) {
+    if (!SettingManager::instance().useNativeTitleBar()) {
         m_helper = new FramelessHelper(this, true);
     }
 #endif
@@ -50,7 +48,7 @@ void FramelessDialogBase::buildUpContent(QWidget *content) {
     vLayout->setContentsMargins(1, 1, 1, 1);
 
 #ifdef WINGHEX_USE_FRAMELESS
-    if (m_useFrameLess) {
+    if (m_helper) {
         vLayout->addWidget(m_helper->windowBar());
     }
 #endif
@@ -79,32 +77,4 @@ void FramelessDialogBase::showEvent(QShowEvent *event) {
                "You must call it when you construct it!");
 #endif
     QDialog::showEvent(event);
-}
-
-bool FramelessDialogBase::event(QEvent *event) {
-#ifdef WINGHEX_USE_FRAMELESS
-    if (m_useFrameLess) {
-        switch (event->type()) {
-        case QEvent::WindowActivate: {
-            if (m_helper->windowBar()) {
-                m_helper->windowBar()->setProperty("bar-active", true);
-                style()->polish(m_helper->windowBar());
-            }
-            break;
-        }
-
-        case QEvent::WindowDeactivate: {
-            if (m_helper->windowBar()) {
-                m_helper->windowBar()->setProperty("bar-active", false);
-                style()->polish(m_helper->windowBar());
-            }
-            break;
-        }
-
-        default:
-            break;
-        }
-    }
-#endif
-    return QDialog::event(event);
 }

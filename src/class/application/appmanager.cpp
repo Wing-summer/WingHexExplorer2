@@ -19,6 +19,7 @@
 
 #include <QDebug>
 #include <QFileDevice>
+#include <QMessageBox>
 #include <QScopeGuard>
 
 #include "QConsoleWidget/QConsoleWidget.h"
@@ -31,7 +32,6 @@
 #include "crashhandler.h"
 #include "dbghelper.h"
 #include "define.h"
-#include "dialog/common/wingmessagebox.h"
 #include "dialog/mainwindow.h"
 #include "dialog/splashdialog.h"
 #include "inspectqtloghelper.h"
@@ -122,7 +122,7 @@ void AppManager::initialize(const QStringList &files) {
                 m_w->show();
 
                 if (!failedFile.isEmpty()) {
-                    WingMessageBox::critical(
+                    QMessageBox::critical(
                         m_w, tr("Error"),
                         tr("Could not open the following file. Check that it "
                            "exists and that you have permission to read it:") +
@@ -143,7 +143,7 @@ void AppManager::initialize(const QStringList &files) {
         }
 
         if (!failedFile.isEmpty()) {
-            WingMessageBox::critical(
+            QMessageBox::critical(
                 m_w, tr("Error"),
                 tr("Could not open the following file. Check that it exists "
                    "and that you have permission to read it:") +

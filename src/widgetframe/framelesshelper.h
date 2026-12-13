@@ -18,7 +18,9 @@
 #ifndef FRAMELESSHELPER_H
 #define FRAMELESSHELPER_H
 
+#include <QEvent>
 #include <QObject>
+#include <QWidget>
 
 #include "windowbar.h"
 
@@ -27,12 +29,17 @@ class FramelessHelper : public QObject {
 public:
     FramelessHelper(QWidget *parent, bool isDialog);
 
+    static void initialize();
+    static void install(QWidget *window);
+
     QWK::WindowBar *windowBar() const;
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override;
     static void emulateLeaveEvent(QWidget *widget);
 
 private:
+    bool m_overlay = false;
     QWK::WindowBar *m_windowBar = nullptr;
 };
 

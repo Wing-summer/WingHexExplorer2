@@ -27,7 +27,8 @@ def main() -> None:
     )
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    generator = SdkBindings({})
+    config = json.loads((pathlib.Path(__file__).resolve().parents[3] / "codegen/bindings.json").read_text())
+    generator = SdkBindings(config)
     generator.classes = {args.class_name}
     generator.emit_class(
         args.class_name,
@@ -37,7 +38,7 @@ def main() -> None:
         bool(selected.get("implicit_parent", False)),
     )
     source = output / f"sdk_{args.class_name}.cpp"
-    source.write_text(rename_registration_source({}, source.read_text()))
+    source.write_text(rename_registration_source(config, source.read_text()))
 
 
 if __name__ == "__main__":

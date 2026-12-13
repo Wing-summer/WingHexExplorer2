@@ -27,11 +27,14 @@
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QFileDialog>
+#include <QInputDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPicture>
 #include <QProgressBar>
@@ -56,6 +59,7 @@
 #include "WingCodeEdit/wingsyntaxhighlighter.h"
 
 #include "aboutsoftwaredialog.h"
+#include "class/application/uiservices.h"
 #include "class/file/fileutilities.h"
 #include "class/file/recenthistory.h"
 #include "class/plugin/pluginsystem.h"
@@ -70,9 +74,6 @@
 #include "control/qtableviewext.h"
 #include "control/tablecolumnwidthcontroller.h"
 #include "control/toast.h"
-#include "dialog/common/wingfiledialog.h"
-#include "dialog/common/winginputdialog.h"
-#include "dialog/common/wingmessagebox.h"
 #include "dialog/mutisavedialog.h"
 #include "dialog/saveresultdialog.h"
 #include "dialog/scriptpackagedialog.h"
@@ -605,7 +606,7 @@ RibbonTabContent *ScriptingDialog::buildAboutPage(RibbonTabContent *tab) {
                     &ScriptingDialog::on_wiki);
 
     addPannelAction(pannel, ThemeManager::StandardIcon::Qt, tr("About Qt"),
-                    [this] { WingMessageBox::aboutQt(this); });
+                    [this] { QMessageBox::aboutQt(this); });
     return tab;
 }
 
@@ -639,9 +640,9 @@ ScriptingDialog::buildUpVarWatchDock(ads::CDockManager *dock,
     watchVar->setContextMenuPolicy(Qt::ActionsContextMenu);
     auto a = newAction(tr("Add"), [this]() {
         bool b;
-        auto exp = WingInputDialog::getText(this, tr("Add expression"),
-                                            tr("Enter a value:"),
-                                            QLineEdit::Normal, {}, &b);
+        auto exp = QInputDialog::getText(this, tr("Add expression"),
+                                         tr("Enter a value:"),
+                                         QLineEdit::Normal, {}, &b);
         if (b) {
             m_watchModel->addWatchExpression(exp);
         }
@@ -683,9 +684,9 @@ ScriptingDialog::buildUpVarWatchDock(ads::CDockManager *dock,
     a = newAction(tr("Clear"), [this]() {
         if (m_watchModel->rowCount({})) {
             auto ret =
-                WingMessageBox::critical(this, tr("Clear watch variables"),
-                                         tr("Clear all watched variables?"),
-                                         QMessageBox::Yes | QMessageBox::No);
+                QMessageBox::critical(this, tr("Clear watch variables"),
+                                      tr("Clear all watched variables?"),
+                                      QMessageBox::Yes | QMessageBox::No);
             if (ret == QMessageBox::Yes) {
                 m_watchModel->clearAll();
             }
@@ -982,8 +983,8 @@ void ScriptingDialog::buildUpDockSystem(QWidget *container) {
 bool ScriptingDialog::newOpenFileSafeCheck() {
     const auto &views = ScriptEditor::instances();
     if (views.size() >= std::numeric_limits<size_t>::max() - 1) {
-        WingMessageBox::critical(this, tr("Error"),
-                                 tr("Too many files are open."));
+        QMessageBox::critical(this, tr("Error"),
+                              tr("Too many files are open."));
         return false;
     }
     return true;
@@ -1026,7 +1027,7 @@ bool ScriptingDialog::saveScript(ScriptEditor *editor) {
 
 QMessageBox::StandardButton ScriptingDialog::saveRequest() {
     const auto status = showStatus(tr("Review unsaved changes"));
-    auto ret = WingMessageBox::warning(
+    auto ret = QMessageBox::warning(
         this, qAppName(), tr("Save changes to the modified scripts?"),
         QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
     return ret;
@@ -1124,10 +1125,10 @@ void ScriptingDialog::closeRequestedEditor() {
     auto &machine = ScriptMachine::instance();
     if (machine.isRunning(ScriptMachine::Scripting) &&
         editor->editor()->isReadOnly()) {
-        if (WingMessageBox::warning(
-                this, windowTitle(),
-                tr("A script is still running. Exit anyway?"),
-                QMessageBox::Yes | QMessageBox::No) == QMessageBox::No) {
+        if (QMessageBox::warning(this, windowTitle(),
+                                 tr("A script is still running. Exit anyway?"),
+                                 QMessageBox::Yes | QMessageBox::No) ==
+            QMessageBox::No) {
             return;
         }
         on_stopscript();
@@ -1142,7 +1143,7 @@ void ScriptingDialog::closeRequestedEditor() {
             return;
         }
         if (answer == QMessageBox::Yes && !saveScript(editor) &&
-            WingMessageBox::critical(
+            QMessageBox::critical(
                 this, windowTitle(),
                 tr("Could not save the script. Close anyway?"),
                 QMessageBox::Yes | QMessageBox::No) == QMessageBox::No) {
@@ -1402,7 +1403,7 @@ bool ScriptingDialog::openProject(const QString &path) {
     const auto project = ScriptBuild::openProject(path);
     if (!project) {
         status.finish();
-        WingMessageBox::critical(this, tr("Open project"), project.message);
+        QMessageBox::critical(this, tr("Open project"), project.message);
         return false;
     }
     const auto &opened = project.project;
@@ -1747,7 +1748,7 @@ bool ScriptingDialog::closeProject() {
                     [](const auto &editor) { return editor->isModified(); });
     if (modified) {
         auto status = showStatus(tr("Review unsaved changes"));
-        const auto answer = WingMessageBox::warning(
+        const auto answer = QMessageBox::warning(
             this, tr("Close project"), tr("Save changes to project files?"),
             QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
         status.finish();
@@ -1806,7 +1807,7 @@ ScriptingDialog::openScriptFile(const QString &filename, bool reportAlreadyOpen,
     auto status = showStatus(tr("Opening..."));
     if (!editor->openFile(filename)) {
         status.finish();
-        WingMessageBox::critical(
+        QMessageBox::critical(
             this, tr("Error"),
             tr("Invalid file format or insufficient file access permissions"));
         return nullptr;
@@ -1827,10 +1828,10 @@ bool ScriptingDialog::try2CloseScriptViews(const QList<ScriptEditor *> &views) {
     const auto editors = openScriptEditors(views);
     auto &runner = ScriptMachine::instance();
     if (runner.isRunning(ScriptMachine::Scripting)) {
-        if (WingMessageBox::warning(
-                this, this->windowTitle(),
-                tr("A script is still running. Exit anyway?"),
-                QMessageBox::Yes | QMessageBox::No) == QMessageBox::No) {
+        if (QMessageBox::warning(this, this->windowTitle(),
+                                 tr("A script is still running. Exit anyway?"),
+                                 QMessageBox::Yes | QMessageBox::No) ==
+            QMessageBox::No) {
             return false;
         }
         on_stopscript();
@@ -2116,7 +2117,7 @@ void ScriptingDialog::reloadEditor(ScriptEditor *editor) {
     editor->raise();
     editor->editor()->document()->setModified();
     if (QFile::exists(editor->fileName())) {
-        auto ret = WingMessageBox::question(
+        auto ret = QMessageBox::question(
             this, tr("Reload"), tr("The file has changed. Reload it?"));
         if (ret == QMessageBox::Yes) {
             reloadWithStatus(editor);
@@ -2160,14 +2161,14 @@ void ScriptingDialog::on_newfile() {
         return;
     }
     auto status = showStatus(tr("Choose a save location"));
-    auto filename =
-        WingFileDialog::getSaveFileName(this, tr("Select file"), m_lastusedpath,
-                                        QStringLiteral("Luau (*.luau *.lua)"));
+    auto filename = QFileDialog::getSaveFileName(
+        this, tr("Select file"), m_lastusedpath,
+        QStringLiteral("Luau (*.luau *.lua)"), nullptr, fileDialogOptions());
     status.finish();
     if (ScriptFiles::isEditableSource(filename)) {
         auto dbg = ScriptMachine::instance().debugger();
         if (dbg->findLoadedLuauFile(filename)) {
-            auto ret = WingMessageBox::warning(
+            auto ret = QMessageBox::warning(
                 this, tr("New"),
                 tr("The newly created file name conflicts with the file being "
                    "debugged."),
@@ -2199,9 +2200,9 @@ void ScriptingDialog::on_newfile() {
         auto res = editor->openFile(filename);
         if (!res) {
             creating.finish();
-            WingMessageBox::critical(this, tr("Error"),
-                                     tr("Invalid file format or insufficient "
-                                        "file access permissions"));
+            QMessageBox::critical(this, tr("Error"),
+                                  tr("Invalid file format or insufficient "
+                                     "file access permissions"));
             return;
         }
         auto eptr = editor.release();
@@ -2214,9 +2215,9 @@ void ScriptingDialog::on_newfile() {
 
 void ScriptingDialog::on_openfile() {
     auto status = showStatus(tr("Choose scripts to open"));
-    const auto files = WingFileDialog::getOpenFileNames(
+    const auto files = QFileDialog::getOpenFileNames(
         this, tr("Open scripts"), m_lastusedpath,
-        QStringLiteral("Luau (*.luau *.lua)"));
+        QStringLiteral("Luau (*.luau *.lua)"), nullptr, fileDialogOptions());
     status.finish();
     for (const auto &filename : files) {
         if (!newOpenFileSafeCheck()) {
@@ -2228,9 +2229,9 @@ void ScriptingDialog::on_openfile() {
 
 void ScriptingDialog::on_openproject() {
     auto status = showStatus(tr("Choose a project to open"));
-    const auto path = WingFileDialog::getOpenFileName(
+    const auto path = QFileDialog::getOpenFileName(
         this, tr("Open project"), m_lastusedpath,
-        tr("Luau projects (*.wluaproj)"));
+        tr("Luau projects (*.wluaproj)"), nullptr, fileDialogOptions());
     status.finish();
     if (!path.isEmpty()) {
         openProject(path);
@@ -2252,9 +2253,9 @@ void ScriptingDialog::on_closeproject() {
 
 void ScriptingDialog::on_newproject() {
     auto status = showStatus(tr("Choose a project location"));
-    auto path =
-        WingFileDialog::getSaveFileName(this, tr("New project"), m_lastusedpath,
-                                        tr("Luau projects (*.wluaproj)"));
+    auto path = QFileDialog::getSaveFileName(
+        this, tr("New project"), m_lastusedpath,
+        tr("Luau projects (*.wluaproj)"), nullptr, fileDialogOptions());
     status.finish();
     if (path.isEmpty()) {
         return;
@@ -2263,8 +2264,8 @@ void ScriptingDialog::on_newproject() {
         path += ScriptFiles::suffix(ScriptFiles::Kind::Project);
     }
     if (QFileInfo::exists(path)) {
-        WingMessageBox::critical(this, tr("New project"),
-                                 tr("Choose a new project file."));
+        QMessageBox::critical(this, tr("New project"),
+                              tr("Choose a new project file."));
         return;
     }
     const QFileInfo manifest(path);
@@ -2296,15 +2297,15 @@ void ScriptingDialog::on_newproject() {
             !file.open(QIODevice::WriteOnly | QIODevice::NewOnly) ||
             file.write(ScriptBuild::newEntrySource(edited->kind)) < 0) {
             creating.finish();
-            WingMessageBox::critical(this, tr("New project"),
-                                     tr("Could not create the entry script."));
+            QMessageBox::critical(this, tr("New project"),
+                                  tr("Could not create the entry script."));
             return;
         }
     }
     const auto saved = ScriptBuild::saveProject(*edited);
     creating.finish();
     if (!saved) {
-        WingMessageBox::critical(this, tr("New project"), saved.message);
+        QMessageBox::critical(this, tr("New project"), saved.message);
         return;
     }
     openProject(path);
@@ -2318,7 +2319,7 @@ void ScriptingDialog::on_projectproperties() {
     }
     const auto saved = ScriptBuild::saveProject(*edited);
     if (!saved) {
-        WingMessageBox::critical(this, tr("Project properties"), saved.message);
+        QMessageBox::critical(this, tr("Project properties"), saved.message);
         return;
     }
     m_projectView->reloadProject();
@@ -2342,8 +2343,8 @@ void ScriptingDialog::reloadWithStatus(ScriptEditor *editor) {
                          ThemeManager::StandardIcon::Reload),
                      tr("File reloaded"));
     } else {
-        WingMessageBox::critical(this, tr("Error"),
-                                 tr("Could not reload the file."));
+        QMessageBox::critical(this, tr("Error"),
+                              tr("Could not reload the file."));
     }
 }
 
@@ -2387,7 +2388,7 @@ void ScriptingDialog::on_save() {
                          ThemeManager::StandardIcon::Save),
                      tr("File saved"));
     } else {
-        WingMessageBox::critical(
+        QMessageBox::critical(
             this, tr("Error"),
             tr("You do not have permission to access this file."));
         return;
@@ -2432,10 +2433,11 @@ void ScriptingDialog::on_saveas() {
     }
 
     auto status = showStatus(tr("Choose a save location"));
-    auto filename = WingFileDialog::getSaveFileName(
+    auto filename = QFileDialog::getSaveFileName(
         this, tr("Please select the file save location"), m_lastusedpath,
         editor->isScriptMode() ? QStringLiteral("Luau (*.luau *.lua)")
-                               : tr("All files (*)"));
+                               : tr("All files (*)"),
+        nullptr, fileDialogOptions());
     if (filename.isEmpty() || !editor || !editor->isDocumentOpen()) {
         return;
     }
@@ -2450,8 +2452,8 @@ void ScriptingDialog::on_saveas() {
                          ThemeManager::StandardIcon::SaveAs),
                      tr("File saved"));
     } else {
-        WingMessageBox::critical(this, tr("Error"),
-                                 tr("Could not save the file."));
+        QMessageBox::critical(this, tr("Error"),
+                              tr("Could not save the file."));
     }
 }
 
@@ -2473,8 +2475,8 @@ void ScriptingDialog::startBuild(bool package) {
     }
     if (singleFile) {
         if (!saveScript(editor)) {
-            WingMessageBox::critical(this, tr("Error"),
-                                     tr("Could not save the current script."));
+            QMessageBox::critical(this, tr("Error"),
+                                  tr("Could not save the current script."));
             return;
         }
     } else if (!saveEditors(root)) {
@@ -2538,9 +2540,10 @@ QString ScriptingDialog::chooseCompileOutput(const QString &input,
                                              bool project) {
     const auto basePath = ScriptBuildOutput::outputBasePath(input);
     if (project) {
-        const auto directory = WingFileDialog::getExistingDirectory(
+        const auto directory = QFileDialog::getExistingDirectory(
             this, tr("Choose build output parent"),
-            FileUtilities::absoluteParentPath(basePath));
+            FileUtilities::absoluteParentPath(basePath),
+            fileDialogOptions(QFileDialog::ShowDirsOnly));
         return directory.isEmpty()
                    ? QString()
                    : FileUtilities::filePath(directory,
@@ -2707,7 +2710,7 @@ void ScriptingDialog::on_restoreLayout() {
                 return curEditor->dockAreaWidget() != view->dockAreaWidget();
             });
         if (notSameContainer) {
-            auto ret = WingMessageBox::warning(
+            auto ret = QMessageBox::warning(
                 this, qAppName(),
                 tr("The editing views are not in the same area. Restoring the "
                    "layout will disrupt the current simultaneous editing view "
@@ -2810,7 +2813,7 @@ bool ScriptingDialog::requestStop(ScriptMachine &machine, QWidget *parent) {
     const bool discardDeviceDocuments =
         machine.hasPluginSession() && plugins.hasDevelopmentDeviceDocuments();
     if (discardDeviceDocuments) {
-        if (WingMessageBox::warning(
+        if (QMessageBox::warning(
                 parent, tr("Stop plugin"),
                 tr("Stop debugging and close this device plugin’s documents? "
                    "Unsaved changes in these documents will be discarded."),
@@ -2820,7 +2823,7 @@ bool ScriptingDialog::requestStop(ScriptMachine &machine, QWidget *parent) {
         }
     } else if (machine.hasPluginSession() &&
                plugins.developmentPluginHandledServiceCall() &&
-               WingMessageBox::warning(
+               QMessageBox::warning(
                    parent, tr("Stop plugin"),
                    tr("Unload this plugin? Its services will be disconnected."),
                    QMessageBox::Yes | QMessageBox::No,
@@ -2931,10 +2934,10 @@ void ScriptingDialog::closeEvent(QCloseEvent *event) {
     auto &runner = ScriptMachine::instance();
     if (runner.isRunning(ScriptMachine::Scripting)) {
         if (!runner.hasPluginSession() &&
-            WingMessageBox::warning(
-                this, this->windowTitle(),
-                tr("A script is still running. Exit anyway?"),
-                QMessageBox::Yes | QMessageBox::No) == QMessageBox::No) {
+            QMessageBox::warning(this, this->windowTitle(),
+                                 tr("A script is still running. Exit anyway?"),
+                                 QMessageBox::Yes | QMessageBox::No) ==
+                QMessageBox::No) {
             event->ignore();
             return;
         }
@@ -3097,8 +3100,8 @@ void ScriptingDialog::setLinkVisible(bool b) {
 }
 
 void ScriptingDialog::reportBusyScriptRun() {
-    WingMessageBox::critical(this, tr("Error"),
-                             tr("A script is already running."));
+    QMessageBox::critical(this, tr("Error"),
+                          tr("A script is already running."));
 }
 
 QPixmap ScriptingDialog::markFromPath(ThemeManager::StandardIcon icon) {

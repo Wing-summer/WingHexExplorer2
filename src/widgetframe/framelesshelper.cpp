@@ -17,15 +17,20 @@
 
 #include "framelesshelper.h"
 
-#include <QGuiApplication>
-#include <QHBoxLayout>
+#include <QApplication>
+#include <QDialog>
+#include <QDockWidget>
 #include <QLabel>
+#include <QMainWindow>
+#include <QProgressDialog>
+#include <QStyle>
 #include <QTimer>
-#include <QVBoxLayout>
 
 #include <QWKWidgets/widgetwindowagent.h>
 
+#include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
+#include "control/common/eventfilter.h"
 #include "windowbutton.h"
 
 FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
@@ -69,6 +74,7 @@ FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
     m_windowBar->setCloseButton(closeButton);
 #endif
     m_windowBar->setHostWidget(parent);
+    parent->installEventFilter(this);
 
     windowAgent->setTitleBar(m_windowBar);
 
@@ -88,10 +94,11 @@ FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
     windowAgent->setHitTestVisible(m_windowBar, false);
 
 #ifdef Q_OS_WIN
+    auto &themes = ThemeManager::instance();
     windowAgent->setWindowAttribute(QStringLiteral("dark-mode"),
-                                    ThemeManager::instance().currentTheme() ==
+                                    themes.currentTheme() ==
                                         ThemeManager::Theme::Dark);
-    connect(&ThemeManager::instance(), &ThemeManager::sigOnThemeChanged, this,
+    connect(&themes, &ThemeManager::sigOnThemeChanged, this,
             [windowAgent](ThemeManager::Theme theme) {
                 windowAgent->setWindowAttribute(QStringLiteral("dark-mode"),
                                                 theme ==
@@ -147,3 +154,80 @@ void FramelessHelper::emulateLeaveEvent(QWidget *widget) {
 }
 
 QWK::WindowBar *FramelessHelper::windowBar() const { return m_windowBar; }
+
+void FramelessHelper::initialize() {
+    auto *filter = new EventFilter(QEvent::Polish, qApp);
+    connect(filter, &EventFilter::sigOnEventTriggered, filter,
+            [](QObject *object) {
+                auto *window = qobject_cast<QWidget *>(object);
+                if (!window || !window->isWindow()) {
+                    return;
+                }
+                // A parentless control may still be waiting to join a layout.
+                if (qobject_cast<QDialog *>(window) ||
+                    qobject_cast<QMainWindow *>(window) ||
+                    (window->layout() &&
+                     window->testAttribute(Qt::WA_WState_Created))) {
+                    install(window);
+                }
+            });
+    qApp->installEventFilter(filter);
+}
+
+void FramelessHelper::install(QWidget *window) {
+    Q_ASSERT(window);
+    const auto type = window->windowType();
+    if ((type != Qt::Dialog && type != Qt::Window && type != Qt::Sheet) ||
+        window->windowFlags().testFlag(Qt::FramelessWindowHint) ||
+        window->testAttribute(Qt::WA_DontShowOnScreen) ||
+        qobject_cast<QDockWidget *>(window) ||
+        window->findChild<FramelessHelper *>(Qt::FindDirectChildrenOnly)) {
+        return;
+    }
+    if (SettingManager::instance().useNativeTitleBar()) {
+        return;
+    }
+
+    auto *helper =
+        new FramelessHelper(window, qobject_cast<QDialog *>(window) != nullptr);
+    auto *bar = helper->windowBar();
+    helper->m_overlay = true;
+    bar->setParent(window);
+    bar->setText(window->windowTitle());
+    bar->ensurePolished();
+    const QMargins inset(0, bar->height(), 0, 0);
+    if (auto *progress = qobject_cast<QProgressDialog *>(window)) {
+        // QProgressDialog positions its controls itself, ignoring
+        // contentsRect().
+        for (auto *label :
+             progress->findChildren<QLabel *>(Qt::FindDirectChildrenOnly)) {
+            if (label != bar) {
+                label->setContentsMargins(label->contentsMargins() + inset);
+            }
+        }
+    } else {
+        window->setContentsMargins(window->contentsMargins() + inset);
+    }
+    bar->resize(window->width(), bar->height());
+    bar->raise();
+}
+
+bool FramelessHelper::eventFilter(QObject *object, QEvent *event) {
+    auto *window = static_cast<QWidget *>(object);
+    switch (event->type()) {
+    case QEvent::Resize:
+        if (m_overlay) {
+            m_windowBar->resize(window->width(), m_windowBar->height());
+        }
+        break;
+    case QEvent::WindowActivate:
+    case QEvent::WindowDeactivate:
+        m_windowBar->setProperty("bar-active",
+                                 event->type() == QEvent::WindowActivate);
+        window->style()->polish(m_windowBar);
+        break;
+    default:
+        break;
+    }
+    return false;
+}

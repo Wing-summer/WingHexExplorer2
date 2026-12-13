@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 get_filename_component(HOST_SOURCE_DIR "../../.." ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(HOST_BUILD_DIR "${HOST_SOURCE_DIR}/build/Debug" CACHE PATH "Existing host build; no dependencies are downloaded")
 set(BINDINGS_DIR "${HOST_BUILD_DIR}/generated/WingLuauBind")
-find_package(Qt6 6.9.0 REQUIRED COMPONENTS Core Gui Widgets UiTools OpenGLWidgets Network)
+find_package(Qt6 6.9.0 REQUIRED COMPONENTS Core Gui Widgets UiTools OpenGLWidgets Network Svg Xml)
 find_package(Threads REQUIRED)
 find_library(WING_BINDINGS WingLuauBind PATHS "${HOST_BUILD_DIR}/luau-bindings" REQUIRED NO_DEFAULT_PATH)
 find_library(WING_PLUGIN WingPlugin PATHS "${HOST_BUILD_DIR}/WingPlugin" REQUIRED NO_DEFAULT_PATH)
@@ -18,7 +18,6 @@ foreach(component IN ITEMS Require Config Compiler Ast Bytecode VM Common Analys
 endforeach()
 add_executable(WingHexRegistrationSmoke ../registration.cpp
   "${HOST_SOURCE_DIR}/3rdparty/WingLuauQt/support/execute_luau.cpp"
-        "${HOST_SOURCE_DIR}/src/dialog/framelessdialogbase.cpp"
   "${HOST_SOURCE_DIR}/src/dialog/framelessmainwindow.cpp")
 target_compile_features(WingHexRegistrationSmoke PRIVATE cxx_std_17)
 target_compile_definitions(WingHexRegistrationSmoke PRIVATE WING_CFFI_REPORT="${BINDINGS_DIR}/lua_c_api_report.json")
@@ -77,7 +76,7 @@ if(SDK_PROBE_CLASS)
     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${_framework}/python"
       "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/generate_sdk_probe.py"
       --class-name "${SDK_PROBE_CLASS}" --output "${CMAKE_CURRENT_BINARY_DIR}/generated"
-    DEPENDS ${_generator_inputs} "${_framework}/config/framework-bindings.json"
+    DEPENDS ${_generator_inputs} "${HOST_SOURCE_DIR}/codegen/bindings.json" "${_framework}/config/framework-bindings.json"
       "${CMAKE_CURRENT_SOURCE_DIR}/generate_sdk_probe.py"
     VERBATIM)
   target_sources(WingHexRegistrationSmoke PRIVATE "${_probe}")
@@ -124,6 +123,12 @@ if(NOT TARGET Qt6::CorePrivate)
 endif()
 find_package(OpenSSL REQUIRED)
 add_library(WingScriptSmokeSupport STATIC
+    "${HOST_SOURCE_DIR}/src/dialog/framelessdialogbase.cpp"
+    "${HOST_SOURCE_DIR}/src/dialog/colorpickerdialog.cpp"
+    "${HOST_SOURCE_DIR}/src/control/qcolorpicker_slider.cpp"
+    "${HOST_SOURCE_DIR}/src/class/settings/thememanager.cpp"
+    "${HOST_SOURCE_DIR}/src/class/settings/themeiconstyle.cpp"
+    "${HOST_SOURCE_DIR}/src/class/settings/themestylesheet.cpp"
     "${HOST_SOURCE_DIR}/src/luau/runtime/scriptfilesystem.cpp"
     "${HOST_SOURCE_DIR}/src/luau/wingluaurequire.cpp"
     "${HOST_SOURCE_DIR}/src/luau/luaumoduleresolver.cpp"
@@ -140,11 +145,12 @@ add_library(WingScriptSmokeSupport STATIC
     "${HOST_SOURCE_DIR}/src/luau/plugin/pluginiodevice.cpp"
     "${HOST_SOURCE_DIR}/src/luau/plugin/pluginpaintcontext.cpp"
 )
+set_target_properties(WingScriptSmokeSupport PROPERTIES AUTOUIC ON)
 target_include_directories(WingScriptSmokeSupport PRIVATE ${_network_includes})
 target_compile_features(WingScriptSmokeSupport PUBLIC cxx_std_17)
 include("${HOST_SOURCE_DIR}/cmake/QMicroz.cmake")
 target_link_libraries(WingScriptSmokeSupport PUBLIC
-    Qt6::Core qmicroz Qt6::CorePrivate Qt6::Gui Qt6::Network
+    Qt6::Core qmicroz Qt6::CorePrivate Qt6::Gui Qt6::Network Qt6::Widgets Qt6::Svg Qt6::Xml
     OpenSSL::SSL OpenSSL::Crypto ${_luau_libraries})
 foreach(probe IN ITEMS WingHexRegistrationSmoke WingHexNetworkSmoke WingHexNumberSmoke)
     target_link_libraries(${probe} PRIVATE WingScriptSmokeSupport)

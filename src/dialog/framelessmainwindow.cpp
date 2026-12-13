@@ -17,8 +17,7 @@
 
 #include "framelessmainwindow.h"
 
-#include <QEvent>
-#include <QStyle>
+#include <QShowEvent>
 
 #ifdef WINGHEX_USE_FRAMELESS
 #include "class/settings/settingmanager.h"
@@ -27,8 +26,7 @@
 FramelessMainWindow::FramelessMainWindow(QWidget *parent)
     : QMainWindow(parent) {
 #ifdef WINGHEX_USE_FRAMELESS
-    m_useFrameLess = !SettingManager::instance().useNativeTitleBar();
-    if (m_useFrameLess) {
+    if (!SettingManager::instance().useNativeTitleBar()) {
         m_helper = new FramelessHelper(this, false);
     }
 #endif
@@ -36,7 +34,7 @@ FramelessMainWindow::FramelessMainWindow(QWidget *parent)
 
 void FramelessMainWindow::buildUpContent(QWidget *content) {
 #ifdef WINGHEX_USE_FRAMELESS
-    if (m_useFrameLess) {
+    if (m_helper) {
         setMenuWidget(m_helper->windowBar());
     }
 #endif
@@ -52,32 +50,4 @@ void FramelessMainWindow::showEvent(QShowEvent *event) {
                "You must call it when you construct it!");
 #endif
     QMainWindow::showEvent(event);
-}
-
-bool FramelessMainWindow::event(QEvent *event) {
-#ifdef WINGHEX_USE_FRAMELESS
-    if (m_useFrameLess) {
-        switch (event->type()) {
-        case QEvent::WindowActivate: {
-            if (m_helper->windowBar()) {
-                m_helper->windowBar()->setProperty("bar-active", true);
-                style()->polish(m_helper->windowBar());
-            }
-            break;
-        }
-
-        case QEvent::WindowDeactivate: {
-            if (m_helper->windowBar()) {
-                m_helper->windowBar()->setProperty("bar-active", false);
-                style()->polish(m_helper->windowBar());
-            }
-            break;
-        }
-
-        default:
-            break;
-        }
-    }
-#endif
-    return QMainWindow::event(event);
 }

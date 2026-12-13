@@ -20,10 +20,10 @@
 
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QMessageBox>
 #include <QTextBrowser>
 
 #include "class/settings/thememanager.h"
-#include "common/wingmessagebox.h"
 #include "luau/plugin/scriptpluginpackage.h"
 #include "scriptprojectwidgets.h"
 #include "utilities.h"
@@ -53,7 +53,7 @@ bool ScriptProjectDialog::showBundle(const QString &path, QWidget *parent) {
     ScriptPluginPackage package;
     const auto loaded = package.load(path);
     if (!loaded) {
-        WingMessageBox::critical(parent, tr("Bundle details"), loaded.message);
+        QMessageBox::critical(parent, tr("Bundle details"), loaded.message);
         return false;
     }
     showBundle(package, parent);

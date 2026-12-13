@@ -16,9 +16,9 @@ The test creates three independent VMs. Public modules register eagerly; Qt regi
 
 测试创建三个独立 VM：全局模块立即注册，沙箱启用后 Qt 通过真实 builtin loader 只加载一次，并检查注册计数。真实 cffi 静态库的导出与生成报告逐项比较；另验证枚举、snake_case、对话框、只读二进制 MIME、QImage、Frameless UI、FFI 内存和回调。
 
-Static dialog tests open and automatically close real message boxes, checking omitted/explicit parents, default buttons and combined QFlags values.
+Dialog tests check static shortcuts, native Qt instance identity, queued signals, file filters, and progress cancellation and reset. The standalone test uses the Qt file picker. Run the host probe with `--dialogs` to check just the windows and dialogs with both title bar settings.
 
-静态对话框测试打开并自动关闭真实消息框，检查省略或显式传入父对象、默认按钮以及 QFlags 按钮组合。
+对话框测试覆盖静态调用、Qt 实例类型、排队信号、文件过滤器以及进度取消和重置。独立测试使用 Qt 文件选择器，宿主测试加上 `--dialogs` 可单独验证窗口和对话框在系统标题栏与无边框模式下的行为。
 
 The real-host probe reuses the application's existing object files and linker command. It checks whole-line Unicode input, cancellation, coroutines, script-only Frameless construction/UI loading, and lazy object-tree expansion with the actual host settings and window library.
 

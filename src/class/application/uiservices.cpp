@@ -18,6 +18,7 @@
 #include "uiservices.h"
 
 #include <QApplication>
+#include <QFileDialog>
 #include <QFont>
 
 #include "WingCodeEdit/wingcodeedit.h"
@@ -30,6 +31,9 @@
 #include "dialog/settingdialog.h"
 #include "settings/lspsettingdialog.h"
 #include "settings/qeditconfig.h"
+#ifdef WINGHEX_USE_FRAMELESS
+#include "widgetframe/framelesshelper.h"
+#endif
 
 void initializeUiServices(bool scripting) {
     LanguageManager::instance();
@@ -38,6 +42,9 @@ void initializeUiServices(bool scripting) {
     qApp->setFont(QFont(settings.appFontFamily(), settings.appfontSize()));
     auto &theme = ThemeManager::instance();
     theme.setTheme(ThemeManager::Theme(settings.themeID()));
+#ifdef WINGHEX_USE_FRAMELESS
+    FramelessHelper::initialize();
+#endif
     if (scripting) {
         WingCodeEdit::syntaxRepo().addCustomSearchPath(
             QStringLiteral(":/WingScript/Luau"));
@@ -71,4 +78,11 @@ SettingDialog *createScriptSettingsDialog(QWidget *parent) {
             dialog->saveLayout());
     });
     return dialog;
+}
+
+QFileDialog::Options fileDialogOptions(QFileDialog::Options options) {
+    if (!SettingManager::instance().useNativeFileDialog()) {
+        options |= QFileDialog::DontUseNativeDialog;
+    }
+    return options;
 }

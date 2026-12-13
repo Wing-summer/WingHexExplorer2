@@ -26,15 +26,24 @@ extern "C" int luaopen_cffi(lua_State *L);
 #include <optional>
 #include <set>
 #include <string>
+#include <type_traits>
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QColor>
 #include <QColorDialog>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QPointer>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QTimer>
+
+#include "dialog/colorpickerdialog.h"
+#include "dialog/framelessdialogbase.h"
 
 namespace {
 void inspectMethods(lua_State *L, int index, std::set<const void *> &visited,
@@ -82,100 +91,258 @@ bool checkMethodNames(lua_State *L) {
     return invalid.empty();
 }
 
-bool checkWarning(lua_State *L, const QString &script,
-                  QMessageBox::StandardButtons expected,
-                  QMessageBox::StandardButton clicked) {
-    QTimer dismiss;
-    dismiss.setSingleShot(true);
-    bool seen = false;
-    bool correct = false;
-    QObject::connect(&dismiss, &QTimer::timeout, &dismiss, [&]() {
-        for (QWidget *widget : QApplication::topLevelWidgets()) {
-            auto *box = qobject_cast<QMessageBox *>(widget);
-            if (box && box->isVisible()) {
-                seen = true;
-                correct = box->parentWidget() == nullptr &&
-                          box->windowTitle() == QStringLiteral("title") &&
-                          box->text() == QStringLiteral("text") &&
-                          box->standardButtons() == expected;
-                if (auto *button = box->button(clicked)) {
-                    button->click();
-                } else {
-                    box->reject();
-                }
-                return;
-            }
-        }
-    });
-    dismiss.start(0);
-    QString error;
-    const bool success = qtluau::executeLuau(L, script, &error);
-    dismiss.stop();
-    if (!success || !seen || !correct) {
-        std::cerr << "Message box overload failed: " << error.toStdString()
-                  << "; shown=" << seen << "; correct=" << correct << '\n';
-        return false;
-    }
-    return true;
-}
-
-bool checkColorDialog(lua_State *L) {
-    QTimer dismiss;
-    dismiss.setSingleShot(true);
-    bool correct = false;
-    QObject::connect(&dismiss, &QTimer::timeout, &dismiss, [&]() {
-        for (QWidget *widget : QApplication::topLevelWidgets()) {
-            auto *dialog = qobject_cast<QColorDialog *>(widget);
-            if (dialog && dialog->isVisible()) {
-                correct = dialog->parentWidget() == nullptr &&
-                          dialog->windowTitle() == QStringLiteral("title") &&
-                          dialog->currentColor() == QColor(4, 5, 6) &&
-                          dialog->testOption(QColorDialog::DontUseNativeDialog);
-                dialog->reject();
-                return;
-            }
-        }
-    });
-    dismiss.start(0);
-    QString error;
-    const bool success = qtluau::executeLuau(L, QStringLiteral(R"LUA(
-local qt = require("@qt")
-local result = qt.QColorDialog.get_color(color.new(4, 5, 6), "title", qt.QColorDialog.ColorDialogOption.DontUseNativeDialog)
-assert(not result:is_valid())
-)LUA"),
-                                             &error);
-    dismiss.stop();
-    if (!success || !correct) {
-        std::cerr << "Color dialog overload failed: " << error.toStdString()
-                  << '\n';
-        return false;
-    }
-    return true;
-}
-
 template <typename Dialog, typename Complete>
 bool checkDialog(lua_State *L, const QString &script, Complete complete) {
     QTimer dismiss;
     dismiss.setSingleShot(true);
-    bool seen = false;
+    bool correct = false;
     QObject::connect(&dismiss, &QTimer::timeout, &dismiss, [&]() {
-        for (auto *widget : QApplication::topLevelWidgets()) {
-            if (auto *dialog = qobject_cast<Dialog *>(widget);
-                dialog && dialog->isVisible()) {
-                seen = dialog->parentWidget() == nullptr &&
-                       dialog->windowTitle() == QStringLiteral("title");
-                complete(dialog);
-                return;
-            }
+        auto *window =
+            qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!window) {
+            return;
         }
+        Dialog *dialog = nullptr;
+        if constexpr (std::is_same_v<Dialog, ColorPickerDialog>) {
+            dialog = window->findChild<ColorPickerDialog *>();
+        } else {
+            dialog = qobject_cast<Dialog *>(window);
+        }
+        if (!dialog || !dialog->isVisible() || window->parentWidget() ||
+            window->windowTitle() != QStringLiteral("title")) {
+            window->reject();
+            return;
+        }
+        correct = complete(dialog);
     });
     dismiss.start(0);
     QString error;
     const bool success = qtluau::executeLuau(L, script, &error);
-    if (!success || !seen) {
+    if (!success || !correct) {
         std::cerr << "Dialog result failed: " << error.toStdString() << '\n';
     }
-    return success && seen;
+    return success && correct;
+}
+
+bool checkWarning(lua_State *L, const QString &script,
+                  QMessageBox::StandardButtons expected,
+                  QMessageBox::StandardButton clicked) {
+    return checkDialog<QMessageBox>(L, script, [=](QMessageBox *box) {
+        const bool correct = box->text() == QStringLiteral("text") &&
+                             box->standardButtons() == expected;
+        if (auto *button = box->button(clicked)) {
+            button->click();
+            return correct;
+        }
+        box->reject();
+        return false;
+    });
+}
+
+bool checkColorDialog(lua_State *L) {
+    return checkDialog<ColorPickerDialog>(
+        L, QStringLiteral(R"LUA(
+local qt = require("@qt")
+local result = qt.QColorDialog.get_color(color.new(4, 5, 6), "title", qt.QColorDialog.ColorDialogOption.DontUseNativeDialog)
+assert(not result:is_valid())
+)LUA"),
+        [](ColorPickerDialog *picker) {
+            const bool correct = picker->color() == QColor(4, 5, 6);
+            picker->findChild<QDialogButtonBox *>()
+                ->button(QDialogButtonBox::Cancel)
+                ->click();
+            return correct;
+        });
+}
+
+bool checkDialogInstances(lua_State *L) {
+    const bool messageOk = checkWarning(L, QStringLiteral(R"LUA(
+local qt = require("@qt")
+local box = qt.QMessageBox.new()
+box:set_window_title("title")
+box:set_text("text")
+box:set_standard_buttons(qt.QMessageBox.StandardButton.No)
+assert(box:exec() == qt.QMessageBox.StandardButton.No)
+assert(box:result() == qt.QMessageBox.StandardButton.No)
+)LUA"),
+                                        QMessageBox::No, QMessageBox::No);
+    const bool inputOk =
+        checkDialog<QInputDialog>(L, QStringLiteral(R"LUA(
+local qt = require("@qt")
+local input = qt.QInputDialog.new()
+input:set_window_title("title")
+input:set_int_range(0, 100)
+input:set_int_value(22)
+assert(input:exec() == 1 and input:result() == 1 and input:int_value() == 23)
+)LUA"),
+                                  [](QInputDialog *dialog) {
+                                      const bool correct =
+                                          dialog->intValue() == 22;
+                                      dialog->setIntValue(23);
+                                      dialog->accept();
+                                      return correct;
+                                  });
+    const bool colorOk = checkDialog<QColorDialog>(
+        L, QStringLiteral(R"LUA(
+local qt = require("@qt")
+local picker = qt.QColorDialog.new()
+picker:set_window_title("title")
+picker:set_current_color(color.new(4, 5, 6))
+assert(picker:exec() == 1 and picker:result() == 1)
+assert(picker:selected_color():red() == 255 and picker:current_color():green() == 0)
+)LUA"),
+        [](QColorDialog *picker) {
+            const bool correct = picker->currentColor() == QColor(4, 5, 6);
+            picker->setCurrentColor(Qt::red);
+            picker->accept();
+            return correct;
+        });
+    return messageOk && inputOk && colorOk;
+}
+
+bool runDialogScript(lua_State *L, const QString &script) {
+    QString error;
+    if (!qtluau::executeLuau(L, script, &error)) {
+        std::cerr << "Async dialog failed: " << error.toStdString() << '\n';
+        return false;
+    }
+    QApplication::processEvents();
+    return true;
+}
+
+bool checkAsyncDialogs(lua_State *L) {
+    if (!runDialogScript(L, QStringLiteral(R"LUA(
+local qt = require("@qt")
+dialogEvents = {finished = {}, accepted = 0, rejected = 0}
+local events = dialogEvents
+asyncInput = qt.QInputDialog.new()
+asyncInput:set_window_title("input")
+asyncInput:connect("finished", function(value) table.insert(events.finished, value) end)
+asyncInput:connect("accepted", function() events.accepted += 1 end)
+asyncInput:connect("rejected", function() events.rejected += 1 end)
+asyncInput:connect("int_value_changed", function(value) events.changed = value end)
+asyncInput:connect("int_value_selected", function(value) events.selected = value end)
+asyncInput:set_int_value(42)
+asyncInput:show()
+assert(asyncInput:is_visible() and not asyncInput:is_modal())
+asyncInput:hide()
+assert(asyncInput:is_hidden())
+asyncInput:open()
+assert(asyncInput:is_visible() and asyncInput:is_modal())
+)LUA"))) {
+        return false;
+    }
+
+    QPointer<QInputDialog> input =
+        qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+    if (!input || !input->close()) {
+        return false;
+    }
+    QApplication::processEvents();
+    if (!runDialogScript(L, QStringLiteral(R"LUA(
+local events = dialogEvents
+assert(events.changed == 42 and events.rejected == 1)
+assert(#events.finished == 1 and events.finished[1] == 0)
+asyncInput:show()
+assert(not asyncInput:is_modal())
+asyncInput:accept()
+assert(not asyncInput:is_visible() and asyncInput:result() == 1)
+)LUA"))) {
+        return false;
+    }
+    if (!runDialogScript(L, QStringLiteral(R"LUA(
+local qt = require("@qt")
+local events = dialogEvents
+assert(events.accepted == 1 and events.selected == 42)
+assert(#events.finished == 2 and events.finished[2] == 1)
+asyncInput = nil
+_test_gc()
+asyncBox = qt.QMessageBox.new()
+asyncBox:set_standard_buttons(qt.QMessageBox.StandardButton.Ok)
+asyncBox:connect("button_clicked", function(button)
+    events.clicked = asyncBox:standard_button(button)
+end)
+asyncBox:open()
+)LUA"))) {
+        return false;
+    }
+    auto *window = QApplication::activeModalWidget();
+    auto *box = qobject_cast<QMessageBox *>(window);
+    if (input || !box || !box->button(QMessageBox::Ok)) {
+        return false;
+    }
+    box->button(QMessageBox::Ok)->click();
+    QApplication::processEvents();
+    if (!runDialogScript(L, QStringLiteral(R"LUA(
+local qt = require("@qt")
+local events = dialogEvents
+assert(events.clicked == qt.QMessageBox.StandardButton.Ok)
+asyncBox = nil
+asyncColor = qt.QColorDialog.new()
+asyncColor:connect("current_color_changed", function(c) events.current = c:red() end)
+asyncColor:connect("color_selected", function(c) events.color = c:red() end)
+asyncColor:open()
+)LUA"))) {
+        return false;
+    }
+    window = QApplication::activeModalWidget();
+    auto *picker = qobject_cast<QColorDialog *>(window);
+    if (!picker) {
+        return false;
+    }
+    picker->setCurrentColor(QColor(37, 12, 18));
+    picker->accept();
+    QApplication::processEvents();
+    return runDialogScript(L, QStringLiteral(R"LUA(
+assert(dialogEvents.current == 37 and dialogEvents.color == 37)
+assert(asyncColor:selected_color():red() == 37)
+asyncColor = nil
+dialogEvents = nil
+_test_gc()
+)LUA"));
+}
+
+bool checkFileAndProgressDialogs(lua_State *L) {
+    if (!runDialogScript(L, QStringLiteral(R"LUA(
+local qt = require("@qt")
+local file = qt.QFileDialog.new()
+file:set_option(qt.QFileDialog.Option.DontUseNativeDialog)
+file:set_file_mode(qt.QFileDialog.FileMode.ExistingFiles)
+file:set_name_filter("Text (*.txt)")
+assert(file:file_mode() == qt.QFileDialog.FileMode.ExistingFiles)
+assert(tostring(file:selected_name_filter()) == "Text (*.txt)")
+file:open()
+assert(file:is_visible() and file:is_modal())
+file:reject()
+assert(file:result() == 0 and file:is_hidden())
+
+progress = qt.QProgressDialog.new("Working", "Cancel", 0, 100)
+progress:set_minimum_duration(60000)
+progress:set_auto_close(true)
+progress:set_auto_reset(true)
+progress:set_value(0)
+assert(progress:is_hidden() and progress:minimum_duration() == 60000)
+progress:show()
+progress:set_value(45)
+assert(progress:is_visible() and progress:value() == 45)
+progress:set_value(100)
+assert(progress:is_hidden() and progress:value() < progress:minimum())
+cancelCount = 0
+progress:connect("canceled", function() cancelCount += 1 end)
+progress:open()
+assert(progress:is_modal())
+progress:close()
+)LUA"))) {
+        return false;
+    }
+    return runDialogScript(L, QStringLiteral(R"LUA(
+assert(cancelCount == 1 and progress:was_canceled())
+progress:reset()
+assert(not progress:was_canceled())
+progress = nil
+cancelCount = nil
+_test_gc()
+)LUA"));
 }
 
 bool checkCffiExports(lua_State *L, int factoryIndex) {
@@ -614,7 +781,8 @@ assert(qt.QMessageBox.warning("title", "text") == qt.QMessageBox.StandardButton.
                                QMessageBox::Ok, QMessageBox::Ok);
     }
     if (dialogs) {
-        dialogs = checkColorDialog(L);
+        dialogs = checkColorDialog(L) && checkDialogInstances(L) &&
+                  checkAsyncDialogs(L) && checkFileAndProgressDialogs(L);
     }
     if (dialogs) {
         dialogs = checkDialog<QInputDialog>(
@@ -626,25 +794,30 @@ assert(ok and text:to_utf8() == "  中文 😀  ")
             [](QInputDialog *dialog) {
                 dialog->setTextValue(QString::fromUtf8("  中文 😀  "));
                 dialog->accept();
+                return true;
             });
     }
     if (dialogs) {
-        dialogs = checkDialog<QInputDialog>(
-            L, QStringLiteral(R"LUA(
+        dialogs = checkDialog<QInputDialog>(L, QStringLiteral(R"LUA(
 local qt = require("@qt")
 local value, ok = qt.QInputDialog.get_int("title", "label", 42)
 assert(not ok and value == 42)
 )LUA"),
-            [](QInputDialog *dialog) { dialog->reject(); });
+                                            [](QInputDialog *dialog) {
+                                                dialog->reject();
+                                                return true;
+                                            });
     }
     if (dialogs) {
-        dialogs = checkDialog<QFileDialog>(
-            L, QStringLiteral(R"LUA(
+        dialogs = checkDialog<QFileDialog>(L, QStringLiteral(R"LUA(
 local qt = require("@qt")
 local path, selected_filter = qt.QFileDialog.get_open_file_name("title", "", "Text (*.txt)", qt.QFileDialog.Option.DontUseNativeDialog)
 assert(path:is_empty() and type(selected_filter) == "userdata")
 )LUA"),
-            [](QFileDialog *dialog) { dialog->reject(); });
+                                           [](QFileDialog *dialog) {
+                                               dialog->reject();
+                                               return true;
+                                           });
     }
     lua_pushcfunction(L, registerBindings, "registerEagerAgainAfterSandbox");
     if (lua_pcall(L, 0, 0, 0) != LUA_OK) {

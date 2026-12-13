@@ -9,14 +9,20 @@
 #include <utility>
 
 #include <QApplication>
+#include <QColorDialog>
 #include <QDataStream>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileDialog>
+#include <QInputDialog>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPluginLoader>
+#include <QProgressDialog>
 #include <QScopeGuard>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -26,6 +32,7 @@
 #include <QToolBar>
 #include <QTranslator>
 #include <QTreeWidgetItemIterator>
+#include <QVBoxLayout>
 
 #include "Luau/Compiler.h"
 
@@ -35,10 +42,14 @@
 #include "qtluau/value_conversion.hpp"
 
 #include "class/application/inspectqtloghelper.h"
+#include "class/application/uiservices.h"
 #include "class/settings/settingmanager.h"
 #include "control/console/scriptingconsole.h"
 #include "control/objtreewidget.h"
 #include "filesystem_checks.h"
+#ifdef WINGHEX_USE_FRAMELESS
+#include "widgetframe/framelesshelper.h"
+#endif
 #include "luau/runtime/scriptfilesystem.h"
 #include "luau/runtime/scriptmachine.h"
 #include "luau/runtime/scriptwindowfactory.h"
@@ -636,7 +647,85 @@ static void checkSymbolTree(lua_State *state, bool testPlugin) {
               << "us; Qt and dialog expansion: " << expansionTime << "us\n";
 }
 
+#ifdef WINGHEX_USE_FRAMELESS
+static void checkDialogFrames(bool native) {
+    auto &settings = SettingManager::instance();
+    const bool filePreference = settings.useNativeFileDialog();
+    const auto restore = qScopeGuard([&settings, filePreference] {
+        settings.setUseNativeFileDialog(filePreference);
+    });
+    QWidget window;
+    auto *layout = new QVBoxLayout(&window);
+    auto *child = new QLabel;
+    layout->addWidget(child);
+    window.show();
+    const auto *title =
+        window.findChild<QWK::WindowBar *>(Qt::FindDirectChildrenOnly);
+    if ((title != nullptr) == native || child->findChild<QWK::WindowBar *>() ||
+        (title && child->y() < title->height())) {
+        throw std::runtime_error("Unexpected top-level widget decoration");
+    }
+    settings.setUseNativeFileDialog(true);
+    if (fileDialogOptions(QFileDialog::ShowDirsOnly) !=
+        QFileDialog::ShowDirsOnly) {
+        throw std::runtime_error(
+            "Native file dialog preference was overridden");
+    }
+    settings.setUseNativeFileDialog(false);
+    QInputDialog input;
+    QMessageBox message;
+    QColorDialog color;
+    QProgressDialog progress(QStringLiteral("Working"),
+                             QStringLiteral("Cancel"), 0, 100);
+    QFileDialog file;
+    file.setOptions(fileDialogOptions());
+    if (!file.testOption(QFileDialog::DontUseNativeDialog) ||
+        message.testOption(QMessageBox::Option::DontUseNativeDialog) ||
+        color.testOption(QColorDialog::DontUseNativeDialog)) {
+        throw std::runtime_error("File dialog ignored host preference");
+    }
+    const QList<QDialog *> dialogs{&input, &message, &color, &file, &progress};
+    for (auto *dialog : dialogs) {
+        dialog->show();
+        dialog->hide();
+        dialog->open();
+        const auto bars =
+            dialog->findChildren<QWK::WindowBar *>(Qt::FindDirectChildrenOnly);
+        if (!dialog->isWindow() || !dialog->isVisible() ||
+            bars.size() != (native ? 0 : 1)) {
+            throw std::runtime_error(
+                "Unexpected dialog frame or window identity");
+        }
+        if (!native) {
+            auto *bar = bars.first();
+            dialog->setWindowTitle(QStringLiteral("Updated"));
+            if (!bar->isVisible() || bar->text() != dialog->windowTitle() ||
+                bar->width() != dialog->width()) {
+                throw std::runtime_error(
+                    "Title bar lost window geometry or title");
+            }
+            if (dialog == &progress) {
+                auto *label =
+                    progress.findChild<QLabel *>(Qt::FindDirectChildrenOnly);
+                if (!label || label == bar ||
+                    label->contentsRect().top() < bar->height()) {
+                    throw std::runtime_error(
+                        "Progress text overlaps the title bar");
+                }
+            } else if (dialog->contentsMargins().top() < bar->height()) {
+                throw std::runtime_error(
+                    "Dialog content overlaps the title bar");
+            }
+        }
+        dialog->reject();
+    }
+}
+#endif
+
 static void checkHostWindows() {
+#ifdef WINGHEX_USE_FRAMELESS
+    FramelessHelper::initialize();
+#endif
     auto &settings = SettingManager::instance();
     for (const bool native : {true, false}) {
 #ifndef WINGHEX_USE_FRAMELESS
@@ -646,6 +735,9 @@ static void checkHostWindows() {
         }
 #endif
         settings.setUseNativeTitleBar(native);
+#ifdef WINGHEX_USE_FRAMELESS
+        checkDialogFrames(native);
+#endif
         QString error;
         const QByteArray xml =
             R"XML(<ui version="4.0"><class>Window</class><widget class="QMainWindow" name="Window"><widget class="QWidget" name="centralwidget"><layout class="QVBoxLayout" name="layout"><item><widget class="QPushButton" name="button"/></item></layout></widget><widget class="QMenuBar" name="menubar"/><widget class="QStatusBar" name="statusbar"/><widget class="QToolBar" name="toolbar"/></widget><resources/><connections/></ui>)XML";
@@ -740,6 +832,12 @@ int main(int argc, char **argv) {
         checkRuntimeLogging(machine);
         if (!machine.init()) {
             throw std::runtime_error("Cannot initialize real host bindings");
+        }
+        if (app.arguments().contains(QStringLiteral("--dialogs"))) {
+            checkHostWindows();
+            machine.destoryMachine();
+            std::cout << "Host windows and dialogs passed" << std::endl;
+            return 0;
         }
         auto *interactive = machine.contextState(ScriptMachine::Interactive);
         // These tests call helpers directly, outside AppManager's scheduler.

@@ -18,10 +18,11 @@
 #ifndef COLORPICKERDIALOG_H
 #define COLORPICKERDIALOG_H
 
-#include <QAbstractButton>
 #include <QColor>
-
-#include "framelessdialogbase.h"
+#include <QColorDialog>
+#include <QDialog>
+#include <QString>
+#include <QWidget>
 
 namespace Ui {
 class ColorPickerDialog;
@@ -36,6 +37,10 @@ public:
     explicit ColorPickerDialog(QWidget *parent = nullptr);
     virtual ~ColorPickerDialog() override;
 
+    static QColor getColor(const QColor &initial = Qt::white,
+                           QWidget *parent = nullptr, const QString &title = {},
+                           QColorDialog::ColorDialogOptions options = {});
+
     QColor color() const;
     void setColor(const QColor &newColor);
 
@@ -49,9 +54,11 @@ private slots:
 
     void applyColorText();
 
-    void handleButtonClick(QAbstractButton *button);
+    void resetColor();
 
 private:
+    void bindButtons(QDialog *window);
+    void setOptions(QColorDialog::ColorDialogOptions options);
     void updateColor();
     void updateHueSlider();
     void updateColor(const QColor &color);
@@ -59,10 +66,9 @@ private:
 private:
     Ui::ColorPickerDialog *ui;
 
-    FramelessDialogBase *m_dialog = nullptr;
-
     QColor m_color;
     QColor m_oldColor;
+    bool m_showAlpha = false;
     bool m_updatingColor = false;
 };
 

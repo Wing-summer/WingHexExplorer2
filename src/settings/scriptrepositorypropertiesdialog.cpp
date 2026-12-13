@@ -23,6 +23,7 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QHeaderView>
 #include <QImageReader>
 #include <QJsonObject>
@@ -32,10 +33,10 @@
 #include <QSet>
 #include <QTableWidget>
 
+#include "class/application/uiservices.h"
 #include "class/file/fileutilities.h"
 #include "class/settings/thememanager.h"
 #include "dialog/common/languageselectdialog.h"
-#include "dialog/common/wingfiledialog.h"
 
 ScriptRepositoryPropertiesDialog::ScriptRepositoryPropertiesDialog(
     const ScriptManager::ScriptDirMeta &metadata, QWidget *parent)
@@ -203,9 +204,10 @@ void ScriptRepositoryPropertiesDialog::chooseIcon() {
     for (auto &&format : QImageReader::supportedImageFormats()) {
         formats.append(QStringLiteral("*.%1").arg(QString::fromLatin1(format)));
     }
-    const auto selected = WingFileDialog::getOpenFileName(
+    const auto selected = QFileDialog::getOpenFileName(
         this, tr("Choose a repository icon"), m_repositoryPath,
-        tr("Images (%1)").arg(formats.join(QLatin1Char(' '))));
+        tr("Images (%1)").arg(formats.join(QLatin1Char(' '))), nullptr,
+        fileDialogOptions());
     if (selected.isEmpty()) {
         return;
     }

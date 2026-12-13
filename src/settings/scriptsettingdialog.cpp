@@ -20,6 +20,7 @@
 
 #include <QFileDevice>
 #include <QListWidgetItem>
+#include <QMessageBox>
 #include <QSignalBlocker>
 
 #include "QConsoleWidget/QConsoleWidget.h"
@@ -27,7 +28,6 @@
 
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
-#include "dialog/common/wingmessagebox.h"
 #include "luau/runtime/scriptmanager.h"
 #include "scriptrepositorypropertiesdialog.h"
 #include "utilities.h"
@@ -207,7 +207,7 @@ void ScriptSettingDialog::saveCategories() {
 
 void ScriptSettingDialog::clearConsoleHistory() {
     const auto title = tr("Clear history");
-    if (WingMessageBox::question(
+    if (QMessageBox::question(
             this, title,
             tr("Clear shared history in the main and script consoles?"),
             QMessageBox::Yes | QMessageBox::Cancel,
@@ -220,13 +220,13 @@ void ScriptSettingDialog::clearConsoleHistory() {
         const auto reason = error == QFileDevice::PermissionsError
                                 ? tr("Permission denied.")
                                 : tr("Could not open the history file.");
-        WingMessageBox::critical(this, title,
-                                 tr("Could not clear history. %1").arg(reason));
+        QMessageBox::critical(this, title,
+                              tr("Could not clear history. %1").arg(reason));
         return;
     }
 
     QConsoleWidget::clearHistory();
-    WingMessageBox::information(this, title, tr("History cleared."));
+    QMessageBox::information(this, title, tr("History cleared."));
 }
 
 void ScriptSettingDialog::createCategoryMenu() {

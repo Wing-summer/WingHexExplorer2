@@ -413,13 +413,7 @@ set(DIALOG_SOURCES
 set(COMMON_DIALOG_SOURCES
     src/dialog/common/languageselectdialog.cpp
     src/dialog/common/languageselectdialog.h
-    src/dialog/common/operationstatus.h
-    src/dialog/common/wingfiledialog.cpp
-    src/dialog/common/wingfiledialog.h
-    src/dialog/common/winginputdialog.cpp
-    src/dialog/common/winginputdialog.h
-    src/dialog/common/wingmessagebox.cpp
-    src/dialog/common/wingmessagebox.h)
+    src/dialog/common/operationstatus.h)
 
 # Luau integration (src/luau)
 set(LUAU_HOST_SOURCES

@@ -28,7 +28,7 @@
 #include <QUrl>
 #endif
 
-#include "dialog/common/wingmessagebox.h"
+#include <QMessageBox>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -150,7 +150,7 @@ bool ShowInShell::showInGraphicalShell(QWidget *parent, const QString &pathIn,
         const auto explorer =
             QStandardPaths::findExecutable(QLatin1String("explorer.exe"));
         if (explorer.isEmpty()) {
-            WingMessageBox::warning(
+            QMessageBox::warning(
                 parent,
                 QApplication::translate("ShowInShell",
                                         "Could not open Windows Explorer"),

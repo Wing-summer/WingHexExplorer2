@@ -23,13 +23,13 @@
 #include <QCloseEvent>
 #include <QDataStream>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QTimer>
 
 #include "class/settings/thememanager.h"
 #include "control/toast.h"
-#include "dialog/common/wingmessagebox.h"
 #include "utilities.h"
 
 SettingDialog::SettingDialog(const QIcon &icon, const QString &title,
@@ -43,7 +43,7 @@ SettingDialog::SettingDialog(const QIcon &icon, const QString &title,
                     auto page = m_pages.at(
                         ui->listWidget->indexFromItem(previous).row());
                     if (page->containUnsavedChanges()) {
-                        auto ret = WingMessageBox::question(
+                        auto ret = QMessageBox::question(
                             this, tr("Unsaved changes"),
                             tr("Discard unsaved changes and close?"));
                         if (ret == QMessageBox::Yes) {
@@ -84,7 +84,7 @@ SettingDialog::SettingDialog(const QIcon &icon, const QString &title,
     auto menu = new QMenu(ui->btnRestore);
     auto a = menu->addAction(tr("Restore current"));
     connect(a, &QAction::triggered, this, [this]() {
-        auto ret = WingMessageBox::warning(
+        auto ret = QMessageBox::warning(
             this, tr("Restore"),
             tr("This change is irreversible. Are you sure to restore the "
                "default settings for this page?"),
@@ -102,7 +102,7 @@ SettingDialog::SettingDialog(const QIcon &icon, const QString &title,
 
     a = menu->addAction(tr("Restore all"));
     connect(a, &QAction::triggered, this, [this]() {
-        auto ret = WingMessageBox::critical(
+        auto ret = QMessageBox::critical(
             this, tr("Restore"),
             tr("This modification is irreversible. Are you sure to restore all "
                "default settings?"),
@@ -250,9 +250,9 @@ bool SettingDialog::eventFilter(QObject *, QEvent *event) {
         auto e = static_cast<QCloseEvent *>(event);
         auto page = m_pages.at(ui->listWidget->currentRow());
         if (page->containUnsavedChanges()) {
-            auto ret = WingMessageBox::question(
-                this, tr("Unsaved changes"),
-                tr("Discard unsaved changes and close?"));
+            auto ret =
+                QMessageBox::question(this, tr("Unsaved changes"),
+                                      tr("Discard unsaved changes and close?"));
             if (ret == QMessageBox::Yes) {
                 page->discard();
             } else {

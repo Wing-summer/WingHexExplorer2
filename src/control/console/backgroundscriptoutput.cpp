@@ -25,8 +25,8 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
-#include <QPointer>
 #include <QScrollBar>
 #include <QShowEvent>
 #include <QStyledItemDelegate>
@@ -37,8 +37,6 @@
 
 #include "class/settings/messagecolors.h"
 #include "class/settings/thememanager.h"
-#include "dialog/common/wingmessagebox.h"
-#include "dialog/framelessdialogbase.h"
 
 namespace {
 class ElidedLabel final : public QLabel {
@@ -258,7 +256,7 @@ void BackgroundScriptOutput::runScript(const QString &path) {
     const auto created = machine.createBackgroundExecution(
         identity, ScriptExecution::Lifetime::OneShot);
     if (!created.execution) {
-        WingMessageBox::warning(
+        QMessageBox::warning(
             this, tr("Run script"),
             created.result == ScriptMachine::ExecutionResult::Capacity
                 ? tr("All 16 background script environments are in use. Stop a "
@@ -475,14 +473,10 @@ QString BackgroundScriptOutput::requestInput(quint64 taskId) {
     if (!page) {
         return {};
     }
-    auto *input = new QInputDialog;
-    input->setLabelText(
-        tr("Enter a value for %1:").arg(QFileInfo(page->path).fileName()));
-    input->setWindowFlag(Qt::Widget);
-    FramelessDialogBase dialog(this);
-    dialog.buildUpContent(input);
+    QInputDialog dialog(this);
     dialog.setWindowTitle(tr("Input request"));
-    connect(input, &QInputDialog::finished, &dialog, &QDialog::done);
+    dialog.setLabelText(
+        tr("Enter a value for %1:").arg(QFileInfo(page->path).fileName()));
     connect(&ScriptMachine::instance(),
             &ScriptMachine::sigOnBackgroundInputCancelled, &dialog,
             [&dialog, taskId](quint64 cancelled) {
@@ -490,7 +484,7 @@ QString BackgroundScriptOutput::requestInput(quint64 taskId) {
                     dialog.reject();
                 }
             });
-    return dialog.exec() == QDialog::Accepted ? input->textValue() : QString();
+    return dialog.exec() == QDialog::Accepted ? dialog.textValue() : QString();
 }
 
 void BackgroundScriptOutput::showEvent(QShowEvent *event) {

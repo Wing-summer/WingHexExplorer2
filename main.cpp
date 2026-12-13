@@ -20,6 +20,7 @@
 
 #include <QCommandLineParser>
 #include <QDebug>
+#include <QMessageBox>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSettings>
@@ -34,7 +35,6 @@
 #include "class/settings/languagemanager.h"
 #include "class/settings/settingmanager.h"
 #include "define.h"
-#include "dialog/common/wingmessagebox.h"
 #include "luau/scriptbuild.h"
 #ifndef QT_DEBUG
 #include "class/file/fileaccesscheck.h"
@@ -299,11 +299,10 @@ int main(int argc, char *argv[]) {
         // you are writing more than 2GB with QByteArray on 32-bit operating
         // system or with Qt5.
         if (QLocale::China == df.territory()) {
-            WingMessageBox::critical(
-                nullptr, QStringLiteral(APP_NAME),
-                QStringLiteral("崩溃啦！发生内存溢出异常！"));
+            QMessageBox::critical(nullptr, QStringLiteral(APP_NAME),
+                                  QStringLiteral("崩溃啦！发生内存溢出异常！"));
         } else {
-            WingMessageBox::critical(
+            QMessageBox::critical(
                 nullptr, QStringLiteral(APP_NAME),
                 QStringLiteral("WingHexExplorer2 is out of memory. Crashed!"));
         }
@@ -314,7 +313,7 @@ int main(int argc, char *argv[]) {
             if (ApplicationMode::hasMainWindow()) {
                 throw;
             }
-            WingMessageBox::critical(
+            QMessageBox::critical(
                 nullptr, qAppName(),
                 QApplication::translate("main", "Initialization failed: %1")
                     .arg(QString::fromUtf8(error.what())));
@@ -328,7 +327,7 @@ int main(int argc, char *argv[]) {
             if (ApplicationMode::hasMainWindow()) {
                 throw;
             }
-            WingMessageBox::critical(
+            QMessageBox::critical(
                 nullptr, qAppName(),
                 QApplication::translate("main", "Initialization failed."));
             return int(CrashCode::InitializationFailed);

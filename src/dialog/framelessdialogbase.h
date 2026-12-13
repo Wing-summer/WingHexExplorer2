@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -19,7 +19,7 @@
 #define FRAMELESSDIALOGBASE_H
 
 #ifdef WINGHEX_USE_FRAMELESS
-#include "widgetframe/framelesshelper.h"
+#include "../widgetframe/framelesshelper.h"
 #endif
 
 #include <QDialog>
@@ -36,16 +36,14 @@ public:
 
 protected:
     void showEvent(QShowEvent *event) override;
-    bool event(QEvent *event) override;
 
 private:
 #ifdef WINGHEX_USE_FRAMELESS
     FramelessHelper *m_helper = nullptr;
-    bool m_useFrameLess = true;
 #endif
 #ifdef QT_DEBUG
     bool m_isBuilt = false;
 #endif
 };
 
-#endif // FRAMELESSMAINWINDOW_H
+#endif // FRAMELESSDIALOGBASE_H

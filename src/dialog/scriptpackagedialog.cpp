@@ -21,13 +21,14 @@
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFileDialog>
 #include <QFileInfo>
+#include <QMessageBox>
 #include <QtConcurrentRun>
 
+#include "class/application/uiservices.h"
 #include "class/file/fileutilities.h"
 #include "class/settings/thememanager.h"
-#include "common/wingfiledialog.h"
-#include "common/wingmessagebox.h"
 #include "luau/runtime/scriptfile.h"
 #include "utilities.h"
 
@@ -45,9 +46,9 @@ QString ScriptBuildOutput::chooseArtifactFile(QWidget *parent,
                                               const QString &initialPath,
                                               const QString &filter,
                                               const QString &suffix) {
-    auto output = WingFileDialog::getSaveFileName(
+    auto output = QFileDialog::getSaveFileName(
         parent, caption, initialPath, filter, nullptr,
-        QFileDialog::DontConfirmOverwrite);
+        fileDialogOptions(QFileDialog::DontConfirmOverwrite));
     if (!output.isEmpty() && FileUtilities::suffix(output).isEmpty()) {
         output += suffix;
     }
@@ -57,7 +58,7 @@ QString ScriptBuildOutput::chooseArtifactFile(QWidget *parent,
 bool ScriptBuildOutput::confirmOutput(QWidget *parent, const QString &caption,
                                       const QString &path) {
     return !QFileInfo::exists(path) ||
-           WingMessageBox::question(
+           QMessageBox::question(
                parent, caption,
                QCoreApplication::translate("ScriptBuildDialog",
                                            "Replace the existing file?") +
@@ -137,9 +138,10 @@ void PackageDialog::browseOutput() {
 }
 
 void PackageDialog::browseKey() {
-    const auto path = WingFileDialog::getOpenFileName(
+    const auto path = QFileDialog::getOpenFileName(
         this, tr("Choose signing private key"), ui->key->text(),
-        tr("PEM private keys (*.pem);;All files (*)"));
+        tr("PEM private keys (*.pem);;All files (*)"), nullptr,
+        fileDialogOptions());
     if (!path.isEmpty()) {
         ui->key->setText(path);
     }

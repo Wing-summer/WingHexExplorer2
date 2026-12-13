@@ -26,6 +26,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QProgressBar>
 #include <QScopedValueRollback>
 #include <QScrollBar>
@@ -43,6 +44,7 @@
 #include "QWingRibbon/ribbontabcontent.h"
 
 #include "class/application/applicationmode.h"
+#include "class/application/uiservices.h"
 #include "class/file/documentloader.h"
 #include "class/file/recenthistory.h"
 #include "class/settings/settingmanager.h"
@@ -52,7 +54,6 @@
 #include "control/editorview.h"
 #include "control/qtableviewext.h"
 #include "control/searchbar.h"
-#include "dialog/common/wingmessagebox.h"
 #include "model/diffresultmodel.h"
 #include "utilities.h"
 
@@ -502,7 +503,8 @@ void DiffDialog::openSource(Side side) {
         Q_EMIT sigOnOpenFileRequested(side);
         return;
     }
-    const auto path = QFileDialog::getOpenFileName(this, tr("Open file"));
+    const auto path = QFileDialog::getOpenFileName(
+        this, tr("Open file"), {}, {}, nullptr, fileDialogOptions());
     if (!path.isEmpty()) {
         openFile(path, side);
     }
@@ -542,7 +544,7 @@ bool DiffDialog::openFile(const QString &path, Side side) {
     }
     auto loaded = loadFileDocument(absolutePath, true);
     if (loaded.error != WingHex::ErrFile::Success) {
-        WingMessageBox::critical(
+        QMessageBox::critical(
             this, tr("Error"),
             tr("Could not open the file: %1").arg(absolutePath));
         return false;
