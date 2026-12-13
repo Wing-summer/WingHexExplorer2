@@ -1362,7 +1362,7 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
     LuauLsp::TypeDisplayOptions displayOptions;
     configureTypeDisplay(displayOptions);
 
-    for (const auto &[name, entry] : result.entryMap) {
+    for (auto &[name, entry] : result.entryMap) {
         if (cancellationToken && cancellationToken->requested()) {
             return {};
         }
@@ -1445,27 +1445,33 @@ LuauLanguageServer::completion(const lsp::CompletionParams &params,
                 insertText};
         }
 
-        // Handle if name is not an identifier
         if (entry.kind == Luau::AutocompleteEntryKind::Property &&
-            !isIdentifier(name)) {
-            auto lastAst = result.ancestry.back();
-            if (auto indexName = lastAst->as<Luau::AstExprIndexName>()) {
-                lsp::TextEdit textEdit;
-                textEdit.newText =
-                    QLatin1String("[\"") + uname + QLatin1String("\"]");
-                textEdit.range = {
-                    text.lspPosition(indexName->indexLocation.begin),
-                    text.lspPosition(indexName->indexLocation.end)};
-                item.textEdit = textEdit;
-
-                // For some reason, the above text edit can't handle
-                // replacing the index operator Hence we remove it using an
-                // additional text edit
-                item.additionalTextEdits.emplace_back(
-                    lsp::TextEdit{{text.lspPosition(indexName->opPosition),
-                                   {indexName->opPosition.line,
-                                    indexName->opPosition.column + 1}},
-                                  ""});
+            !result.ancestry.empty()) {
+            const auto *index =
+                result.ancestry.back()->as<Luau::AstExprIndexName>();
+            const bool identifier = isIdentifier(name);
+            const bool call =
+                hasCallArguments ||
+                entry.parens != Luau::ParenthesesRecommendation::None;
+            const bool useColon =
+                index && index->op == '.' && call &&
+                (entry.replaceDotWithColon ||
+                 (entry.type && LuauLsp::isMethod(*entry.type)));
+            if (index && (!identifier || useColon)) {
+                entry.indexedWithSelf = identifier && useColon;
+                const auto start = text.lspPosition(index->opPosition);
+                const lsp::Range opRange{start,
+                                         {start.line, start.character + 1}};
+                if (!identifier) {
+                    item.textEdit = lsp::TextEdit{
+                        {text.lspPosition(index->indexLocation.begin),
+                         text.lspPosition(index->indexLocation.end)},
+                        QLatin1String("[\"") + uname + QLatin1String("\"]")};
+                    item.additionalTextEdits.push_back({opRange, {}});
+                } else {
+                    item.additionalTextEdits.push_back(
+                        {opRange, QStringLiteral(":")});
+                }
             }
         }
 

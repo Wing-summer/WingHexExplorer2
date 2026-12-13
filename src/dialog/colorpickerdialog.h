@@ -37,7 +37,7 @@ public:
     explicit ColorPickerDialog(QWidget *parent = nullptr);
     virtual ~ColorPickerDialog() override;
 
-    static QColor getColor(const QColor &initial = Qt::white,
+    static QColor getColor(const QColor &initial = {},
                            QWidget *parent = nullptr, const QString &title = {},
                            QColorDialog::ColorDialogOptions options = {});
 

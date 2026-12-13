@@ -32,6 +32,7 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTextBrowser>
+#include <QTextCursor>
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
@@ -39,6 +40,7 @@
 #include "Qt-Advanced-Docking-System/src/AutoHideDockContainer.h"
 #include "Qt-Advanced-Docking-System/src/DockAreaWidget.h"
 #include "Qt-Advanced-Docking-System/src/DockManager.h"
+#include "WingCodeEdit/wingsquiggleinfomodel.h"
 #include <KSyntaxHighlighting/Definition>
 
 #include "class/application/applicationmode.h"
@@ -75,6 +77,47 @@ void writeFile(const QString &path, const QByteArray &bytes) {
     require(file.open(QIODevice::WriteOnly) &&
                 file.write(bytes) == bytes.size(),
             "Cannot write fixture");
+}
+
+void verifyTypingDiagnostics(ScriptEditor *script) {
+    auto *editor = script->editor();
+    WingSquiggleInfoModel model(editor, nullptr);
+    QEventLoop loop;
+    // Allow WingCodeEdit's deferred theme refresh to finish before counting.
+    QTimer::singleShot(200, &loop, &QEventLoop::quit);
+    loop.exec();
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&model, &QAbstractItemModel::layoutChanged, &loop,
+                     &QEventLoop::quit);
+    timeout.start(5000);
+    while (!model.rowCount({}) && timeout.isActive()) {
+        loop.exec();
+    }
+    timeout.stop();
+    const auto errors = model.rowCount({});
+    require(errors > 0, "Missing initial script diagnostics");
+
+    int updates = 0;
+    QObject::connect(&model, &QAbstractItemModel::layoutChanged, &loop,
+                     [&] { ++updates; });
+    editor->moveCursor(QTextCursor::Start);
+    editor->insertPlainText(QStringLiteral("-"));
+    require(model.rowCount({}) == errors,
+            "Typing cleared existing diagnostics");
+    timeout.start(150);
+    loop.exec();
+    require(!updates && model.rowCount({}) == errors,
+            "Intermediate diagnostics flashed during typing");
+
+    // The second dash turns the invalid fixture into a comment.
+    editor->insertPlainText(QStringLiteral("-"));
+    timeout.start(5000);
+    loop.exec();
+    require(updates == 1 && !model.rowCount({}),
+            "Corrected script did not clear diagnostics in one update");
+    require(script->reload(), "Cannot restore diagnostics fixture");
 }
 
 void verifyRequireStepping(const QString &project, const QString &entry,
@@ -234,16 +277,24 @@ void captureBundle() {
     }
 }
 
+void dismissMessage(QMessageBox *box) {
+    if (auto *cancel = box->button(QMessageBox::Cancel)) {
+        cancel->click();
+    } else {
+        box->reject();
+    }
+}
+
 void cancelModal() {
     for (auto widget : QApplication::topLevelWidgets()) {
         if (auto box = qobject_cast<QMessageBox *>(widget);
             box && box->isVisible()) {
-            box->done(QMessageBox::Cancel);
+            dismissMessage(box);
             return;
         }
         for (auto box : widget->findChildren<QMessageBox *>()) {
             if (box->isVisible()) {
-                box->done(QMessageBox::Cancel);
+                dismissMessage(box);
                 return;
             }
         }
@@ -513,6 +564,7 @@ int main(int argc, char **argv) {
         auto *snippet = findEditor(luaResource);
         require(snippet && snippet->isScriptMode(),
                 "Standalone Lua source did not use Luau mode");
+        verifyTypingDiagnostics(snippet);
         const auto entryUrl =
             QUrl::fromLocalFile(directory.filePath("main.luau"));
         bool entryAnalyzed = false;

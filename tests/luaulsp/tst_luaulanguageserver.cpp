@@ -136,6 +136,40 @@ static void testColonCompletion() {
                           nullptr);
     require(hasCompletion(items, "method"),
             "colon-triggered method completion failed");
+
+    const auto edited = QStringLiteral(
+        "local object = { value = 1 }\n"
+        "function object:method(count: number) end\n"
+        "function object.make(count: number) end\n"
+        "function object.explicit(self: any, count: number) end\n"
+        "local label = '中文' object.me");
+    document.setPlainText(edited);
+    server.onUpdateDocument(uri, &document);
+    const auto members = server.completion(
+        {uri, positionOf(edited, ".me", 3), std::nullopt}, nullptr);
+    const lsp::Range dot{positionOf(edited, ".me"),
+                         positionOf(edited, ".me", 1)};
+    require(hasCompletion(members, "method") &&
+                hasCompletion(members, "explicit") &&
+                hasCompletion(members, "make") &&
+                hasCompletion(members, "value"),
+            "missing dot completion candidates");
+    for (const auto &member : members) {
+        const auto &edits = member.additionalTextEdits;
+        if (member.label == QStringLiteral("method") ||
+            member.label == QStringLiteral("explicit")) {
+            require(edits.size() == 1 && edits.front().range == dot &&
+                        edits.front().newText == QStringLiteral(":") &&
+                        member.insertText ==
+                            member.label + QStringLiteral("(${1:count})$0"),
+                    "method completion did not convert dot or omitted the "
+                    "wrong argument");
+        } else if (member.label == QStringLiteral("make") ||
+                   member.label == QStringLiteral("value")) {
+            require(edits.empty(),
+                    "ordinary member completion replaced the dot");
+        }
+    }
     server.onCloseDocument(uri);
 }
 
@@ -341,7 +375,7 @@ static void testLocalRename() {
     require(edits.size() == 3 &&
                 edits.back().range.start == positionOf(source, "n, inner", 0),
             "local rename edited a shadowed binding or lost UTF-16 positions");
-    params.newName = {};
+    params.newName.clear();
     const auto prepare = server.rename(params);
     require(prepare.error == Error::None &&
                 prepare.symbolName == QLatin1String("n") &&
@@ -412,7 +446,7 @@ static void testProjectRename() {
                                             {}};
     auto standalone = params;
     standalone.projectRoot.clear();
-    standalone.newName = {};
+    standalone.newName.clear();
     const auto unavailable = server.rename(standalone);
     require(unavailable.error == Error::Unresolved &&
                 unavailable.files.isEmpty(),

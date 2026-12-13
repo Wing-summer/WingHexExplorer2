@@ -34,6 +34,8 @@ namespace LuauLsp {
 std::vector<PropLookup> lookupProp(const Luau::TypeId &parentType,
                                    const Luau::Name &name);
 
+bool isMethod(Luau::TypeId type);
+
 bool isMetamethod(const QString &name);
 
 } // namespace LuauLsp

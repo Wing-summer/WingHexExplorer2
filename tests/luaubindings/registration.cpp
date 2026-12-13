@@ -92,7 +92,8 @@ bool checkMethodNames(lua_State *L) {
 }
 
 template <typename Dialog, typename Complete>
-bool checkDialog(lua_State *L, const QString &script, Complete complete) {
+bool checkDialog(lua_State *L, const QString &script, Complete complete,
+                 const QString &title = QStringLiteral("title")) {
     QTimer dismiss;
     dismiss.setSingleShot(true);
     bool correct = false;
@@ -109,7 +110,7 @@ bool checkDialog(lua_State *L, const QString &script, Complete complete) {
             dialog = qobject_cast<Dialog *>(window);
         }
         if (!dialog || !dialog->isVisible() || window->parentWidget() ||
-            window->windowTitle() != QStringLiteral("title")) {
+            (!title.isNull() && window->windowTitle() != title)) {
             window->reject();
             return;
         }
@@ -140,11 +141,11 @@ bool checkWarning(lua_State *L, const QString &script,
 }
 
 bool checkColorDialog(lua_State *L) {
-    return checkDialog<ColorPickerDialog>(
+    const bool cancelled = checkDialog<ColorPickerDialog>(
         L, QStringLiteral(R"LUA(
 local qt = require("@qt")
-local result = qt.QColorDialog.get_color(color.new(4, 5, 6), "title", qt.QColorDialog.ColorDialogOption.DontUseNativeDialog)
-assert(not result:is_valid())
+local result, ok = qt.QColorDialog.get_color(color.new(4, 5, 6), "title", qt.QColorDialog.ColorDialogOption.DontUseNativeDialog)
+assert(ok == false and not result:is_valid())
 )LUA"),
         [](ColorPickerDialog *picker) {
             const bool correct = picker->color() == QColor(4, 5, 6);
@@ -153,6 +154,27 @@ assert(not result:is_valid())
                 ->click();
             return correct;
         });
+    const auto initial = ColorPickerDialog().color();
+    const auto accept = [initial](ColorPickerDialog *picker) {
+        const bool correct = picker->color() == initial;
+        picker->setColor(QColor(7, 8, 9));
+        picker->findChild<QDialogButtonBox *>()
+            ->button(QDialogButtonBox::Ok)
+            ->click();
+        return correct;
+    };
+    const auto script = QStringLiteral(R"LUA(
+local qt = require("@qt")
+local result, ok = qt.QColorDialog.get_color(%1)
+assert(ok == true and result:red() == 7 and result:green() == 8 and result:blue() == 9)
+)LUA");
+    return cancelled &&
+           checkDialog<ColorPickerDialog>(L, script.arg(QString()), accept,
+                                          {}) &&
+           checkDialog<ColorPickerDialog>(
+               L, script.arg(QStringLiteral("'title'")), accept) &&
+           checkDialog<ColorPickerDialog>(
+               L, script.arg(QStringLiteral("color.new(), 'title'")), accept);
 }
 
 bool checkDialogInstances(lua_State *L) {

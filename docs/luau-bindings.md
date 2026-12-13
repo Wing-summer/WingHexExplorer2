@@ -78,9 +78,17 @@ Signal callbacks are queued. Use the value passed to the callback when the dialo
 
 信号回调排队执行。若对话框可能在回调前再次打开，优先使用信号携带的值。`hide()` 不触发 `finished`。消息框的结果表示所选按钮，可与 `qt.QMessageBox.StandardButton` 中的值比较。
 
-`QColorDialog.get_color()` opens the Wing color picker. `QColorDialog.new()` creates a Qt color dialog with its own signals. The system file picker keeps the system title bar. To request a Qt file dialog, set `qt.QFileDialog.Option.DontUseNativeDialog` before configuring the instance.
+```luau
+local qt = require("@qt")
+local value, ok = qt.QColorDialog.get_color("Choose a color")
+if ok then
+    print(value:name())
+end
+```
 
-`QColorDialog.get_color()` 使用 Wing 取色器，`QColorDialog.new()` 创建带有原生 Qt 信号的颜色对话框。系统文件选择器保留系统标题栏。如需使用 Qt 文件选择器，在配置实例前设置 `qt.QFileDialog.Option.DontUseNativeDialog`。
+`QColorDialog.get_color()` opens the Wing color picker and returns the color and a confirmation flag. Omit the initial color or pass an invalid color to use the picker’s default. Cancelling returns an invalid color and `false`. `QColorDialog.new()` creates a Qt color dialog with its own signals. The system file picker keeps the system title bar. To request a Qt file dialog, set `qt.QFileDialog.Option.DontUseNativeDialog` before configuring the instance.
+
+`QColorDialog.get_color()` 打开 Wing 取色器，返回颜色和确认状态。省略初始颜色或传入无效颜色时，使用取色器的默认颜色。取消时返回无效颜色和 `false`。`QColorDialog.new()` 创建带有原生 Qt 信号的颜色对话框。系统文件选择器保留系统标题栏。如需使用 Qt 文件选择器，在配置实例前设置 `qt.QFileDialog.Option.DontUseNativeDialog`。
 
 ```luau
 local qt = require("@qt")

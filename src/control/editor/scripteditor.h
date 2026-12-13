@@ -18,13 +18,17 @@
 #ifndef SCRIPTEDITOR_H
 #define SCRIPTEDITOR_H
 
+#include <optional>
+
 #include <QFileSystemWatcher>
 #include <QFocusEvent>
 #include <QIcon>
 #include <QList>
 #include <QPair>
 #include <QPoint>
+#include <QTimer>
 #include <QUrl>
+#include <QVector>
 
 #include "Qt-Advanced-Docking-System/src/DockWidget.h"
 
@@ -116,6 +120,7 @@ private:
     void updateDiagnostics(const lsp::DocumentUri &uri,
                            const QVector<lsp::Diagnostic> &diagnostics,
                            quint64 revision);
+    void applyDiagnostics(const QVector<lsp::Diagnostic> &diagnostics);
     void updateSemanticTokens(const lsp::DocumentUri &uri, quint64 revision,
                               const QVector<SemanticToken> &tokens);
 
@@ -126,6 +131,9 @@ private:
     CodeEdit *m_editor = nullptr;
     bool m_reloadLater = false;
 
+    bool m_hasDiagnostics = false;
+    QTimer m_diagnosticTimer;
+    std::optional<QVector<lsp::Diagnostic>> m_pendingDiagnostics;
     QFileSystemWatcher m_watcher;
     RequestGeneration m_navigationRequests;
     RequestGeneration m_definitionHoverRequests;

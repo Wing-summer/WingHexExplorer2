@@ -64,11 +64,13 @@ QColor ColorPickerDialog::getColor(const QColor &initial, QWidget *parent,
         picker.setWindowTitle(title);
     }
     picker.setOptions(options);
-    picker.m_oldColor = initial.isValid() ? initial : QColor(Qt::white);
-    if (!picker.m_showAlpha) {
-        picker.m_oldColor.setAlpha(255);
+    if (initial.isValid()) {
+        auto color = initial;
+        if (!picker.m_showAlpha) {
+            color.setAlpha(255);
+        }
+        picker.setColor(color);
     }
-    picker.updateColor(picker.m_oldColor);
     return picker.exec() == FramelessDialogBase::Accepted ? picker.color()
                                                           : QColor();
 }

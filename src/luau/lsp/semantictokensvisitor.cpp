@@ -21,43 +21,6 @@
 
 #include "typehelpers.h"
 
-static bool isMethod(const Luau::FunctionType *ftv) {
-    if (ftv->hasSelf) {
-        return true;
-    }
-
-    // Some Luau function types do not set hasSelf, so also check the
-    // conventional first-parameter name.
-    if (ftv->argNames.size() > 0 && ftv->argNames[0].has_value() &&
-        ftv->argNames[0]->name == "self") {
-        return true;
-    }
-
-    return false;
-}
-
-static bool isMethod(Luau::TypeId ty) {
-    auto ftv = Luau::get<Luau::FunctionType>(Luau::follow(ty));
-    if (!ftv) {
-        return false;
-    }
-
-    return isMethod(ftv);
-}
-
-static bool isOverloadedMethod(Luau::TypeId ty) {
-    if (!Luau::get<Luau::IntersectionType>(Luau::follow(ty))) {
-        return false;
-    }
-
-    auto isOverloadedMethod = [](Luau::TypeId part) -> bool {
-        return isMethod(part);
-    };
-
-    std::vector<Luau::TypeId> parts = Luau::flattenIntersection(ty);
-    return std::all_of(parts.begin(), parts.end(), isOverloadedMethod);
-}
-
 static lsp::SemanticTokenTypes inferTokenType(const Luau::TypeId ty,
                                               lsp::SemanticTokenTypes base) {
     if (!ty) {
@@ -65,18 +28,12 @@ static lsp::SemanticTokenTypes inferTokenType(const Luau::TypeId ty,
     }
     auto followedTy = Luau::follow(ty);
 
-    if (auto ftv = Luau::get<Luau::FunctionType>(followedTy)) {
-        if (isMethod(ftv)) {
-            return lsp::SemanticTokenTypes::Method;
-        } else {
-            return lsp::SemanticTokenTypes::Function;
-        }
-    } else if (Luau::get<Luau::IntersectionType>(followedTy)) {
-        if (isOverloadedMethod(followedTy)) {
-            return lsp::SemanticTokenTypes::Method;
-        } else if (Luau::isOverloadedFunction(followedTy)) {
-            return lsp::SemanticTokenTypes::Function;
-        }
+    if (LuauLsp::isMethod(followedTy)) {
+        return lsp::SemanticTokenTypes::Method;
+    }
+    if (Luau::get<Luau::FunctionType>(followedTy) ||
+        Luau::isOverloadedFunction(followedTy)) {
+        return lsp::SemanticTokenTypes::Function;
     }
 
     return base;

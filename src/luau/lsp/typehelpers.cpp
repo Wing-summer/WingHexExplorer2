@@ -17,6 +17,8 @@
 
 #include "typehelpers.h"
 
+#include <algorithm>
+
 namespace {
 
 std::vector<PropLookup>
@@ -88,6 +90,25 @@ std::vector<PropLookup> lookupProp(const Luau::TypeId &parentType,
                                    const Luau::Name &name) {
     Luau::DenseHashSet<Luau::TypeId> seenTypes;
     return ::lookupProp(parentType, name, seenTypes);
+}
+
+static bool hasReceiver(Luau::TypeId type) {
+    const auto *function = Luau::get<Luau::FunctionType>(Luau::follow(type));
+    // Generated declarations may name the receiver without setting hasSelf.
+    return function &&
+           (function->hasSelf ||
+            (!function->argNames.empty() && function->argNames.front() &&
+             function->argNames.front()->name == "self"));
+}
+
+bool isMethod(Luau::TypeId type) {
+    type = Luau::follow(type);
+    if (Luau::get<Luau::IntersectionType>(type)) {
+        const auto parts = Luau::flattenIntersection(type);
+        return !parts.empty() &&
+               std::all_of(parts.begin(), parts.end(), hasReceiver);
+    }
+    return hasReceiver(type);
 }
 
 bool isMetamethod(const QString &name) {

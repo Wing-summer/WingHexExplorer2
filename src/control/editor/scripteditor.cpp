@@ -53,8 +53,21 @@ ScriptEditor::ScriptEditor(Mode mode, QWidget *parent)
     this->setObjectName(QStringLiteral("ScriptEditor"));
 
     m_editor = new CodeEdit(this);
-    connect(m_editor, &CodeEdit::textChanged, this,
-            &ScriptEditor::syncDocChange);
+    // Delay only the display of diagnostics. Completion needs the latest text.
+    m_diagnosticTimer.setSingleShot(true);
+    m_diagnosticTimer.setInterval(300);
+    connect(&m_diagnosticTimer, &QTimer::timeout, this, [this] {
+        if (m_pendingDiagnostics) {
+            applyDiagnostics(*m_pendingDiagnostics);
+            m_pendingDiagnostics.reset();
+        }
+    });
+    connect(m_editor, &CodeEdit::textChanged, this, [this] {
+        if (isScriptMode()) {
+            m_diagnosticTimer.start();
+            syncDocChange();
+        }
+    });
     m_editor->installEventFilter(this);
 
     connect(m_editor, &CodeEdit::symbolMarkLineMarginClicked, this,
@@ -113,7 +126,7 @@ void ScriptEditor::configureLanguage() {
                    &ScriptEditor::updateDiagnostics);
         m_editor->setCompleter(nullptr);
         delete completion;
-        m_editor->clearSquiggle();
+        applyDiagnostics({});
         m_editor->hideHelpTooltip();
         m_editor->setSemanticSelections({});
     }
@@ -134,6 +147,8 @@ void ScriptEditor::updateTextSyntax() {
 }
 
 void ScriptEditor::closeAnalysisDocument() {
+    m_diagnosticTimer.stop();
+    m_pendingDiagnostics.reset();
     m_navigationRequests.advance();
     m_definitionHoverRequests.advance();
     m_editor->setDefinitionLink({});
@@ -253,6 +268,7 @@ bool ScriptEditor::openFile(const QString &filename) {
     if (!isScriptMode() && (decoder.hasError() || text.contains(QChar::Null))) {
         return false;
     }
+    applyDiagnostics({});
     {
         const QSignalBlocker blockChanges(m_editor);
         m_editor->setPlainText(text);
@@ -354,7 +370,7 @@ void ScriptEditor::syncDocChange() {
         return;
     }
     const auto revision = nextAnalysisRevision();
-    m_editor->clearSquiggle();
+    m_pendingDiagnostics.reset();
     LuauLanguageServer::instance().postDocumentAnalysis(
         uri, m_editor->toPlainText(), revision);
 }
@@ -373,11 +389,20 @@ void ScriptEditor::updateDiagnostics(
     if (!acceptsAnalysis(uri, revision)) {
         return;
     }
-    m_editor->clearSquiggle();
-    if (diagnostics.isEmpty()) {
+    if (m_diagnosticTimer.isActive()) {
+        m_pendingDiagnostics = diagnostics;
         return;
     }
+    applyDiagnostics(diagnostics);
+}
 
+void ScriptEditor::applyDiagnostics(
+    const QVector<lsp::Diagnostic> &diagnostics) {
+    if (!m_hasDiagnostics && diagnostics.isEmpty()) {
+        return;
+    }
+    m_hasDiagnostics = !diagnostics.isEmpty();
+    m_editor->clearSquiggle();
     for (const auto &diagnostic : diagnostics) {
         m_editor->addSquiggle(
             EditorLspEvent::severityLevel(diagnostic.severity),
@@ -385,6 +410,7 @@ void ScriptEditor::updateDiagnostics(
             {diagnostic.range.end.line + 1, diagnostic.range.end.character},
             diagnostic.message);
     }
+    // This also notifies the diagnostics list when the last error is fixed.
     m_editor->highlightAllSquiggle();
 }
 
