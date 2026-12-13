@@ -3440,11 +3440,11 @@ void MainWindow::on_sponsor() {
 void MainWindow::on_wiki() {
     if (LanguageManager::instance().defaultLocale().territory() ==
         QLocale::China) {
-        QDesktopServices::openUrl(QUrl(
-            QStringLiteral("https://winghexexplorer2-10p3s478.maozi.io/docs")));
+        QDesktopServices::openUrl(QUrl(QStringLiteral(
+            "https://winghexexplorer2-10p3s478.maozi.io/docs/")));
     } else {
         QDesktopServices::openUrl(QUrl(QStringLiteral(
-            "https://wing-summer.github.io/WingHexExplorer2Wiki/en/docs")));
+            "https://wing-summer.github.io/WingHexExplorer2Wiki/en/docs/")));
     }
 }
 

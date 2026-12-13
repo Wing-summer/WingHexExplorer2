@@ -1,11 +1,7 @@
+羽云十六进制浏览器2 是一款由寂静的羽夏使用 Qt 和 C++ 开发的自由开源十六进制编辑器。
 
-一个自由的强大免费的十六进制编辑器，基于 QT C++ 进行开发，作者是寂静的羽夏。
+如果您遇到问题，欢迎在 [GitHub Issues](https://github.com/Wing-summer/WingHexExplorer2/issues) 提交反馈。若无法访问 GitHub，也可以在 [Gitee Issues](https://gitee.com/wing-cloud/WingHexExplorer2/issues) 反馈；如果两者都无法访问，可以通过我在[博客园](https://www.cnblogs.com/wingsummer)公告栏中列出的任一联系方式与我联系。为便于后续讨论，我更希望您优先通过 GitHub 反馈。
 
-如有 Bug, 欢迎反馈到 [Github](https://github.com/Wing-summer/WingHexExplorer2/issues) 上，如果你访问这有困难的话，也可以反馈到 [Gitee](https://gitee.com/wing-cloud/WingHexExplorer2/issues) 上。如果实在不行，可以通过我的 [博客园](https://www.cnblogs.com/wingsummer) 上公告栏的任意一种联系方式来告诉我。不过我还是希望你反馈到 Github 上方便我写递交注释的。
-
-开源不易，也欢迎赞助或者参与代码和文档贡献，我默认会将您放入仓库首页进行鸣谢：
-
-* Github 上：[软件贡献者](https://github.com/Wing-summer/WingHexExplorer2?tab=readme-ov-file#%E4%BB%A3%E7%A0%81%E8%B4%A1%E7%8C%AE%E8%80%85) | [文档贡献者](https://github.com/Wing-summer/WingHexExplorer2/wiki/README)
-* Gitee 上：[软件贡献者](https://gitee.com/wing-cloud/WingHexExplorer2#%E4%BB%A3%E7%A0%81%E8%B4%A1%E7%8C%AE%E8%80%85) | [文档贡献者](https://gitee.com/wing-cloud/WingHexExplorer2/wikis/README)
+开源项目的维护离不开大家的支持。欢迎赞助，也欢迎参与代码或文档贡献。项目代码托管在 [GitHub](https://github.com/Wing-summer/WingHexExplorer2)，并在 [Gitee](https://gitee.com/wing-cloud/WingHexExplorer2) 提供镜像；如果无法访问 GitHub，可以使用 Gitee 镜像。软件使用和插件开发指南请参阅 [Wiki](https://winghexexplorer2-10p3s478.maozi.io/docs/)，也欢迎指出文档中的问题并贡献内容。
 
 许可证：AGPL-3.0

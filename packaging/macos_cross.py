@@ -61,6 +61,8 @@ def build_slice(package_version: str, sdk: Path, qt_target: Path, qt_host: Path,
     stage.mkdir()
     configure(job, package_version, work / "build", stage, (
         f"-DCMAKE_TOOLCHAIN_FILE={PACKAGING / 'macos-linux.cmake'}",
+        # Pass the SDK and architecture to QWindowKit's project-mode IPO probe.
+        "-DCMAKE_POLICY_DEFAULT_CMP0137=NEW",
         f"-DCMAKE_OSX_SYSROOT={sdk}",
         f"-DCMAKE_FIND_ROOT_PATH={sdk};{qt_target};{dependencies}",
         f"-DCMAKE_PREFIX_PATH={qt_target};{dependencies}",
