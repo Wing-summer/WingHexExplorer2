@@ -1701,16 +1701,26 @@ RibbonTabContent *MainWindow::buildViewPage(RibbonTabContent *tab) {
 
     {
         auto pannel = tab->addGroup(tr("Editor layout"));
-        m_editStateWidgets << addPannelAction(
-            pannel, ThemeManager::StandardIcon::Address, tr("Set base address"),
-            &MainWindow::on_baseAddr);
-        m_editStateWidgets << addPannelAction(
-            pannel, ThemeManager::StandardIcon::HexWidth, tr("Bytes per line"),
-            &MainWindow::on_hexWidth);
+
         m_editStateWidgets << addPannelAction(
             pannel, ThemeManager::StandardIcon::Encoding, tr("Encoding"),
             &MainWindow::on_encoding);
+
+        m_textMode = addPannelAction(
+            pannel, ThemeManager::StandardIcon::TextMode, tr("Text mode"),
+            &MainWindow::setTextMode,
+            shortcuts.keySequence(QKeySequences::Key::TEXT_HEX_MODE_SWITCH));
+        m_textMode->setCheckable(true);
+        m_editStateWidgets << m_textMode;
+
         m_editStateWidgets << addPannelAction(
+            pannel, ThemeManager::StandardIcon::Address, tr("Set base address"),
+            &MainWindow::on_baseAddr);
+        m_hexLayoutButtons << addPannelAction(
+            pannel, ThemeManager::StandardIcon::HexWidth, tr("Bytes per line"),
+            &MainWindow::on_hexWidth);
+
+        m_hexLayoutButtons << addPannelAction(
             pannel, ThemeManager::StandardIcon::ColumnInfo,
             tr("Show address column"), [this]() {
                 auto hexeditor = currentHexView();
@@ -1719,7 +1729,7 @@ RibbonTabContent *MainWindow::buildViewPage(RibbonTabContent *tab) {
                 }
                 hexeditor->setAddressVisible(!hexeditor->addressVisible());
             });
-        m_editStateWidgets << addPannelAction(
+        m_hexLayoutButtons << addPannelAction(
             pannel, ThemeManager::StandardIcon::LineInfo, tr("Show headers"),
             [this]() {
                 auto hexeditor = currentHexView();
@@ -1728,15 +1738,16 @@ RibbonTabContent *MainWindow::buildViewPage(RibbonTabContent *tab) {
                 }
                 hexeditor->setHeaderVisible(!hexeditor->headerVisible());
             });
-        m_editStateWidgets << addPannelAction(
-            pannel, ThemeManager::StandardIcon::String, tr("Show decoded text"),
+        m_hexLayoutButtons << addPannelAction(
+            pannel, ThemeManager::StandardIcon::String, tr("Text column"),
             [this]() {
                 auto hexeditor = currentHexView();
                 if (hexeditor == nullptr) {
                     return;
                 }
                 hexeditor->setAsciiVisible(!hexeditor->asciiVisible());
-            });
+            },
+            {}, nullptr, tr("Show or hide decoded text"));
     }
 
     {
@@ -1923,7 +1934,7 @@ void MainWindow::registerPluginSettingPage(IWingPlugin *plugin,
                            "name as the ID."));
     }
 
-    static const QStringList BuiltInPageIds{
+    static const QStringList builtInPageIds{
         GeneralSettingDialog::PageId, EditorSettingDialog::PageId,
         PluginSettingDialog::PageId,  ScriptSettingDialog::PageId,
         DiffSettingDialog::PageId,    OtherSettingsDialog::PageId,
@@ -1933,7 +1944,7 @@ void MainWindow::registerPluginSettingPage(IWingPlugin *plugin,
         return id.compare(SettingDialog::pageId(registered),
                           Qt::CaseInsensitive) == 0;
     };
-    if (BuiltInPageIds.contains(id, Qt::CaseInsensitive) ||
+    if (builtInPageIds.contains(id, Qt::CaseInsensitive) ||
         std::any_of(m_settingPages.cbegin(), m_settingPages.cend(),
                     matchesId)) {
         Logger::critical(logPrefix +
@@ -2592,6 +2603,26 @@ void MainWindow::on_gotoline() {
         return;
     }
     editor->triggerGoto();
+}
+
+void MainWindow::setTextMode(bool enabled) {
+    if (auto *view = currentHexView()) {
+        view->setViewMode(enabled ? QHexView::ViewMode::Text
+                                  : QHexView::ViewMode::Hex);
+    }
+}
+
+void MainWindow::updateTextMode() {
+    auto *view = currentHexView();
+    const bool text = view && view->viewMode() == QHexView::ViewMode::Text;
+    m_textMode->setChecked(text);
+    for (const auto &button : std::as_const(m_hexLayoutButtons)) {
+        button->setEnabled(view && !text);
+    }
+    if (view) {
+        on_editableAreaClicked(text ? QHexRenderer::Areas::AsciiArea
+                                    : view->renderer()->selectedArea());
+    }
 }
 
 void MainWindow::on_encoding() {
@@ -3783,6 +3814,9 @@ void MainWindow::swapEditor(EditorView *old, EditorView *cur) {
                                 &MainWindow::on_hexWidth);
 
     auto hexeditor = cur->hexEditor();
+    m_curConnections << connect(hexeditor, &QHexView::sigOnViewModeChanged,
+                                this, &MainWindow::updateTextMode);
+    updateTextMode();
     m_curConnections << connect(hexeditor,
                                 &QHexView::sigOnCursorLocationChanged, this,
                                 &MainWindow::on_locChanged);
@@ -4295,6 +4329,7 @@ IWingPlugin::FileType MainWindow::getEditorViewFileType(EditorView *view) {
 }
 
 void MainWindow::updateEditModeEnabled() {
+    updateTextMode();
     refreshOperationStatus();
     auto editor = currentEditor();
     auto b = (editor != nullptr);

@@ -6,6 +6,8 @@
 #include <QClipboard>
 #include <QFontDatabase>
 #include <QImage>
+#include <QInputMethodEvent>
+#include <QKeyEvent>
 #include <QLoggingCategory>
 #include <QPainter>
 #include <QScrollBar>
@@ -13,10 +15,13 @@
 #include <QStringEncoder>
 #include <QTableView>
 #include <QTemporaryFile>
+#include <QUndoStack>
 #include <QtTest>
 
 #include "control/delegate/binarytextitemdelegate.h"
 #include "document/buffer/qfilebuffer.h"
+#include "document/textcodec.h"
+#include "document/textlayout.h"
 #include "model/numshowmodel.h"
 #include "qhexview.h"
 
@@ -970,6 +975,659 @@ private slots:
         QCOMPARE(cursor->currentSelectionLength(), 3);
         doc->setHexLineWidth(0);
         QCOMPARE(doc->hexLineWidth(), 4);
+    }
+
+    void textCodecPreservesByteSpans() {
+        using Encoding = QStringConverter::Encoding;
+
+        struct Sample {
+            Encoding encoding;
+            const char *hex;
+            char32_t value;
+            int length;
+        };
+
+        const Sample samples[] = {
+            {Encoding::Utf8, "efbfbd", 0xfffd, 3},
+            {Encoding::Utf8, "efbbbf", 0xfeff, 3},
+            {Encoding::Utf8, "f09f9880", 0x1f600, 4},
+            {Encoding::Utf16LE, "3dd800de", 0x1f600, 4},
+            {Encoding::Utf16BE, "d83dde00", 0x1f600, 4},
+            {Encoding::Utf32LE, "fdff0000", 0xfffd, 4},
+            {Encoding::Utf32BE, "0001f600", 0x1f600, 4},
+        };
+        for (const auto &sample : samples) {
+            TextCodec codec(sample.encoding);
+            const auto data = QByteArray::fromHex(sample.hex);
+            QVERIFY(!codec.decode(data.chopped(1), 0, 0).valid);
+            const auto c = codec.decode(data, 0, 0);
+            QVERIFY(c.valid);
+            QCOMPARE(c.value, sample.value);
+            QCOMPARE(c.length, sample.length);
+        }
+    }
+
+    void textCodecRecoversAfterInvalidInput() {
+        using Encoding = QStringConverter::Encoding;
+        TextCodec utf8(Encoding::Utf8);
+        const auto bytes = QByteArray::fromHex("e24180efbbbf");
+        const auto bad = utf8.decode(bytes, 0, 0);
+        QVERIFY(!bad.valid);
+        QCOMPARE(bad.length, 1);
+        QCOMPARE(utf8.decode(bytes, 1, 1).value, U'A');
+        QCOMPARE(utf8.decode(bytes, 3, 3).value, char32_t(0xfeff));
+
+        TextCodec utf16(Encoding::Utf16LE);
+        const auto unmatched = QByteArray::fromHex("00d8410000dc");
+        QVERIFY(!utf16.decode(unmatched, 0, 0).valid);
+        QVERIFY(!utf16.decode(unmatched, 1, 1).valid);
+        QCOMPARE(utf16.decode(unmatched, 2, 2).value, U'A');
+        QVERIFY(!utf16.decode(unmatched, 4, 4).valid);
+
+        TextCodec utf32(Encoding::Utf32BE);
+        const auto invalid = QByteArray::fromHex("001100000000d800");
+        QVERIFY(!utf32.decode(invalid, 0, 0).valid);
+        QVERIFY(!utf32.decode(invalid, 4, 4).valid);
+    }
+
+    void textLayoutGridAndControls() {
+        auto doc = document();
+        QVERIFY(doc->remove(0, doc->length()));
+        const auto data = QStringLiteral("ABC中D\r\n").toUtf8() +
+                          QByteArray::fromHex("00fffe");
+        QVERIFY(doc->insert(0, data));
+        TextLayout layout;
+        using Encoding = QStringConverter::Encoding;
+        layout.build(doc.data(), Encoding::Utf8, 0, 4, 8);
+        const auto &rows = layout.rows();
+        QCOMPARE(rows.at(1).offset, 3);
+        QVERIFY(rows.at(1).continuation);
+        QCOMPARE(rows.at(1).hit(1), 3);
+        QCOMPARE(rows.at(1).spanAt(6).column, 2);
+        QCOMPARE(rows.at(2).cells.first().text, QStringLiteral("␍␊"));
+        QCOMPARE(rows.at(2).cells.first().columns, 4);
+        QCOMPARE(rows.at(3).offset, 9);
+        QCOMPARE(rows.at(3).cells.at(0).text, QStringLiteral("␀"));
+        QCOMPARE(rows.at(3).cells.at(1).text, QStringLiteral("FF"));
+        QCOMPARE(rows.at(4).cells.first().offset, 11);
+        QCOMPARE(TextLayout::newlineNear(doc.data(), Encoding::Utf8, 3),
+                 QStringLiteral("\r\n"));
+        layout.build(doc.data(), Encoding::Latin1, 0, 100, 8);
+        QCOMPARE(rows.last().cells.at(1).text, QStringLiteral("FF"));
+        QCOMPARE(rows.last().cells.at(1).columns, 2);
+    }
+
+    void asciiControlsUseTwoColumns() {
+        auto doc = document();
+        QVERIFY(doc->remove(0, doc->length()));
+        QByteArray bytes;
+        for (int value = 0; value < 256; ++value) {
+            bytes.append(char(value));
+        }
+        QVERIFY(doc->insert(0, bytes));
+        TextLayout layout;
+        layout.build(doc.data(), QStringConverter::Latin1, 0, 16, 32);
+        qsizetype offset = 0;
+        for (const auto &row : layout.rows()) {
+            QCOMPARE(row.offset, offset);
+            QVERIFY(row.cells.size() <= 16);
+            int column = 0;
+            for (const auto &cell : row.cells) {
+                const int span = offset < 32 || offset >= 127 ? 2 : 1;
+                QCOMPARE(cell.columns, span);
+                QCOMPARE(row.hit(column + span - 1), offset);
+                QVERIFY(column + span <= 16);
+                if (offset >= 128) {
+                    QCOMPARE(cell.text, QString::number(offset, 16).toUpper());
+                }
+                QCOMPARE(cell.column, column);
+                QCOMPARE(row.hit(column), offset);
+                QCOMPARE(row.spanAt(offset).column, column);
+                column += span;
+                ++offset;
+            }
+        }
+        QCOMPARE(offset, bytes.size());
+    }
+
+    void invalidBytesAreNotReplacementCharacters() {
+        auto doc = document();
+        QVERIFY(doc->replace(0, QByteArray::fromHex("ffefbfbdc285c2")));
+        TextLayout layout;
+        layout.build(doc.data(), QStringConverter::Utf8, 0, 32, 4);
+        const auto &cells = layout.rows().first().cells;
+        QCOMPARE(cells.at(0).marker, TextLayout::Marker::InvalidByte);
+        QCOMPARE(cells.at(0).text, QStringLiteral("FF"));
+        QCOMPARE(cells.at(0).columns, 2);
+        QCOMPARE(cells.at(1).marker, TextLayout::Marker::None);
+        QCOMPARE(cells.at(1).text, QStringLiteral("�"));
+        QCOMPARE(cells.at(1).length, 3);
+        QCOMPARE(cells.at(2).marker, TextLayout::Marker::Control);
+        QCOMPARE(cells.at(2).length, 2);
+        QCOMPARE(cells.at(2).columns, 2);
+        QCOMPARE(cells.at(3).text, QStringLiteral("C2"));
+        QCOMPARE(cells.at(3).length, 1);
+    }
+
+    void distinguishFormFeedAndInvalidByte() {
+        QHexView view;
+        auto doc = document();
+        QVERIFY(doc->replace(0, QByteArray::fromHex("0cff0a")));
+        QVERIFY(doc->metadata()->background(0, 1, Qt::red));
+        view.setDocument(doc);
+        view.renderer()->setStringEncoding(QStringConverter::Utf8);
+        view.setViewMode(QHexView::ViewMode::Text);
+        view.resize(500, 160);
+        view.setFontSize(18);
+        view.show();
+        QCoreApplication::processEvents();
+        const auto origin = view.inputMethodQuery(Qt::ImCursorRectangle)
+                                .toRectF()
+                                .translated(-view.viewport()->pos());
+        view.cursor()->moveTo(qsizetype(3), true);
+        for (const auto &dark : {false, true}) {
+            const QColor foreground = dark ? Qt::white : Qt::black;
+            view.setBytesColor(foreground);
+            view.setBytesBackground(dark ? QColor("#202123")
+                                         : QColor("#f7f7f7"));
+            const auto image = view.viewport()->grab().toImage();
+            const auto scale = image.devicePixelRatio();
+            for (int i = 0; i < 2; ++i) {
+                const QColor fill = i == 0 ? foreground : QColor(Qt::red);
+                const QColor ink =
+                    i == 0 ? (dark ? Qt::black : Qt::white) : foreground;
+                const QRectF rect(origin.left() + i * origin.width(),
+                                  origin.top(), origin.width(),
+                                  origin.height());
+                QCOMPARE(image.pixelColor(((rect.topLeft() +
+                                            QPointF(origin.width() / 2, 1)) *
+                                           scale)
+                                              .toPoint()),
+                         QColor(Qt::red));
+                const auto inside =
+                    rect.adjusted(2, rect.height() / 4, -2, -rect.height() / 4);
+                int background = 0;
+                int letters = 0;
+                for (int y = qCeil(inside.top() * scale);
+                     y < inside.bottom() * scale; ++y) {
+                    for (int x = qCeil(inside.left() * scale);
+                         x < inside.right() * scale; ++x) {
+                        const auto pixel = image.pixelColor(x, y);
+                        if (pixel == fill) {
+                            ++background;
+                        }
+                        if (qAbs(pixel.lightness() - ink.lightness()) < 60) {
+                            ++letters;
+                        }
+                    }
+                }
+                QVERIFY(background > 0);
+                QVERIFY(letters > 0);
+            }
+        }
+    }
+
+    void asciiByteHitAndSelection() {
+        QHexView view;
+        view.setBytesColor(Qt::black);
+        view.setBytesBackground(Qt::white);
+        view.setSelectionColor(Qt::white);
+        view.setSelBackgroundColor(Qt::blue);
+        auto doc = document();
+        QVERIFY(doc->replace(0, QByteArray::fromHex("0041ff00807f42")));
+        view.setDocument(doc);
+        view.renderer()->setStringEncoding(QStringConverter::Latin1);
+        view.setViewMode(QHexView::ViewMode::Text);
+        view.resize(500, 160);
+        view.show();
+        QCoreApplication::processEvents();
+        const auto origin = view.inputMethodQuery(Qt::ImCursorRectangle)
+                                .toRectF()
+                                .translated(-view.viewport()->pos());
+        const auto unit = origin.width() / 2;
+        constexpr int Offsets[] = {0, 0, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6};
+        for (int i = 0; i < 12; ++i) {
+            const auto point = origin.center() + QPointF((i - 0.5) * unit, 0);
+            QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier,
+                              point.toPoint());
+            QCOMPARE(view.currentOffset(), Offsets[i]);
+        }
+        view.cursor()->moveTo(qsizetype(2), true);
+        QTest::keyClick(&view, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(view.selectedBytes().join(), QByteArray::fromHex("ff"));
+        QCOMPARE(view.currentOffset(), 3);
+        const auto image = view.viewport()->grab().toImage();
+        const auto scale = image.devicePixelRatio();
+        // At fractional scales a single sample may land on glyph antialiasing.
+        for (int column = 2; column <= 5; ++column) {
+            const QRectF cell((origin.left() + column * unit) * scale,
+                              origin.top() * scale, unit * scale,
+                              origin.height() * scale);
+            const auto interior = cell.adjusted(1, 1, -1, -1).toRect();
+            for (int x = interior.left(); x <= interior.right(); ++x) {
+                bool foundBackground = false;
+                for (int y = interior.top(); y <= interior.bottom(); ++y) {
+                    if (image.pixelColor(x, y) == view.selBackgroundColor()) {
+                        foundBackground = true;
+                        break;
+                    }
+                }
+                QCOMPARE(foundBackground, column == 3 || column == 4);
+            }
+        }
+    }
+
+    void singleByteInputBlocksComposition() {
+        QHexView view;
+        auto doc = document();
+        view.setDocument(doc);
+        view.show();
+        view.setFocus();
+        QCoreApplication::processEvents();
+        auto *renderer = view.renderer();
+        view.toggleArea();
+        for (auto mode : {QHexView::ViewMode::Hex, QHexView::ViewMode::Text}) {
+            view.setViewMode(mode);
+            renderer->setStringEncoding(QStringConverter::Utf8);
+            QVERIFY(view.testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(view.inputMethodQuery(Qt::ImEnabled).toBool());
+            QInputMethodEvent composing(QStringLiteral("abc"), {});
+            QApplication::sendEvent(&view, &composing);
+            QVERIFY(composing.isAccepted());
+
+            renderer->setStringEncoding(QStringConverter::Latin1);
+            QVERIFY(!view.testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(!view.inputMethodQuery(Qt::ImEnabled).toBool());
+            view.cursor()->moveTo(qsizetype(0), true);
+            view.cursor()->setInsertionMode(QHexCursor::OverwriteMode);
+            const auto before = doc->read(0, doc->length());
+            QInputMethodEvent blocked(QStringLiteral("a"), {});
+            QApplication::sendEvent(&view, &blocked);
+            QVERIFY(!blocked.isAccepted());
+            QInputMethodEvent commit;
+            commit.setCommitString(QStringLiteral("abc"));
+            QApplication::sendEvent(&view, &commit);
+            QVERIFY(!commit.isAccepted());
+            QCOMPARE(doc->read(0, doc->length()), before);
+            QCOMPARE(view.currentOffset(), 0);
+            QTest::keyClick(&view, Qt::Key_A);
+            QCOMPARE(doc->read(0, 2), QByteArray("a1"));
+            QCOMPARE(view.currentOffset(), 1);
+            doc->undo();
+        }
+        renderer->setStringEncoding(QStringConverter::Utf8);
+        view.setReadOnly(true);
+        QVERIFY(!view.testAttribute(Qt::WA_InputMethodEnabled));
+        view.setReadOnly(false);
+        QVERIFY(view.testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(doc->setLockedFile(true));
+        QVERIFY(!view.testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(doc->setLockedFile(false));
+        QVERIFY(view.testAttribute(Qt::WA_InputMethodEnabled));
+    }
+
+    void hexRejectsComposedNibble() {
+        QHexView view;
+        auto doc = document();
+        view.setDocument(doc);
+        view.cursor()->setInsertionMode(QHexCursor::OverwriteMode);
+        view.cursor()->moveTo(qsizetype(0), true);
+        view.renderer()->setStringEncoding(QStringConverter::Utf8);
+        view.toggleArea();
+        QVERIFY(view.testAttribute(Qt::WA_InputMethodEnabled));
+        view.toggleArea();
+        QVERIFY(!view.testAttribute(Qt::WA_InputMethodEnabled));
+        const auto nibble = view.cursor()->currentNibble();
+        QKeyEvent composed(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier,
+                           QStringLiteral("abc"));
+        QApplication::sendEvent(&view, &composed);
+        QKeyEvent unknown(QEvent::KeyPress, Qt::Key_unknown, Qt::NoModifier,
+                          QStringLiteral("a"));
+        QApplication::sendEvent(&view, &unknown);
+        QCOMPARE(doc->read(0, 2), QByteArray("01"));
+        QCOMPARE(view.cursor()->currentNibble(), nibble);
+        QTest::keyClick(&view, Qt::Key_A);
+        QCOMPARE(doc->read(0, 2), QByteArray::fromHex("a031"));
+    }
+
+    void textUndoTitles() {
+        QHexView view;
+        auto doc = document();
+        view.setDocument(doc);
+        view.renderer()->setStringEncoding(QStringConverter::Utf8);
+        view.setViewMode(QHexView::ViewMode::Text);
+        auto *cursor = view.cursor();
+        auto *stack = doc->undoStack();
+        cursor->moveTo(qsizetype(10), true);
+        cursor->setInsertionMode(QHexCursor::InsertMode);
+        QTest::keyClick(&view, Qt::Key_A);
+        QCOMPARE(stack->undoText(),
+                 QStringLiteral("[T+] {pos: 10-0xA} {len: 1-0x1}"));
+        QTest::keyClick(&view, Qt::Key_Backspace);
+        QCOMPARE(stack->undoText(),
+                 QStringLiteral("[T-] {pos: 10-0xA} {len: 1-0x1}"));
+        stack->setClean();
+        const auto before = doc->read(0);
+        const auto index = stack->index();
+        cursor->setInsertionMode(QHexCursor::OverwriteMode);
+        QInputMethodEvent commit;
+        commit.setCommitString(QStringLiteral("中"));
+        QApplication::sendEvent(&view, &commit);
+        QCOMPARE(stack->undoText(),
+                 QStringLiteral("[T*] {pos: 10-0xA} {len: 1-0x1 -> 3-0x3}"));
+        QCOMPARE(stack->index(), index + 1);
+        QVERIFY(doc->isByteDataUnsaved());
+        QVERIFY(!doc->isMetaDataUnsaved());
+        const auto after = QStringLiteral("0123456789中bcdef").toUtf8();
+        QCOMPARE(doc->read(0), after);
+        doc->undo();
+        QCOMPARE(doc->read(0), before);
+        QVERIFY(!doc->isByteDataUnsaved());
+        doc->redo();
+        QCOMPARE(doc->read(0), after);
+        QVERIFY(doc->isByteDataUnsaved());
+    }
+
+    void textEditingAndInputMethod() {
+        QHexView view;
+        auto doc = document();
+        view.setDocument(doc);
+        view.renderer()->setStringEncoding(QStringConverter::Utf8);
+        auto *renderer = view.renderer();
+        QSignalSpy modes(&view, &QHexView::sigOnViewModeChanged);
+        view.setViewMode(QHexView::ViewMode::Text);
+        view.resize(600, 200);
+        view.show();
+        QCoreApplication::processEvents();
+        QVERIFY(view.testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(
+            view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().isValid());
+        auto *cursor = view.cursor();
+        cursor->setInsertionMode(QHexCursor::OverwriteMode);
+        QInputMethodEvent preedit(QStringLiteral("zhong"), {});
+        QApplication::sendEvent(&view, &preedit);
+        QVERIFY(!doc->canUndo());
+        QVERIFY(!view.viewport()->grab().isNull());
+        QInputMethodEvent commit;
+        commit.setCommitString(QStringLiteral("中"));
+        QApplication::sendEvent(&view, &commit);
+        QCOMPARE(doc->read(0, 5), QStringLiteral("中12").toUtf8());
+        QCOMPARE(view.currentOffset(), 3);
+        doc->undo();
+        QCOMPARE(doc->read(0), QByteArray("0123456789abcdef"));
+        doc->redo();
+        QVERIFY(doc->metadata()->background(1, 1, Qt::red));
+        cursor->moveTo(qsizetype(0), true);
+        QTest::keyClick(&view, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(view.currentSelectionLength(), 3);
+        QCOMPARE(view.currentOffset(), 3);
+        QVERIFY(view.copy());
+        QCOMPARE(qApp->clipboard()->text(), QStringLiteral("中"));
+        QTest::keyClick(&view, Qt::Key_Delete);
+        QCOMPARE(doc->read(0, 2), QByteArray("12"));
+        doc->undo();
+        QCOMPARE(doc->metadata()->getIndex(1), 0);
+        cursor->moveTo(qsizetype(0), true);
+        cursor->select(qsizetype(3));
+        QVERIFY(view.setKeepSize(true));
+        QSignalSpy rejected(&view, &QHexView::sigOnInputTextHitLimit);
+        QTest::keyClick(&view, Qt::Key_A);
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(view.currentSelectionLength(), 3);
+        QCOMPARE(doc->read(0, 3), QStringLiteral("中").toUtf8());
+        view.setViewMode(QHexView::ViewMode::Hex);
+        QCOMPARE(modes.count(), 2);
+        QCOMPARE(view.renderer(), renderer);
+        cursor->moveTo(qsizetype(0), true);
+        view.toggleArea();
+        QCOMPARE(renderer->selectedArea(), QHexRenderer::Areas::AsciiArea);
+        QInputMethodEvent second;
+        second.setCommitString(QStringLiteral("世界"));
+        QApplication::sendEvent(&view, &second);
+        QCOMPARE(doc->read(0, 7), QStringLiteral("世界4").toUtf8());
+        QCOMPARE(view.currentOffset(), 6);
+        doc->undo();
+        QCOMPARE(doc->read(0, 5), QStringLiteral("中12").toUtf8());
+    }
+
+    void textUnicodeEdits() {
+        using Encoding = QStringConverter::Encoding;
+        for (const auto &encoding :
+             {Encoding::Utf8, Encoding::Utf16LE, Encoding::Utf16BE,
+              Encoding::Utf32LE, Encoding::Utf32BE}) {
+            QHexView view;
+            auto doc = document();
+            QVERIFY(doc->remove(0, doc->length()));
+            const auto first = QStringLiteral("𐐀");
+            const auto line = QStringLiteral("\r\n");
+            const auto tail = QStringLiteral("汉字");
+            QStringEncoder encoder(encoding);
+            const QByteArray glyph = encoder.encode(first);
+            const QByteArray crlf = encoder.encode(line);
+            const QByteArray suffix = encoder.encode(tail);
+            const auto bytes = glyph + crlf + suffix;
+            QVERIFY(doc->insert(0, bytes));
+            view.setDocument(doc);
+            view.renderer()->setStringEncoding(encoding);
+            view.setViewMode(QHexView::ViewMode::Text);
+            view.cursor()->setInsertionMode(QHexCursor::InsertMode);
+            for (int i = 1; i < glyph.size(); ++i) {
+                QCOMPARE(TextLayout::boundary(doc.data(), encoding, i, false),
+                         0);
+                QCOMPARE(TextLayout::boundary(doc.data(), encoding, i, true),
+                         glyph.size());
+            }
+            for (int i = 1; i < crlf.size(); ++i) {
+                QCOMPARE(TextLayout::boundary(doc.data(), encoding,
+                                              glyph.size() + i, true),
+                         glyph.size() + crlf.size());
+            }
+            QTest::keyClick(&view, Qt::Key_Right);
+            QCOMPARE(view.currentOffset(), glyph.size());
+            QTest::keyClick(&view, Qt::Key_Return);
+            QCOMPARE(doc->read(0), glyph + crlf + crlf + suffix);
+            QTest::keyClick(&view, Qt::Key_Backspace);
+            QCOMPARE(doc->read(0), bytes);
+            QTest::keyClick(&view, Qt::Key_Delete);
+            QCOMPARE(doc->read(0), glyph + suffix);
+            QTest::keyClick(&view, Qt::Key_Tab);
+            const QByteArray tab = encoder.encode(QStringLiteral("\t"));
+            QCOMPARE(doc->read(0), glyph + tab + suffix);
+            view.cursor()->moveTo(qsizetype(0), true);
+            view.cursor()->setInsertionMode(QHexCursor::OverwriteMode);
+            qApp->clipboard()->setText(tail);
+            QVERIFY(view.Paste());
+            QCOMPARE(doc->read(0), suffix + suffix);
+            doc->undo();
+            QCOMPARE(doc->read(0), glyph + tab + suffix);
+        }
+    }
+
+    void textMetadataPainting() {
+        QHexView view;
+        auto doc = document();
+        QVERIFY(doc->replace(0, QStringLiteral("中").toUtf8()));
+        view.setDocument(doc);
+        view.renderer()->setStringEncoding(QStringConverter::Utf8);
+        view.setViewMode(QHexView::ViewMode::Text);
+        view.resize(600, 150);
+        view.show();
+        QCoreApplication::processEvents();
+        QVERIFY(doc->metadata()->background(1, 1, Qt::red));
+        QVERIFY(doc->metadata()->background(2, 2, Qt::blue));
+        const auto origin = view.inputMethodQuery(Qt::ImCursorRectangle)
+                                .toRectF()
+                                .translated(-view.viewport()->pos());
+        const auto image = view.viewport()->grab().toImage();
+        const auto scale = image.devicePixelRatio();
+        const auto unit = origin.width() / 3;
+        for (int i = 1; i < 3; ++i) {
+            const QPointF point(origin.left() + (i + 0.5) * unit,
+                                origin.top() + 2);
+            QCOMPARE(image.pixelColor((point * scale).toPoint()),
+                     i == 1 ? QColor(Qt::red) : QColor(Qt::blue));
+            QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier,
+                              point.toPoint());
+            QCOMPARE(view.currentOffset(), 0);
+        }
+        QTest::keyClick(&view, Qt::Key_Right);
+        QCOMPARE(view.currentOffset(), 3);
+        auto x = view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().x();
+        doc->setMetabgVisible(false);
+        QVERIFY(
+            qAbs(x -
+                 view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().x() -
+                 unit) < 0.01);
+    }
+
+    void textCaretUsesDisplaySpan() {
+        QHexView view;
+        auto doc = document();
+        QVERIFY(doc->replace(0, QByteArray::fromHex("4100ffe4b8ad0d0a")));
+        view.setDocument(doc);
+        view.renderer()->setStringEncoding(QStringConverter::Utf8);
+        view.setViewMode(QHexView::ViewMode::Text);
+        view.resize(640, 180);
+        view.show();
+        QCoreApplication::processEvents();
+        view.cursor()->setInsertionMode(QHexCursor::OverwriteMode);
+        const auto unit =
+            view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().width();
+        constexpr int Spans[] = {1, 2, 2, 2, 2, 2, 4, 4, 1};
+        for (qsizetype offset = 0; offset < 9; ++offset) {
+            view.cursor()->moveTo(offset, true);
+            QCOMPARE(
+                view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().width(),
+                Spans[offset] * unit);
+        }
+        view.cursor()->moveTo(qsizetype(1), true);
+        view.renderer()->enableCursor(true);
+        view.setBytesColor(Qt::red);
+        const auto caret = view.inputMethodQuery(Qt::ImCursorRectangle)
+                               .toRectF()
+                               .translated(-view.viewport()->pos());
+        const auto image = view.viewport()->grab().toImage();
+        const auto scale = image.devicePixelRatio();
+        for (int column = 0; column < 3; ++column) {
+            const QPointF point(caret.left() + (column + 0.5) * unit,
+                                caret.bottom() - 1.2);
+            QCOMPARE(image.pixelColor((point * scale).toPoint()) ==
+                         QColor(Qt::red),
+                     column < 2);
+        }
+        view.cursor()->moveTo(doc->length(), true);
+        QCOMPARE(view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().width(),
+                 unit);
+    }
+
+    void textMetadataUsesPaintedBackground() {
+        QHexView view;
+        auto doc = document();
+        QVERIFY(doc->replace(0, QByteArray(16, ' ')));
+        view.setDocument(doc);
+        view.setViewMode(QHexView::ViewMode::Text);
+        view.resize(640, 180);
+        view.show();
+        QCoreApplication::processEvents();
+        const auto origin = view.inputMethodQuery(Qt::ImCursorRectangle)
+                                .toRectF()
+                                .translated(-view.viewport()->pos());
+        for (const auto &base : {QColor(Qt::black), QColor(Qt::white)}) {
+            const auto contrast = QHexMetadata::generateContrastingColor(base);
+            view.setBytesBackground(base);
+            view.setBytesAlterBackground(contrast);
+            QVERIFY(doc->metadata()->background(1, 4, base));
+            const auto image = view.viewport()->grab().toImage();
+            const auto scale = image.devicePixelRatio();
+            const int x = qRound((origin.left() + 2 * origin.width()) * scale);
+            const int y = qRound((origin.top() + 0.5) * scale - 0.5);
+            QCOMPARE(image.pixelColor(x, y), contrast);
+            QCOMPARE(image.pixelColor(x, qRound(origin.center().y() * scale)),
+                     base);
+            QCOMPARE(image.pixelColor(0, qRound(origin.center().y() * scale)),
+                     base);
+        }
+    }
+
+    void textGutterMarksStartsAndWraps() {
+        QHexView view;
+        auto doc = document();
+        QVERIFY(doc->remove(0, doc->length()));
+        QVERIFY(doc->insert(0, QByteArray(16, 'A') + "\nB"));
+        view.setDocument(doc);
+        view.setViewMode(QHexView::ViewMode::Text);
+        view.setFontSize(14);
+        view.resize(600, 240);
+        view.show();
+        QCoreApplication::processEvents();
+        const auto origin = view.inputMethodQuery(Qt::ImCursorRectangle)
+                                .toRectF()
+                                .translated(-view.viewport()->pos());
+        const auto unit = origin.width();
+        const auto padding = view.width() - view.viewport()->width();
+        view.resize(padding + qRound(origin.x() + 12.5 * unit), 240);
+        QCoreApplication::processEvents();
+        const auto image = view.viewport()->grab().toImage();
+        const auto scale = image.devicePixelRatio();
+        const auto addressUnit = view.renderer()->getCellWidth();
+        const auto markerX = origin.x() - 2.5 * addressUnit;
+        // Fractional scaling can shift a baseline by one device pixel.
+        // A dash is shorter vertically than the continuation arrow.
+        const auto background = view.bytesBackground();
+        int heights[3] = {};
+        for (int row = 0; row < 3; ++row) {
+            const QRectF area((markerX - addressUnit) * scale,
+                              row * origin.height() * scale,
+                              2 * addressUnit * scale, origin.height() * scale);
+            const auto bounds = area.toRect();
+            for (int y = bounds.top(); y <= bounds.bottom(); ++y) {
+                for (int x = bounds.left(); x <= bounds.right(); ++x) {
+                    if (image.pixelColor(x, y) != background) {
+                        ++heights[row];
+                        break;
+                    }
+                }
+            }
+        }
+        QVERIFY(heights[0] > 0);
+        QVERIFY(heights[2] > 0);
+        QVERIFY(heights[1] > qMax(heights[0], heights[2]));
+        QTest::mouseClick(
+            view.viewport(), Qt::LeftButton, Qt::NoModifier,
+            (origin.center() + QPointF(0, origin.height())).toPoint());
+        QCOMPARE(view.currentOffset(), 12);
+    }
+
+    void textLargeJump() {
+        if (sizeof(qsizetype) < 8) {
+            QSKIP("Requires 64-bit offsets");
+        }
+        QTemporaryFile file;
+        QVERIFY(file.open());
+        constexpr qint64 Size = 5LL * 1024 * 1024 * 1024;
+        QVERIFY(file.resize(Size));
+        QVERIFY(file.seek(Size - 3));
+        QCOMPARE(file.write("END"), 3);
+        file.close();
+        auto doc = QSharedPointer<QHexDocument>(
+            QHexDocument::fromFile(file.fileName(), true, 1));
+        QVERIFY(doc);
+        TextLayout layout;
+        layout.build(doc.data(), QStringConverter::Utf8, Size - 2, 80, 24);
+        QVERIFY(layout.rows().first().offset > Size - 10000);
+        QCOMPARE(layout.rows().last().cells.last().text, QStringLiteral("D"));
+        QHexView view;
+        view.resize(700, 350);
+        view.setDocument(doc);
+        view.setViewMode(QHexView::ViewMode::Text);
+        view.show();
+        QCoreApplication::processEvents();
+        view.cursor()->moveTo(qsizetype(Size - 2));
+        QVERIFY(view.viewport()->rect().contains(
+            view.inputMethodQuery(Qt::ImCursorRectangle).toRect().center()));
+        QTest::keyClick(&view, Qt::Key_Left);
+        QCOMPARE(view.currentOffset(), Size - 3);
+        QVERIFY(!view.viewport()->grab().isNull());
     }
 
     void failedPasteKeepsCursorPosition() {

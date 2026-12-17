@@ -90,7 +90,10 @@ QKeySequences::QKeySequences() {
          QKeySequence(Qt::KeyboardModifier::ControlModifier |
                       Qt::KeyboardModifier::ShiftModifier | Qt::Key_P)},
         {Key::DIFF_COMPARE,
-         QKeySequence(Qt::KeyboardModifier::ControlModifier | Qt::Key_D)}};
+         QKeySequence(Qt::KeyboardModifier::ControlModifier | Qt::Key_D)},
+        {Key::TEXT_HEX_MODE_SWITCH,
+         QKeySequence(Qt::KeyboardModifier::ControlModifier |
+                      Qt::KeyboardModifier::ShiftModifier | Qt::Key_H)}};
 }
 
 QKeySequence QKeySequences::keySequence(Key key) const {

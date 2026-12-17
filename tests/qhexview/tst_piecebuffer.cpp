@@ -12,6 +12,7 @@
 
 #include "document/buffer/qfilebuffer.h"
 #include "document/qhexdocument.h"
+#include "qhexview.h"
 
 namespace {
 class OwnerDevice final : public QIODevice {
@@ -19,6 +20,7 @@ public:
     QByteArray bytes = QByteArray(200000, 'A');
     bool wrongThread = false;
     bool failWrites = false;
+    qint64 bytesRead = 0;
 
     virtual inline qint64 size() const override { return bytes.size(); }
 
@@ -27,6 +29,7 @@ public:
     virtual inline qint64 readData(char *out, qint64 count) override {
         wrongThread |= thread() != QThread::currentThread();
         const auto n = std::min(count, size() - pos());
+        bytesRead += n;
         std::memcpy(out, bytes.constData() + pos(), size_t(n));
         return n;
     }
@@ -254,6 +257,29 @@ private slots:
         QVERIFY(buffer.close());
         QVERIFY(buffer.open(false));
         QCOMPARE(captured->createDevice().error, QHexReadError::Cancelled);
+    }
+
+    void textViewportReadsStayLocal() {
+        OwnerDevice input;
+        input.bytes = QByteArray(16 * 1024 * 1024, 'x');
+        auto doc = QSharedPointer<QHexDocument>(
+            QHexDocument::fromDevice(&input, true, 1));
+        QVERIFY(doc);
+        QHexView view;
+        view.resize(640, 360);
+        view.setDocument(doc);
+        view.setViewMode(QHexView::ViewMode::Text);
+        view.show();
+        QCoreApplication::processEvents();
+        input.bytesRead = 0;
+        view.cursor()->moveTo(qsizetype(12 * 1024 * 1024));
+        QVERIFY(!view.viewport()->grab().isNull());
+        QVERIFY(input.bytesRead > 0);
+        QVERIFY(input.bytesRead < 1024 * 1024);
+        const auto before = input.bytesRead;
+        view.renderer()->blinkCursor();
+        QVERIFY(!view.viewport()->grab().isNull());
+        QCOMPARE(input.bytesRead, before);
     }
 
     void ownerThreadQueriesAndDeviceSaving() {

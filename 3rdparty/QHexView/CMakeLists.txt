@@ -25,6 +25,8 @@ add_library(
     document/commands/hex/removecommand.h
     document/commands/hex/replacecommand.cpp
     document/commands/hex/replacecommand.h
+    document/commands/hex/texteditcommand.cpp
+    document/commands/hex/texteditcommand.h
     document/commands/meta/metaremovecommand.cpp
     document/commands/meta/metaremovecommand.h
     document/commands/meta/metaremoveposcommand.cpp
@@ -59,6 +61,10 @@ add_library(
     document/qhexmetadata.h
     document/glyphrenderer.cpp
     document/glyphrenderer.h
+    document/textcodec.cpp
+    document/textcodec.h
+    document/textlayout.cpp
+    document/textlayout.h
     document/qhexrenderer.cpp
     document/qhexrenderer.h
     document/qhexregionobject.h

@@ -264,6 +264,9 @@ public:
     bool try2CloseHexViews(const QList<EditorView *> views);
     bool try2CloseScriptViews(const QList<ScriptEditor *> views);
 
+    void setTextMode(bool enabled);
+    void updateTextMode();
+
 public:
     ErrFile openFile(const QString &file, EditorView **editor);
     ErrFile openExtFile(const QString &ext, const QString &file,
@@ -341,6 +344,7 @@ private:
     void resumeCloseAfterBackgroundStop();
     void showPluginDefinitionWarning();
 
+private:
     template <typename Func>
     inline QToolButton *
     addPannelAction(RibbonButtonGroup *pannel, ThemeManager::StandardIcon icon,
@@ -509,6 +513,8 @@ signals:
 private:
     QVector<QToolButton *> m_toolBtneditors;
     QList<QWidget *> m_editStateWidgets;
+    QList<QToolButton *> m_hexLayoutButtons;
+    QToolButton *m_textMode = nullptr;
     QReadWriteLock m_editorLock;
     QSet<EditorView *> m_closingEditors;
     EditorView *m_curEditor = nullptr;

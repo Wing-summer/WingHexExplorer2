@@ -27,10 +27,11 @@
 /**
  * @brief The UndoCommandBase class
  * @note Text visual grammar:
- *       * For Bookmark and HexEdit:
+ *       * For Bookmark, HexEdit and TextEdit:
  *          [<UndoCmdID>] {pos:<offset>} {len:<length>}
  *              Ex.: [B+] {pos: 16-0x10}
  *                   [H+] {pos: 16-0x10} {len: 15-0xF}
+ *                   [T*] {pos: 10-0xA} {len: 1-0x1 -> 3-0x3}
  *       * For Metadata Edit:
  *          [<UndoCmdID>] {pos:<offset>} F<+|-|*>|B<+|-|*>|C<+|-|*>
  *          // F: foreground color

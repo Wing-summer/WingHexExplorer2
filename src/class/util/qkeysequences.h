@@ -52,6 +52,7 @@ public:
         SETTING_GENERAL,
         SETTING_PLUGIN,
         DIFF_COMPARE,
+        TEXT_HEX_MODE_SWITCH,
     };
 
 public:

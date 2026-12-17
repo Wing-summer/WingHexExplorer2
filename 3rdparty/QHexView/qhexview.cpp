@@ -21,19 +21,28 @@
 
 #include "qhexview.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <QApplication>
 #include <QClipboard>
 #include <QFontDatabase>
 #include <QHelpEvent>
+#include <QInputMethod>
 #include <QMimeData>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QScopedValueRollback>
 #include <QScreen>
 #include <QScrollBar>
+#include <QSignalBlocker>
+#include <QStringDecoder>
+#include <QStringEncoder>
 #include <QTextCursor>
 #include <QToolTip>
+
+#include "document/commands/hex/texteditcommand.h"
 
 #define CURSOR_BLINK_INTERVAL 500 // ms
 #define DOCUMENT_WHEEL_LINES 3
@@ -45,7 +54,12 @@ bool QHexView::isReadOnly() {
     return m_viewReadOnly || m_document->isReadOnly();
 }
 
-void QHexView::setReadOnly(bool readOnly) { m_viewReadOnly = readOnly; }
+void QHexView::setReadOnly(bool readOnly) {
+    if (m_viewReadOnly != readOnly) {
+        m_viewReadOnly = readOnly;
+        updateInputMethod();
+    }
+}
 
 bool QHexView::viewReadOnly() const { return m_viewReadOnly; }
 
@@ -130,10 +144,11 @@ void QHexView::connectDocumentSignals() {
             &QHexView::sigOnCanRedoChanged);
     connect(doc, &QHexDocument::sigOnDocumentSaved, this,
             &QHexView::sigOnDocumentSaved);
-    connect(doc, &QHexDocument::sigOnMetaDataChanged, this,
-            &QHexView::updateViewport);
+    connect(doc, &QHexDocument::sigOnMetaDataChanged, this, &QHexView::refresh);
     connect(doc, &QHexDocument::sigOnDocumentKeepSize, this,
             &QHexView::sigOnDocumentKeepSize);
+    connect(doc, &QHexDocument::sigOnDocumentLockedFile, this,
+            &QHexView::updateInputMethod);
     connect(doc, &QHexDocument::sigOnDocumentLockedFile, this,
             &QHexView::sigOnDocumentLockedFile);
     connect(doc, &QHexDocument::sigOnHexLineWidthChanged, this,
@@ -150,6 +165,22 @@ void QHexView::connectCursorSignals() {
 }
 
 void QHexView::adjustLineVisible(qsizetype line) {
+    if (m_viewMode == ViewMode::Text) {
+        const auto offset = currentOffset();
+        const auto row = m_renderer->m_textLayout.rowAt(offset);
+        const auto first = m_renderer->m_firstTextRow;
+        if (row < first || row >= first + m_renderer->m_textPage) {
+            auto target = offset;
+            if (row >= first + m_renderer->m_textPage) {
+                target = m_renderer->m_textLayout.rows()
+                             .at(row - m_renderer->m_textPage + 1)
+                             .offset;
+            }
+            updateTextScroll(target);
+        }
+        return;
+    }
+
     if (line < 0) {
         return;
     }
@@ -197,6 +228,8 @@ QHexView::QHexView(QWidget *parent)
 
     connect(m_blinktimer, &QTimer::timeout, this, &QHexView::blinkCursor);
 
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this,
+            &QHexView::scrollText);
     resetDocument();
 }
 
@@ -225,6 +258,9 @@ bool QHexView::setRenderer(QHexRenderer *renderer) {
     renderer->setCursor(m_cursor);
     renderer->updateMetrics(QFontMetricsF(font()));
     m_renderer = renderer;
+    connect(renderer, &QHexRenderer::sigOnInputContextChanged, this,
+            &QHexView::updateInputMethod);
+    updateInputMethod();
     connect(renderer, &QHexRenderer::sigOnLayoutChanged, this,
             &QHexView::refresh);
     connect(renderer, &QHexRenderer::sigOnRepaintRequested, this,
@@ -250,6 +286,8 @@ void QHexView::setDocument(const QSharedPointer<QHexDocument> &document,
     }
 
     if (documentChanged) {
+        m_textAnchor = -1;
+        m_preedit.clear();
         if (m_document) {
             disconnect(m_document.data(), nullptr, this, nullptr);
         }
@@ -267,6 +305,7 @@ void QHexView::setDocument(const QSharedPointer<QHexDocument> &document,
     if (m_renderer) {
         if (documentChanged) {
             m_renderer->switchDoc(m_document.data());
+            updateInputMethod();
         }
         if (cursorChanged) {
             m_renderer->setCursor(m_cursor);
@@ -288,6 +327,13 @@ void QHexView::resetDocument() {
 }
 
 bool QHexView::event(QEvent *e) {
+    if (m_viewMode == ViewMode::Text && e->type() == QEvent::KeyPress) {
+        auto *key = static_cast<QKeyEvent *>(e);
+        if (key->key() == Qt::Key_Tab && key->modifiers() == Qt::NoModifier) {
+            keyPressEvent(key);
+            return true;
+        }
+    }
     if (m_renderer && (e->type() == QEvent::FontChange)) {
         m_renderer->updateMetrics(QFontMetricsF(this->font()));
         return true;
@@ -298,12 +344,15 @@ bool QHexView::event(QEvent *e) {
         QHexPosition position;
 
         QPoint abspos = absolutePosition(helpevent->pos());
-        if (m_renderer->hitTest(abspos, &position, firstVisibleLine(),
+        if (m_viewMode == ViewMode::Text ||
+            m_renderer->hitTest(abspos, &position, firstVisibleLine(),
                                 lastVisibleLine())) {
             QString comments;
 
             auto m = m_document->metadata();
-            auto idx = m->getIndex(position.offset());
+            auto idx = m->getIndex(m_viewMode == ViewMode::Text
+                                       ? m_renderer->textHit(abspos)
+                                       : position.offset());
             if (idx >= 0) {
                 QTextStream ss(&comments);
                 auto mi = m->at(idx);
@@ -357,7 +406,8 @@ void QHexView::keyPressEvent(QKeyEvent *e) {
     m_blinktimer->stop();
     m_renderer->enableCursor();
 
-    bool handled = this->processMove(cur, e);
+    bool handled = m_viewMode == ViewMode::Text ? processTextKey(e)
+                                                : this->processMove(cur, e);
     if (!handled) {
         handled = this->processAction(cur, e);
     }
@@ -508,6 +558,20 @@ QByteArrayList QHexView::selectedBytes() const {
     return res;
 }
 
+namespace {
+QByteArray encodeText(const QString &text, TextCodec::Encoding encoding) {
+    QStringEncoder encoder(encoding, QStringConverter::Flag::Stateless);
+    const QByteArray bytes = encoder.encode(text);
+    if (encoder.hasError() ||
+        (encoding == QStringConverter::Encoding::Latin1 &&
+         std::any_of(bytes.cbegin(), bytes.cend(),
+                     [](char ch) { return uchar(ch) >= 128; }))) {
+        return {};
+    }
+    return bytes;
+}
+} // namespace
+
 QByteArray QHexView::clipboardBytes(bool hex) {
     const auto *clipboard = qApp->clipboard();
     if (hex) {
@@ -515,6 +579,9 @@ QByteArray QHexView::clipboardBytes(bool hex) {
     }
 
     const auto *mime = clipboard->mimeData();
+    if (!mime) {
+        return {};
+    }
     auto data = mime->data(QStringLiteral("application/octet-stream"));
     return data.isEmpty() ? mime->text().toUtf8() : data;
 }
@@ -523,7 +590,18 @@ bool QHexView::paste(bool hex) {
     if (isReadOnly()) {
         return false;
     }
-    const auto data = clipboardBytes(hex);
+    QByteArray data;
+    const auto *mime = qApp->clipboard()->mimeData();
+    if (!hex && textInputActive() && mime && mime->hasText() &&
+        !mime->hasFormat(QStringLiteral("application/octet-stream"))) {
+        const auto text = mime->text();
+        data = encodeText(text, textEncoding());
+        if (!text.isEmpty() && data.isEmpty()) {
+            return false;
+        }
+    } else {
+        data = clipboardBytes(hex);
+    }
 
     if (data.isEmpty()) {
         return true;
@@ -566,6 +644,19 @@ bool QHexView::Cut(bool hex, int nibbleindex) {
 }
 
 bool QHexView::Paste(bool hex, int nibbleindex) {
+    if (!hex && textInputActive()) {
+        const auto *mime = qApp->clipboard()->mimeData();
+        if (!mime) {
+            return false;
+        }
+        const auto raw = mime->data(QStringLiteral("application/octet-stream"));
+        if (!raw.isEmpty()) {
+            return commitBytes(raw, textEncoding());
+        }
+        const auto text = mime->text();
+        return text.isEmpty() || commitText(text);
+    }
+
     if (isReadOnly()) {
         return false;
     }
@@ -641,8 +732,12 @@ bool QHexView::copy(bool hex) {
         c->setText(bytes);
     } else {
         auto mime = new QMimeData;
-        mime->setData(QStringLiteral("application/octet-stream"),
-                      bytes); // don't use setText()
+        if (textInputActive()) {
+            QStringDecoder decoder(textEncoding(),
+                                   QStringConverter::Flag::Stateless);
+            mime->setText(decoder.decode(bytes));
+        }
+        mime->setData(QStringLiteral("application/octet-stream"), bytes);
         c->setMimeData(mime);
     }
 
@@ -745,6 +840,14 @@ void QHexView::mousePressEvent(QMouseEvent *e) {
         return;
     }
 
+    if (m_viewMode == ViewMode::Text) {
+        const auto offset = m_renderer->textHit(e->pos());
+        const bool extend = e->modifiers().testFlag(Qt::ShiftModifier);
+        moveTextCursor(offset, extend);
+        Q_EMIT sigOnEditableAreaClicked(QHexRenderer::Areas::AsciiArea);
+        e->accept();
+        return;
+    }
     QHexPosition position;
     QPoint abspos = absolutePosition(e->pos());
 
@@ -773,6 +876,20 @@ void QHexView::mousePressEvent(QMouseEvent *e) {
 }
 
 void QHexView::mouseMoveEvent(QMouseEvent *e) {
+    if (m_viewMode == ViewMode::Text) {
+        setCursor(Qt::IBeamCursor);
+        if (e->buttons() & Qt::LeftButton) {
+            if (e->pos().y() < 0) {
+                scrollTextRows(-1);
+            } else if (e->pos().y() >= viewport()->height()) {
+                scrollTextRows(1);
+            }
+            moveTextCursor(m_renderer->textHit(e->pos()), true);
+        }
+        e->accept();
+        return;
+    }
+
     QAbstractScrollArea::mouseMoveEvent(e);
     if (!m_renderer || !m_document) {
         return;
@@ -835,6 +952,11 @@ void QHexView::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void QHexView::mouseDoubleClickEvent(QMouseEvent *e) {
+    if (m_viewMode == ViewMode::Text) {
+        mousePressEvent(e);
+        return;
+    }
+
     QAbstractScrollArea::mouseDoubleClickEvent(e);
 
     QPoint abspos = absolutePosition(e->pos());
@@ -860,6 +982,7 @@ void QHexView::focusOutEvent(QFocusEvent *e) {
         return;
     }
 
+    m_preedit.clear();
     m_blinktimer->stop();
     m_renderer->enableCursor(true); // modified by wingsummer : false -> true
 }
@@ -871,6 +994,15 @@ void QHexView::wheelEvent(QWheelEvent *e) {
         return;
     }
 
+    if (m_viewMode == ViewMode::Text) {
+        int delta = e->angleDelta().y();
+        if (delta) {
+            scrollTextRows(delta > 0 ? -DOCUMENT_WHEEL_LINES
+                                     : DOCUMENT_WHEEL_LINES);
+        }
+        e->accept();
+        return;
+    }
     if (e->angleDelta().y() == 0) {
         int value = this->verticalScrollBar()->value();
 
@@ -900,6 +1032,11 @@ void QHexView::paintEvent(QPaintEvent *e) {
     painter.setRenderHint(QPainter::TextAntialiasing);
     painter.setFont(this->font());
 
+    if (m_viewMode == ViewMode::Text) {
+        m_renderer->renderText(&painter);
+        paintPreedit(&painter);
+        return;
+    }
     const QRect &r = e->rect();
 
     const qsizetype firstVisible = this->firstVisibleLine();
@@ -926,6 +1063,7 @@ void QHexView::paintEvent(QPaintEvent *e) {
     m_renderer->renderFrame(&painter);
     m_renderer->renderAdditonalFrame(&painter, m.top() > 0, m.left() > 0);
     painter.restore();
+    paintPreedit(&painter);
     Q_EMIT sigOnPaintCustomEvent(xOff, firstVisible, begin, end);
 }
 
@@ -934,6 +1072,10 @@ void QHexView::ensureCurrentLineVisible() {
 }
 
 void QHexView::toggleArea() {
+    if (m_viewMode == ViewMode::Text) {
+        return;
+    }
+
     if (!m_renderer) {
         return;
     }
@@ -1080,14 +1222,23 @@ bool QHexView::isInSelection(QHexCursor::SelectionModes modes) {
 }
 
 void QHexView::renderCurrentLine() {
+    if (m_viewMode == ViewMode::Text) {
+        updateViewport();
+        return;
+    }
+
     if (m_document) {
         this->renderLine(m_cursor->currentLine());
     }
 }
 
 void QHexView::processPosChanged() {
+    m_textAnchor = -1;
     adjustLineVisible(m_cursor->currentLine());
     renderCurrentLine();
+    if (hasFocus() && inputMethodEnabled()) {
+        qApp->inputMethod()->update(Qt::ImCursorRectangle);
+    }
     Q_EMIT sigOnCursorLocationChanged();
 }
 
@@ -1105,7 +1256,7 @@ bool QHexView::processAction(QHexCursor *cur, QKeyEvent *e) {
     auto canFlag = !(isReadOnly() || isLocked());
 
     if (e->matches(QKeySequence::Copy)) {
-        copy(m_renderer->selectedArea() == QHexRenderer::Areas::HexArea);
+        copy(!textInputActive());
         return true;
     }
     if (e->modifiers() != Qt::NoModifier) {
@@ -1120,14 +1271,11 @@ bool QHexView::processAction(QHexCursor *cur, QKeyEvent *e) {
                 } else if (e->matches(QKeySequence::Redo)) {
                     m_document->redo();
                 } else if (e->matches(QKeySequence::Cut)) {
-                    this->Cut((m_renderer->selectedArea() ==
-                               QHexRenderer::Areas::HexArea));
+                    this->Cut(!textInputActive());
                 } else if (e->matches(QKeySequence::Copy)) {
-                    this->copy((m_renderer->selectedArea() ==
-                                QHexRenderer::Areas::HexArea));
+                    this->copy(!textInputActive());
                 } else if (e->matches(QKeySequence::Paste)) {
-                    this->Paste((m_renderer->selectedArea() ==
-                                 QHexRenderer::Areas::HexArea));
+                    this->Paste(!textInputActive());
                 } else {
                     return false;
                 }
@@ -1296,9 +1444,21 @@ bool QHexView::processTextInput(QHexCursor *cur, QKeyEvent *e) {
         return false;
     }
 
-    QChar key = text.front();
-    if ((m_renderer->selectedArea() == QHexRenderer::Areas::HexArea)) {
-        uchar val = hexChar2Value(key);
+    if (textInputActive()) {
+        if (!text.front().isPrint() && !text.front().isHighSurrogate()) {
+            return false;
+        }
+        commitText(text);
+        return true;
+    }
+    if (m_renderer->selectedArea() == QHexRenderer::Areas::HexArea) {
+        // A composed string must never become a single nibble.
+        const int key = e->key();
+        if (text.size() != 1 || !((key >= Qt::Key_0 && key <= Qt::Key_9) ||
+                                  (key >= Qt::Key_A && key <= Qt::Key_F))) {
+            return false;
+        }
+        uchar val = hexChar2Value(text.front());
         if (val == 0xFF) {
             return false;
         }
@@ -1337,32 +1497,6 @@ bool QHexView::processTextInput(QHexCursor *cur, QKeyEvent *e) {
         return true;
     }
 
-    if ((m_renderer->selectedArea() == QHexRenderer::Areas::AsciiArea)) {
-        if (!key.isPrint()) { // Check if is a Printable Char
-            return false;
-        }
-
-        auto r = this->RemoveSelection();
-        if (!r) {
-            emit sigOnInputTextHitLimit();
-            return false;
-        }
-        if (cur->insertionMode() == QHexCursor::OverwriteMode) {
-            r = m_document->Replace(cur, cur->position().offset(),
-                                    key.toLatin1(), 1);
-        } else {
-            r = m_document->Insert(cur, cur->position().offset(),
-                                   key.toLatin1(), 1);
-        }
-        if (!r) {
-            emit sigOnInputTextHitLimit();
-            return false;
-        }
-        QKeyEvent keyevent(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
-        qApp->sendEvent(this, &keyevent);
-        return true;
-    }
-
     return false;
 }
 
@@ -1385,6 +1519,15 @@ void QHexView::refresh() {
 }
 
 void QHexView::adjustScrollBars() {
+    if (m_viewMode == ViewMode::Text) {
+        const auto &rows = m_renderer->m_textLayout.rows();
+        updateTextScroll(rows.isEmpty()
+                             ? currentOffset()
+                             : rows.at(m_renderer->m_firstTextRow).offset,
+                         true);
+        return;
+    }
+
     QScrollBar *vscrollbar = this->verticalScrollBar();
     int sizeFactor = this->documentSizeFactor();
     vscrollbar->setSingleStep(sizeFactor);
@@ -1485,4 +1628,347 @@ int QHexView::documentSizeFactor() const {
     }
 
     return factor;
+}
+
+QHexView::ViewMode QHexView::viewMode() const { return m_viewMode; }
+
+void QHexView::setViewMode(ViewMode mode) {
+    if (m_viewMode == mode) {
+        return;
+    }
+    m_textAnchor = -1;
+    m_viewMode = mode;
+    updateInputMethod();
+    if (mode == ViewMode::Text) {
+        horizontalScrollBar()->setRange(0, 0);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+        updateTextScroll(currentOffset(), true);
+    } else {
+        m_renderer->m_textLayout = TextLayout();
+        verticalScrollBar()->setPageStep(1);
+        adjustScrollBars();
+        ensureCurrentLineVisible();
+    }
+    updateViewport();
+    Q_EMIT sigOnViewModeChanged(mode);
+}
+
+namespace {
+qsizetype textScrollFactor(qsizetype length) {
+    return length / std::numeric_limits<int>::max() + 1;
+}
+} // namespace
+
+void QHexView::updateTextScroll(qsizetype offset, bool invalidate) {
+    m_renderer->layoutText(viewport()->size(), offset, invalidate);
+    const auto &rows = m_renderer->m_textLayout.rows();
+    auto *bar = verticalScrollBar();
+    const QSignalBlocker guard(bar);
+    const auto length = documentBytes();
+    const auto factor = textScrollFactor(length);
+    const auto first = m_renderer->m_firstTextRow;
+    const auto top = rows.at(first).offset;
+    const auto bottom =
+        qMin(first + m_renderer->m_textPage - 1, int(rows.size()) - 1);
+    const auto page = qMax<qsizetype>(1, rows.at(bottom).end() - top);
+    bar->setPageStep(qMax(1, int(page / factor)));
+    bar->setSingleStep(qMax(1, int(page / factor / m_renderer->m_textPage)));
+    const bool atEnd = bottom == rows.size() - 1 && rows.last().end() == length;
+    bar->setRange(0, int((atEnd ? top : length) / factor));
+    bar->setValue(int(top / factor));
+    updateViewport();
+}
+
+void QHexView::scrollText(int value) {
+    if (m_viewMode == ViewMode::Text) {
+        const auto &rows = m_renderer->m_textLayout.rows();
+        const auto factor = textScrollFactor(documentBytes());
+        const auto first = m_renderer->m_firstTextRow;
+        if (!rows.isEmpty() && value > rows.at(first).offset / factor &&
+            first + 1 < rows.size() &&
+            qsizetype(value) * factor < rows.at(first + 1).offset) {
+            scrollTextRows(1);
+            return;
+        }
+        updateTextScroll(qsizetype(value) * factor);
+    }
+}
+
+void QHexView::scrollTextRows(int delta) {
+    const auto &rows = m_renderer->m_textLayout.rows();
+    const int next =
+        qBound(0, m_renderer->m_firstTextRow + delta, int(rows.size()) - 1);
+    updateTextScroll(rows.at(next).offset);
+}
+
+void QHexView::moveTextCursor(qsizetype offset, bool select) {
+    offset = qBound(qsizetype(0), offset, documentBytes());
+    if (!select) {
+        m_textAnchor = -1;
+        m_cursor->moveTo(offset, true);
+        return;
+    }
+    const auto anchor =
+        m_textAnchor < 0
+            ? TextLayout::boundary(m_document.data(), textEncoding(),
+                                   currentOffset(), false)
+            : qMin(m_textAnchor, documentBytes());
+    m_cursor->moveTo(qMin(offset, anchor), true);
+    if (offset != anchor) {
+        m_cursor->select(qAbs(offset - anchor));
+        m_cursor->moveTo(offset);
+    }
+    // External jumps clear the anchor. Keep it only for this selection gesture.
+    m_textAnchor = anchor;
+}
+
+bool QHexView::textInputActive() const {
+    return m_viewMode == ViewMode::Text ||
+           (m_renderer &&
+            m_renderer->selectedArea() == QHexRenderer::Areas::AsciiArea);
+}
+
+bool QHexView::inputMethodEnabled() const {
+    return !m_resettingInputMethod && m_renderer && m_document &&
+           textInputActive() &&
+           m_renderer->stringEncoding() != QStringConverter::Latin1 &&
+           !m_viewReadOnly && !m_document->isReadOnly() &&
+           !m_document->isLocked();
+}
+
+void QHexView::updateInputMethod() {
+    const bool focused = hasFocus();
+    if (focused && testAttribute(Qt::WA_InputMethodEnabled)) {
+        // A platform reset may synchronously deliver the old composition.
+        QScopedValueRollback<bool> resetting(m_resettingInputMethod, true);
+        qApp->inputMethod()->reset();
+    }
+    if (!m_preedit.isEmpty()) {
+        m_preedit.clear();
+        updateViewport();
+    }
+    setAttribute(Qt::WA_InputMethodEnabled, inputMethodEnabled());
+    if (focused) {
+        qApp->inputMethod()->update(Qt::ImEnabled | Qt::ImCursorRectangle);
+    }
+}
+
+TextCodec::Encoding QHexView::textEncoding() const {
+    return TextCodec::resolve(m_document.data(), m_renderer->stringEncoding());
+}
+
+bool QHexView::processTextKey(QKeyEvent *event) {
+    const bool shift = event->modifiers().testFlag(Qt::ShiftModifier);
+    const bool ctrl = event->modifiers().testFlag(Qt::ControlModifier);
+    if (event->matches(QKeySequence::SelectAll)) {
+        m_textAnchor = 0;
+        moveTextCursor(documentBytes(), true);
+        return true;
+    }
+    auto pos = currentOffset();
+    const auto &layout = m_renderer->m_textLayout;
+    if (layout.rowAt(pos) < 0) {
+        updateTextScroll(pos);
+    }
+    const auto index = layout.rowAt(pos);
+    if (index < 0) {
+        return true;
+    }
+    const auto &rows = layout.rows();
+    const auto &row = rows.at(index);
+    auto left = pos;
+    auto right = pos;
+    if (index > 0 && !rows.at(index - 1).cells.isEmpty()) {
+        left = rows.at(index - 1).cells.last().offset;
+    }
+    // A cursor carried over from Hex can be inside a character.
+    // Snap to its start before computing the deletion range.
+    for (const auto &cell : row.cells) {
+        if (cell.offset + cell.length > pos) {
+            pos = cell.offset;
+            right = cell.offset + cell.length;
+            break;
+        }
+        left = cell.offset;
+    }
+    auto target = pos;
+    switch (event->key()) {
+    case Qt::Key_Left:
+        target = left;
+        break;
+    case Qt::Key_Right:
+        target = right;
+        break;
+    case Qt::Key_Home:
+        target = ctrl ? 0 : row.offset;
+        break;
+    case Qt::Key_End:
+        target = ctrl ? documentBytes() : row.end();
+        break;
+    case Qt::Key_Up:
+    case Qt::Key_Down:
+    case Qt::Key_PageUp:
+    case Qt::Key_PageDown: {
+        const bool up =
+            event->key() == Qt::Key_Up || event->key() == Qt::Key_PageUp;
+        const bool page =
+            event->key() == Qt::Key_PageUp || event->key() == Qt::Key_PageDown;
+        const auto delta = (up ? -1 : 1) * (page ? m_renderer->m_textPage : 1);
+        const auto next = qBound(0, index + delta, int(rows.size()) - 1);
+        target = rows.at(next).hit(row.spanAt(pos).column);
+        break;
+    }
+    case Qt::Key_Delete:
+    case Qt::Key_Backspace: {
+        const bool back = event->key() == Qt::Key_Backspace;
+        if (m_cursor->hasSelection()) {
+            commitText({});
+        } else if (!editText(back ? left : pos, back ? pos : right, {})) {
+            Q_EMIT sigOnInputTextHitLimit();
+        }
+        return true;
+    }
+    case Qt::Key_Enter:
+    case Qt::Key_Return:
+        commitText(
+            TextLayout::newlineNear(m_document.data(), textEncoding(), pos));
+        return true;
+    case Qt::Key_Tab:
+        commitText(QStringLiteral("\t"));
+        return true;
+    default:
+        return false;
+    }
+    moveTextCursor(target, shift);
+    return true;
+}
+
+bool QHexView::editText(qsizetype start, qsizetype end,
+                        const QByteArray &bytes) {
+    const auto length = end - start;
+    if (isReadOnly() || isLocked() || start < 0 || end > documentBytes() ||
+        length < 0 || (isKeepSize() && length != bytes.size())) {
+        return false;
+    }
+    if (!length && bytes.isEmpty()) {
+        return true;
+    }
+    auto change = TextEditCommand::create(m_document.data(), m_cursor, start,
+                                          length, bytes);
+    if (!change) {
+        return false;
+    }
+    m_textAnchor = -1;
+    m_cursor->clearSelection();
+    m_document->pushMakeUndo(change.release());
+    m_cursor->moveTo(start + bytes.size(), true);
+    return true;
+}
+
+bool QHexView::commitText(const QString &text) {
+    const auto encoding = textEncoding();
+    const auto bytes = encodeText(text, encoding);
+    if (!text.isEmpty() && bytes.isEmpty()) {
+        Q_EMIT sigOnInputTextHitLimit();
+        return false;
+    }
+    return commitBytes(bytes, encoding);
+}
+
+bool QHexView::commitBytes(const QByteArray &bytes,
+                           TextCodec::Encoding encoding) {
+    const auto selections = m_cursor->selectionCount();
+    if (selections > 1) {
+        Q_EMIT sigOnInputTextHitLimit();
+        return false;
+    }
+    auto start = currentOffset();
+    auto end = start;
+    const bool selected = selections == 1;
+    if (selected) {
+        start = m_cursor->selectionStart(0).offset();
+        end = m_cursor->selectionEnd(0).offset() + 1;
+    }
+    if (m_viewMode == ViewMode::Text) {
+        start = TextLayout::boundary(m_document.data(), encoding, start, false);
+        end = selected
+                  ? TextLayout::boundary(m_document.data(), encoding, end, true)
+                  : start;
+    }
+    if (!selected && m_cursor->insertionMode() == QHexCursor::OverwriteMode) {
+        if (m_viewMode == ViewMode::Hex) {
+            end += bytes.size();
+        } else {
+            end = TextCodec::overwriteEnd(m_document.data(), encoding, start,
+                                          bytes);
+        }
+    }
+    if (!editText(start, end, bytes)) {
+        Q_EMIT sigOnInputTextHitLimit();
+        return false;
+    }
+    return true;
+}
+
+QVariant QHexView::inputMethodQuery(Qt::InputMethodQuery query) const {
+    if (query == Qt::ImEnabled) {
+        return inputMethodEnabled();
+    }
+    if (!m_renderer || !textInputActive()) {
+        return QAbstractScrollArea::inputMethodQuery(query);
+    }
+    if (query == Qt::ImCursorRectangle) {
+        QRectF rect;
+        if (m_viewMode == ViewMode::Text) {
+            rect = m_renderer->textCaret(m_cursor->position().offset());
+        } else {
+            const auto unit = m_renderer->getCellWidth();
+            const auto height = m_renderer->lineHeight();
+            rect = QRectF(m_renderer->getAsciiColumnX() +
+                              m_renderer->borderSize() +
+                              m_cursor->currentColumn() * unit -
+                              horizontalScrollBar()->value(),
+                          (m_cursor->currentLine() - firstVisibleLine() +
+                           m_renderer->headerLineCount()) *
+                              height,
+                          unit, height);
+        }
+        return rect.translated(viewport()->pos());
+    }
+    return QAbstractScrollArea::inputMethodQuery(query);
+}
+
+void QHexView::inputMethodEvent(QInputMethodEvent *event) {
+    if (!inputMethodEnabled() || event->replacementLength() != 0 ||
+        event->replacementStart() != 0) {
+        event->ignore();
+        return;
+    }
+    const auto commit = event->commitString();
+    if (!commit.isEmpty()) {
+        commitText(commit);
+    }
+    m_preedit = event->preeditString();
+    updateViewport();
+    event->accept();
+}
+
+void QHexView::paintPreedit(QPainter *painter) {
+    if (m_preedit.isEmpty() || !inputMethodEnabled()) {
+        return;
+    }
+    auto rect = inputMethodQuery(Qt::ImCursorRectangle)
+                    .toRectF()
+                    .translated(-viewport()->pos());
+    rect.setWidth(painter->fontMetrics().horizontalAdvance(m_preedit) + 2);
+    if (rect.right() > viewport()->width()) {
+        rect.moveLeft(qMax(0.0, viewport()->width() - rect.width()));
+    }
+    painter->save();
+    painter->fillRect(rect, palette().base());
+    painter->setPen(palette().text().color());
+    painter->drawText(rect, Qt::AlignVCenter | Qt::AlignLeft, m_preedit);
+    painter->drawLine(rect.bottomLeft(), rect.bottomRight());
+    painter->restore();
 }

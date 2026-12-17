@@ -30,6 +30,8 @@
 #include <QPainterPathStroker>
 #include <QTextLayout>
 
+#include "textcodec.h"
+
 constexpr char HEX_UNPRINTABLE_CHAR = '.';
 
 constexpr qreal CONTRASTING_COLOR_BORDER = 0.35;
@@ -95,6 +97,10 @@ void QHexRenderer::setStringEncoding(QStringConverter::Encoding encoding) {
     }
 
     m_stringEncoding = encoding;
+    Q_EMIT sigOnInputContextChanged();
+    if (!m_textLayout.rows().isEmpty()) {
+        Q_EMIT sigOnLayoutChanged();
+    }
     m_lineCaches.clear();
     Q_EMIT sigOnRepaintRequested();
 }
@@ -201,16 +207,14 @@ void QHexRenderer::render(QPainter *painter, qsizetype begin, qsizetype end,
     auto documentLines = this->documentLines();
     for (qsizetype line = begin; line < std::min(end, documentLines); line++) {
         auto linerect = getLineRect(line, firstline);
-        if (line % 2) {
-            painter->fillRect(linerect, m_bytesBackground);
-        } else {
-            painter->fillRect(linerect, m_bytesAlterBackground);
-        }
+        const auto &base =
+            line % 2 ? m_bytesBackground : m_bytesAlterBackground;
+        painter->fillRect(linerect, base);
 
         if (m_addressVisible) {
             drawAddress(painter, linerect, line);
         }
-        const auto fmts = buildUpLineFormats(line);
+        const auto fmts = buildUpLineFormats(line, base);
         const auto rawline = getLine(line);
         drawHex(painter, linerect, rawline, fmts, line);
         if (m_asciiVisible) {
@@ -233,7 +237,10 @@ void QHexRenderer::selectArea(const QPoint &pt) {
         return;
     }
 
-    m_selectedarea = area;
+    if (m_selectedarea != area) {
+        m_selectedarea = area;
+        Q_EMIT sigOnInputContextChanged();
+    }
 }
 
 void QHexRenderer::toggleArea() {
@@ -241,7 +248,10 @@ void QHexRenderer::toggleArea() {
         m_selectedarea = Areas::HexArea;
     } else if (m_selectedarea == Areas::HexArea) {
         m_selectedarea = Areas::AsciiArea;
+    } else {
+        return;
     }
+    Q_EMIT sigOnInputContextChanged();
 }
 
 bool QHexRenderer::hitTest(const QPoint &pt, QHexPosition *position,
@@ -439,284 +449,44 @@ QChar QHexRenderer::toHexUpper(uint value) noexcept {
 
 QVector<QHexRenderer::AsciiCell>
 QHexRenderer::buildAsciiCells(qsizetype line, const QByteArray &rawline) const {
-    if (auto *entry = m_lineCaches.object(line)) {
+    const auto encoding = TextCodec::resolve(m_document, m_stringEncoding);
+    const auto key = qMakePair(line, encoding);
+    if (auto *entry = m_lineCaches.object(key)) {
         if (entry->first == rawline) {
             return entry->second;
         }
-        m_lineCaches.remove(line);
+        m_lineCaches.remove(key);
     }
 
     QVector<QHexRenderer::AsciiCell> ret;
-    switch (m_stringEncoding) {
-    case QStringConverter::Encoding::Utf8:
-        ret = buildAsciiCellsUtf8(rawline);
-        break;
-    case QStringConverter::Encoding::Utf16:
-        ret = buildAsciiCellsUnicode(
-            rawline, 2, QSysInfo::ByteOrder == QSysInfo::LittleEndian, true);
-        break;
-    case QStringConverter::Encoding::Utf16LE:
-        ret = buildAsciiCellsUnicode(rawline, 2, true, false);
-        break;
-    case QStringConverter::Encoding::Utf16BE:
-        ret = buildAsciiCellsUnicode(rawline, 2, false, false);
-        break;
-    case QStringConverter::Encoding::Utf32:
-        ret = buildAsciiCellsUnicode(
-            rawline, 4, QSysInfo::ByteOrder == QSysInfo::LittleEndian, true);
-        break;
-    case QStringConverter::Encoding::Utf32LE:
-        ret = buildAsciiCellsUnicode(rawline, 4, true, false);
-        break;
-    case QStringConverter::Encoding::Utf32BE:
-        ret = buildAsciiCellsUnicode(rawline, 4, false, false);
-        break;
-    case QStringConverter::Encoding::Latin1:
-    default:
-        ret = buildAsciiCellsLatin1(rawline);
-        break;
-    }
-
-    m_lineCaches.insert(
-        line,
-        new QPair<QByteArray, QVector<QHexRenderer::AsciiCell>>(rawline, ret));
-    return ret;
-}
-
-QVector<QHexRenderer::AsciiCell>
-QHexRenderer::buildAsciiCellsLatin1(const QByteArray &rawline) const {
-    QVector<AsciiCell> cells;
-    cells.reserve(rawline.size());
-
-    for (int i = 0; i < rawline.size(); ++i) {
-        uchar value = static_cast<uchar>(rawline.at(i));
-        AsciiCell cell;
-        cell.start = i;
-        cell.length = 1;
-        cell.text = std::isprint(value) ? QString(QChar::fromLatin1(value))
-                                        : QString(HEX_UNPRINTABLE_CHAR);
-        cells.append(cell);
-    }
-
-    return cells;
-}
-
-QVector<QHexRenderer::AsciiCell>
-QHexRenderer::buildAsciiCellsUnicode(const QByteArray &rawline, int unitSize,
-                                     bool littleEndian, bool useBom) const {
-    QVector<AsciiCell> cells;
-    cells.reserve(rawline.size());
-
+    ret.reserve(rawline.size());
+    using Encoding = QStringConverter::Encoding;
+    TextCodec codec(encoding);
+    const bool detectBom = m_stringEncoding == Encoding::Utf16 ||
+                           m_stringEncoding == Encoding::Utf32;
+    const int unit =
+        encoding == Encoding::Utf16LE || encoding == Encoding::Utf16BE   ? 2
+        : encoding == Encoding::Utf32LE || encoding == Encoding::Utf32BE ? 4
+                                                                         : 1;
     for (int i = 0; i < rawline.size();) {
+        const auto c = codec.decode(rawline, i, i);
         AsciiCell cell;
         cell.start = i;
-        cell.length = qMin(qsizetype(unitSize), rawline.size() - i);
-        cell.text = QString(HEX_UNPRINTABLE_CHAR);
-
-        // Keep BOMs as placeholder cells; decoding uses the requested byte
-        // order.
-        bool isBom = false;
-        if (useBom && cell.length == unitSize) {
-            if (unitSize == 2) {
-                const auto marker = readUInt16(rawline, i, true);
-                isBom = marker == 0xFEFF || marker == 0xFFFE;
-            } else {
-                const auto marker = readUInt32(rawline, i, true);
-                isBom = marker == 0x0000FEFFU || marker == 0xFFFE0000U;
-            }
-        }
-
-        if (!isBom) {
-            int length = 0;
-            char32_t codepoint = 0;
-            const bool decoded = unitSize == 2
-                                     ? decodeUtf16At(rawline, i, littleEndian,
-                                                     &length, &codepoint)
-                                     : decodeUtf32At(rawline, i, littleEndian,
-                                                     &length, &codepoint);
-            if (decoded) {
-                cell.length = length;
-                if (codepoint >= 0x20 && codepoint != 0x7F) {
-                    cell.text = QString::fromUcs4(&codepoint, 1);
-                }
-                if (cell.text.isEmpty()) {
-                    cell.text = QString(HEX_UNPRINTABLE_CHAR);
-                    cell.length = unitSize;
-                }
-            }
-        }
-
-        cells.append(cell);
+        // Hex keeps malformed fixed-width units together within the byte row.
+        cell.length =
+            c.valid ? c.length : qMin<qsizetype>(unit, rawline.size() - i);
+        const bool bom = detectBom && (c.value == 0xfeff || c.value == 0xfffe);
+        cell.text = c.valid && !bom && c.value >= 0x20 && c.value != 0x7f
+                        ? QString(QChar::fromUcs4(c.value))
+                        : QString(HEX_UNPRINTABLE_CHAR);
+        ret.append(cell);
         i += cell.length;
     }
 
-    return cells;
-}
-
-QVector<QHexRenderer::AsciiCell>
-QHexRenderer::buildAsciiCellsUtf8(const QByteArray &rawline) const {
-    QVector<AsciiCell> cells;
-    cells.reserve(rawline.size());
-
-    for (int i = 0; i < rawline.size();) {
-        int length = 0;
-        char32_t codepoint = 0;
-
-        if (decodeUtf8At(rawline, i, &length, &codepoint)) {
-            AsciiCell cell;
-            cell.start = i;
-            cell.length = length;
-            if (length == 1 && codepoint < 0x80 &&
-                !std::isprint(static_cast<unsigned char>(codepoint))) {
-                cell.text = QString(HEX_UNPRINTABLE_CHAR);
-            } else {
-                cell.text = QString::fromUcs4(&codepoint, 1);
-            }
-            if (cell.text.isEmpty()) {
-                cell.text = QString(HEX_UNPRINTABLE_CHAR);
-                cell.length = 1;
-            }
-
-            cells.append(cell);
-            i += cell.length;
-            continue;
-        }
-
-        AsciiCell cell;
-        cell.start = i;
-        cell.length = 1;
-        cell.text = QString(HEX_UNPRINTABLE_CHAR);
-        cells.append(cell);
-        ++i;
-    }
-
-    return cells;
-}
-
-bool QHexRenderer::decodeUtf8At(const QByteArray &rawline, int index,
-                                int *length, char32_t *codepoint) {
-    if (index < 0 || index >= rawline.size()) {
-        return false;
-    }
-
-    const uchar lead = static_cast<uchar>(rawline.at(index));
-    if (lead < 0x80) {
-        *length = 1;
-        *codepoint = lead;
-        return true;
-    }
-
-    int expected = 0;
-    char32_t value = 0;
-    char32_t minValue = 0;
-
-    if ((lead & 0xE0U) == 0xC0U) {
-        expected = 2;
-        value = lead & 0x1FU;
-        minValue = 0x80;
-    } else if ((lead & 0xF0U) == 0xE0U) {
-        expected = 3;
-        value = lead & 0x0FU;
-        minValue = 0x800;
-    } else if ((lead & 0xF8U) == 0xF0U) {
-        expected = 4;
-        value = lead & 0x07U;
-        minValue = 0x10000;
-    } else {
-        return false;
-    }
-
-    if (index + expected > rawline.size()) {
-        return false;
-    }
-
-    for (int i = 1; i < expected; ++i) {
-        const uchar next = static_cast<uchar>(rawline.at(index + i));
-        if ((next & 0xC0U) != 0x80U) {
-            return false;
-        }
-
-        value = (value << 6) | (next & 0x3FU);
-    }
-
-    if (value < minValue || value > 0x10FFFF ||
-        (value >= 0xD800 && value <= 0xDFFF)) {
-        return false;
-    }
-
-    *length = expected;
-    *codepoint = value;
-    return true;
-}
-
-quint16 QHexRenderer::readUInt16(const QByteArray &rawline, int index,
-                                 bool littleEndian) {
-    const uchar b0 = static_cast<uchar>(rawline.at(index));
-    const uchar b1 = static_cast<uchar>(rawline.at(index + 1));
-    return littleEndian ? quint16(b0 | (b1 << 8)) : quint16((b0 << 8) | b1);
-}
-
-quint32 QHexRenderer::readUInt32(const QByteArray &rawline, int index,
-                                 bool littleEndian) {
-    const uchar b0 = static_cast<uchar>(rawline.at(index));
-    const uchar b1 = static_cast<uchar>(rawline.at(index + 1));
-    const uchar b2 = static_cast<uchar>(rawline.at(index + 2));
-    const uchar b3 = static_cast<uchar>(rawline.at(index + 3));
-    if (littleEndian) {
-        return quint32(b0) | (quint32(b1) << 8) | (quint32(b2) << 16) |
-               (quint32(b3) << 24);
-    }
-    return (quint32(b0) << 24) | (quint32(b1) << 16) | (quint32(b2) << 8) |
-           quint32(b3);
-}
-
-bool QHexRenderer::decodeUtf16At(const QByteArray &rawline, int index,
-                                 bool littleEndian, int *length,
-                                 char32_t *codepoint) {
-    if (index + 1 >= rawline.size()) {
-        return false;
-    }
-
-    const quint16 first = readUInt16(rawline, index, littleEndian);
-    if (first >= 0xD800 && first <= 0xDBFF) {
-        if (index + 3 >= rawline.size()) {
-            return false;
-        }
-
-        const quint16 second = readUInt16(rawline, index + 2, littleEndian);
-        if (second < 0xDC00 || second > 0xDFFF) {
-            return false;
-        }
-
-        *length = 4;
-        *codepoint = 0x10000 + (((first - 0xD800) << 10) | (second - 0xDC00));
-        return true;
-    }
-
-    if (first >= 0xDC00 && first <= 0xDFFF) {
-        return false;
-    }
-
-    *length = 2;
-    *codepoint = first;
-    return true;
-}
-
-bool QHexRenderer::decodeUtf32At(const QByteArray &rawline, int index,
-                                 bool littleEndian, int *length,
-                                 char32_t *codepoint) {
-    if (index + 3 >= rawline.size()) {
-        return false;
-    }
-
-    const quint32 value = readUInt32(rawline, index, littleEndian);
-    if (value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) {
-        return false;
-    }
-
-    *length = 4;
-    *codepoint = value;
-    return true;
+    m_lineCaches.insert(
+        key,
+        new QPair<QByteArray, QVector<QHexRenderer::AsciiCell>>(rawline, ret));
+    return ret;
 }
 
 QRectF QHexRenderer::hexVisualRect(qreal cellWidth, qreal height,
@@ -744,10 +514,9 @@ QRectF QHexRenderer::hexNibbleRect(qreal cellWidth, qreal height, int byteIndex,
 }
 
 QVector<QHexRenderer::CellFormat>
-QHexRenderer::buildUpLineFormats(qsizetype line) const {
+QHexRenderer::buildUpLineFormats(qsizetype line, const QColor &base) const {
     const auto width = hexLineWidth();
     const auto firstByte = line * width;
-    const auto base = line % 2 ? m_bytesBackground : m_bytesAlterBackground;
     const auto opacity = metadataOpacity();
     CellFormat defaultFormat;
     defaultFormat.foreground = m_bytesColor;
@@ -1481,4 +1250,216 @@ void QHexRenderer::copyVisualState(const QHexRenderer &other) {
     m_selBackgroundColor = other.m_selBackgroundColor;
     m_borderColor = other.m_borderColor;
     m_lineCaches.setMaxCost(other.m_lineCaches.maxCost());
+}
+
+qreal QHexRenderer::textMargin() const {
+    return (getAddressWidth() + 5) * getCellWidth();
+}
+
+qreal QHexRenderer::textColumnWidth() const {
+    // Reserve space between adjacent byte labels without shrinking the glyphs.
+    return getCellWidth() * 1.15;
+}
+
+void QHexRenderer::layoutText(QSize size, qsizetype offset, bool invalidate) {
+    const auto cols =
+        qMax(1, int((size.width() - textMargin()) / textColumnWidth()));
+    const auto page = qMax(1, int(size.height() / lineHeight()));
+    auto row = m_textLayout.rowAt(offset);
+    const auto &rows = m_textLayout.rows();
+    if (invalidate || cols != m_textColumns || page != m_textPage || row < 0 ||
+        (row + page >= rows.size() &&
+         rows.last().end() < m_document->length()) ||
+        (row <= page && rows.first().offset > 0)) {
+        if (invalidate || cols != m_textColumns) {
+            m_textLayout = TextLayout();
+        }
+        m_textColumns = cols;
+        m_textPage = page;
+        m_textLayout.build(m_document,
+                           TextCodec::resolve(m_document, m_stringEncoding),
+                           offset, cols, page + 2);
+        row = m_textLayout.rowAt(offset);
+    }
+    m_firstTextRow = qBound(0, row, qMax(0, int(rows.size()) - page));
+}
+
+qsizetype QHexRenderer::textHit(const QPoint &point) const {
+    const auto &rows = m_textLayout.rows();
+    const auto index =
+        qBound(0, m_firstTextRow + int(qFloor(point.y() / lineHeight())),
+               int(rows.size()) - 1);
+    return rows.at(index).hit(
+        int((point.x() - textMargin()) / textColumnWidth()));
+}
+
+QRectF QHexRenderer::textCaret(qsizetype offset) const {
+    const auto index = m_textLayout.rowAt(offset);
+    if (index < 0) {
+        return {};
+    }
+    const auto span = m_textLayout.rows().at(index).spanAt(offset);
+    const auto unit = textColumnWidth();
+    const auto height = lineHeight();
+    return QRectF(textMargin() + span.column * unit,
+                  (index - m_firstTextRow) * height, span.columns * unit,
+                  height);
+}
+
+void QHexRenderer::renderText(QPainter *painter) {
+    painter->fillRect(painter->viewport(), m_bytesBackground);
+    const auto &rows = m_textLayout.rows();
+    const auto margin = textMargin();
+    const auto height = lineHeight();
+    const auto digits = getAddressWidth();
+    const auto unit = getCellWidth();
+    const auto divider = margin - unit;
+    const QRectF address(unit, 0, digits * unit, height);
+    const QRectF indicator(address.right(), 0, divider - address.right(),
+                           height);
+    painter->setPen(m_borderColor);
+    painter->drawLine(
+        QLineF(divider, 0, divider, painter->viewport().height()));
+    for (int i = m_firstTextRow;
+         i < rows.size() && i <= m_firstTextRow + m_textPage; ++i) {
+        const auto &row = rows.at(i);
+        painter->save();
+        painter->translate(0, (i - m_firstTextRow) * height);
+        painter->setPen(m_addressColor);
+        auto label = QStringLiteral("%1")
+                         .arg(m_document->baseAddress() + quintptr(row.offset),
+                              digits, 16, QLatin1Char('0'))
+                         .toUpper();
+        painter->drawText(address, Qt::AlignVCenter | Qt::AlignLeft, label);
+        painter->drawText(indicator, Qt::AlignCenter,
+                          row.continuation ? QStringLiteral("↪")
+                                           : QStringLiteral("-"));
+        painter->translate(margin, 0);
+        drawTextRow(painter, row);
+        painter->restore();
+    }
+    if (m_cursorenabled) {
+        auto rect = textCaret(m_cursor->position().offset());
+        if (rect.isValid()) {
+            if (m_cursor->insertionMode() == QHexCursor::InsertMode) {
+                rect.setWidth(2);
+            } else {
+                rect.setTop(rect.bottom() - 2);
+            }
+            painter->fillRect(rect, m_bytesColor);
+        }
+    }
+}
+
+namespace {
+QString controlLabel(QChar symbol) {
+    static const auto Names =
+        QStringLiteral(
+            "NUL SOH STX ETX EOT ENQ ACK BEL BS TAB LF VT FF CR SO SI "
+            "DLE DC1 DC2 DC3 DC4 NAK SYN ETB CAN EM SUB ESC FS GS RS US")
+            .split(QLatin1Char(' '));
+    if (symbol.unicode() >= 0x80 && symbol.unicode() <= 0x9f) {
+        static const auto C1Names =
+            QStringLiteral(
+                "PAD HOP BPH NBH IND NEL SSA ESA HTS HTJ VTS PLD PLU RI SS2 "
+                "SS3 "
+                "DCS PU1 PU2 STS CCH MW SPA EPA SOS SGC SCI CSI ST OSC PM APC")
+                .split(QLatin1Char(' '));
+        return C1Names.at(symbol.unicode() - 0x80);
+    }
+    if (symbol.unicode() == 0x2421) {
+        return QStringLiteral("DEL");
+    }
+    const auto index = symbol.unicode() - 0x2400;
+    if (index < 0 || index >= Names.size()) {
+        return {};
+    }
+    return Names.at(index);
+}
+} // namespace
+
+void QHexRenderer::drawTextRow(QPainter *painter, const TextLayout::Row &row) {
+    const auto width = hexLineWidth();
+    const auto unit = textColumnWidth();
+    const auto height = lineHeight();
+    QVector<CellFormat> formats;
+    QVector<QRectF> rects;
+
+    struct TextPart {
+        QString text;
+        TextLayout::Marker marker;
+    };
+
+    QVector<TextPart> parts;
+    qsizetype cachedLine = -1;
+    QVector<CellFormat> lineFormats;
+    for (const auto &cell : row.cells) {
+        // CRLF is one editing unit but its two visible controls may carry
+        // different metadata.
+        const bool pair = cell.newline && cell.text.size() == 2;
+        const int count = cell.split ? cell.length : pair ? 2 : 1;
+        for (int i = 0; i < count; ++i) {
+            const auto offset = cell.offset + i * (cell.length / count);
+            const auto line = offset / width;
+            if (line != cachedLine) {
+                lineFormats = buildUpLineFormats(line, m_bytesBackground);
+                cachedLine = line;
+            }
+            formats.append(lineFormats.at(offset % width));
+            const int span = cell.columns / count;
+            rects.append(QRectF((cell.column + i * span) * unit, 0, span * unit,
+                                height));
+            auto text = cell.split ? QStringLiteral(".")
+                        : pair     ? QString(cell.text.at(i))
+                                   : cell.text;
+            if (cell.marker == TextLayout::Marker::Control) {
+                text = controlLabel(text.front());
+            }
+            parts.append(TextPart{text, cell.marker});
+        }
+    }
+    drawBackgrounds(painter, formats, [&rects](int i) { return rects.at(i); });
+    drawUnderLine(painter, formats, [&rects](qreal first, qreal last) {
+        return qMakePair(rects.at(int(first)).left(),
+                         rects.at(int(last)).right());
+    });
+    const bool dark = m_bytesBackground.lightnessF() < 0.5;
+    const QColor markerBackground = dark ? Qt::white : Qt::black;
+    CellFormat controlFormat;
+    controlFormat.foreground = dark ? Qt::black : Qt::white;
+    GlyphRenderer::Batch batch(painter);
+    for (int i = 0; i < formats.size(); ++i) {
+        const auto &part = parts.at(i);
+        const auto &rect = rects.at(i);
+        if (part.marker == TextLayout::Marker::None) {
+            drawText(painter, rect, part.text, formats.at(i), &batch);
+            continue;
+        }
+        batch.flush();
+        painter->save();
+        // Leave selection and metadata visible around the inverted label.
+        const bool control = part.marker == TextLayout::Marker::Control;
+        const auto gap = unit * 0.16 + (control ? 0 : 0.5);
+        const auto box =
+            rect.adjusted(gap, height * 0.18, -gap, -height * 0.18);
+        const auto &markerFormat = control ? controlFormat : formats.at(i);
+        if (control) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(markerBackground);
+        } else {
+            painter->setPen(QPen(markerFormat.foreground, 1));
+            painter->setBrush(Qt::NoBrush);
+        }
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->drawRoundedRect(box, 1.5, 1.5);
+        painter->translate(box.center());
+        painter->scale(part.text.size() == 2 ? 0.69 : 0.51, 0.72);
+        const auto left = -unit * part.text.size() / 2;
+        for (int j = 0; j < part.text.size(); ++j) {
+            const QRectF letter(left + j * unit, -height / 2, unit, height);
+            drawText(painter, letter, QString(part.text.at(j)), markerFormat);
+        }
+        painter->restore();
+    }
+    batch.flush();
 }

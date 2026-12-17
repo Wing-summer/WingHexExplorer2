@@ -36,9 +36,11 @@
 
 #include "glyphrenderer.h"
 #include "qhexdocument.h"
+#include "textlayout.h"
 
 class QHexRenderer : public QObject {
     Q_OBJECT
+    friend class QHexView;
 
 public:
     enum class Areas { HeaderArea, AddressArea, HexArea, AsciiArea, ExtraArea };
@@ -124,6 +126,7 @@ public:
     void setCacheLineCount(qsizetype count);
 
 signals:
+    void sigOnInputContextChanged();
     void sigOnLayoutChanged();
     void sigOnRepaintRequested();
 
@@ -171,7 +174,14 @@ protected:
                                   QVector<CellFormat> &formats) const;
 
 private:
-    friend class QHexView;
+    qreal textMargin() const;
+    qreal textColumnWidth() const;
+    void layoutText(QSize size, qsizetype offset, bool invalidate);
+    void renderText(QPainter *painter);
+    void drawTextRow(QPainter *painter, const TextLayout::Row &row);
+    qsizetype textHit(const QPoint &point) const;
+    QRectF textCaret(qsizetype offset) const;
+
     void copyVisualState(const QHexRenderer &other);
     enum class SelectionStyle { None, Selected, Overlap, Removed };
 
@@ -209,34 +219,16 @@ private:
 private:
     QVector<AsciiCell> buildAsciiCells(qsizetype line,
                                        const QByteArray &rawline) const;
-    QVector<AsciiCell> buildAsciiCellsLatin1(const QByteArray &rawline) const;
-    QVector<AsciiCell> buildAsciiCellsUtf8(const QByteArray &rawline) const;
-    QVector<AsciiCell> buildAsciiCellsUnicode(const QByteArray &rawline,
-                                              int unitSize, bool littleEndian,
-                                              bool useBom) const;
     CellFormat cellFormat(const QColor &base, const QHexMetadataItem &meta,
                           qreal opacity) const;
 
-    QVector<CellFormat> buildUpLineFormats(qsizetype line) const;
+    QVector<CellFormat> buildUpLineFormats(qsizetype line,
+                                           const QColor &base) const;
 
 private:
     bool asciiCellNeedsByteFallback(qsizetype line, const AsciiCell &cell,
                                     const QVector<CellFormat> &formats) const;
     bool hasBookmark(qsizetype line, int column) const;
-
-private:
-    static bool decodeUtf8At(const QByteArray &rawline, int index, int *length,
-                             char32_t *codepoint);
-    static bool decodeUtf16At(const QByteArray &rawline, int index,
-                              bool littleEndian, int *length,
-                              char32_t *codepoint);
-    static bool decodeUtf32At(const QByteArray &rawline, int index,
-                              bool littleEndian, int *length,
-                              char32_t *codepoint);
-    static quint16 readUInt16(const QByteArray &rawline, int index,
-                              bool littleEndian);
-    static quint32 readUInt32(const QByteArray &rawline, int index,
-                              bool littleEndian);
 
 private:
     QRectF byteRectAt(qreal cellWidth, qreal height, int byteIndex) const;
@@ -260,7 +252,7 @@ private:
 
     // caches
     GlyphRenderer m_glyphRenderer;
-    mutable QCache<qsizetype,
+    mutable QCache<QPair<qsizetype, QStringConverter::Encoding>,
                    QPair<QByteArray, QVector<QHexRenderer::AsciiCell>>>
         m_lineCaches{30};
 
@@ -283,6 +275,11 @@ private:
     QColor m_selectionColor = Qt::white;
     QColor m_selBackgroundColor = Qt::blue;
     QColor m_borderColor = Qt::white;
+
+    TextLayout m_textLayout;
+    int m_firstTextRow = 0;
+    int m_textPage = 1;
+    int m_textColumns = 1;
 };
 
 #endif // QHEXRENDERER_H

@@ -38,24 +38,24 @@
 <context>
     <name>AppManager</name>
     <message>
-        <location filename="../../src/class/application/appmanager.cpp" line="+148"/>
-        <location line="+23"/>
+        <location filename="../../src/class/application/appmanager.cpp" line="+126"/>
+        <location line="+21"/>
         <source>Error</source>
         <translation>錯誤</translation>
     </message>
     <message>
-        <location line="-22"/>
-        <location line="+23"/>
+        <location line="-20"/>
+        <location line="+21"/>
         <source>Could not open the following file. Check that it exists and that you have permission to read it:</source>
         <translation>打開檔出現錯誤（由於許可權不足），如下為打開錯誤的檔：</translation>
     </message>
     <message>
-        <location line="-16"/>
+        <location line="-14"/>
         <source>Opening files</source>
         <translation>打開檔</translation>
     </message>
     <message>
-        <location line="+90"/>
+        <location line="+84"/>
         <location line="+16"/>
         <source>This file is already open</source>
         <translation>檔已被打開</translation>
@@ -72,7 +72,7 @@
 <context>
     <name>BackgroundScriptOutput</name>
     <message>
-        <location filename="../../src/control/console/backgroundscriptoutput.cpp" line="+127"/>
+        <location filename="../../src/control/console/backgroundscriptoutput.cpp" line="+125"/>
         <location line="+11"/>
         <source>Background scripts</source>
         <translation>背景指令碼</translation>
@@ -178,12 +178,12 @@
         <translation>【資訊】</translation>
     </message>
     <message>
-        <location line="+19"/>
+        <location line="+20"/>
         <source>Enter a value for %1:</source>
         <translation>為 %1 輸入一個值：</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="-2"/>
         <source>Input request</source>
         <translation>輸入請求</translation>
     </message>
@@ -212,7 +212,7 @@
 <context>
     <name>CheckSumDialog</name>
     <message>
-        <location filename="../../src/dialog/checksumdialog.cpp" line="+37"/>
+        <location filename="../../src/dialog/checksumdialog.cpp" line="+36"/>
         <source>Select checksums to calculate</source>
         <translation>選擇校驗和</translation>
     </message>
@@ -227,7 +227,7 @@
         <translation>取消勾選全部</translation>
     </message>
     <message>
-        <location line="+36"/>
+        <location line="+35"/>
         <source>Checksum</source>
         <translation>校驗和</translation>
     </message>
@@ -248,7 +248,7 @@
 <context>
     <name>CodeEdit</name>
     <message>
-        <location filename="../../src/control/editor/codeedit.cpp" line="+359"/>
+        <location filename="../../src/control/editor/codeedit.cpp" line="+337"/>
         <source>Copy</source>
         <translation>複製</translation>
     </message>
@@ -278,7 +278,7 @@
         <translation>跳轉</translation>
     </message>
     <message>
-        <location line="-326"/>
+        <location line="-308"/>
         <source>Go to definition</source>
         <translation>跳轉至定義</translation>
     </message>
@@ -293,7 +293,7 @@
         <translation>重新命名符號</translation>
     </message>
     <message>
-        <location line="+328"/>
+        <location line="+310"/>
         <source>Toggle comment</source>
         <translation>注釋/取消注釋</translation>
     </message>
@@ -329,7 +329,7 @@
         <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-size:12pt; font-weight:700;&quot;&gt;哎呀！程式崩潰了。請將下麵的資訊發送給開發者尋求幫助：&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/crashreport.cpp" line="+59"/>
+        <location filename="../../src/dialog/crashreport.cpp" line="+54"/>
         <source>Copy to clipboard</source>
         <translation>數據已拷貝到粘貼板</translation>
     </message>
@@ -355,7 +355,7 @@
 <context>
     <name>DiffDialog</name>
     <message>
-        <location filename="../../src/dialog/diffdialog.cpp" line="+75"/>
+        <location filename="../../src/dialog/diffdialog.cpp" line="+76"/>
         <source>File size limit exceeded</source>
         <translation>超過檔案大小限制</translation>
     </message>
@@ -398,7 +398,7 @@
         <translation>比較</translation>
     </message>
     <message>
-        <location line="+730"/>
+        <location line="+731"/>
         <source>Sources closed — choose left and right documents</source>
         <translation>來源已關閉，請選擇左右兩側的文件</translation>
     </message>
@@ -450,7 +450,7 @@
         <translation>已取消 — 部分結果</translation>
     </message>
     <message>
-        <location line="-769"/>
+        <location line="-770"/>
         <source>Comparison</source>
         <translation>比較</translation>
     </message>
@@ -487,12 +487,12 @@
     <message>
         <location line="+2"/>
         <location line="+191"/>
-        <location line="+604"/>
+        <location line="+605"/>
         <source>Differences</source>
         <translation>差異</translation>
     </message>
     <message>
-        <location line="-794"/>
+        <location line="-795"/>
         <source>First</source>
         <translation>首處</translation>
     </message>
@@ -573,7 +573,7 @@
         <translation>比較進度</translation>
     </message>
     <message>
-        <location line="+478"/>
+        <location line="+479"/>
         <source>Complete — files are identical</source>
         <translation>比較完成，檔案內容相同</translation>
     </message>
@@ -609,7 +609,7 @@
     </message>
     <message>
         <location filename="../../src/class/application/standalonemodes.cpp" line="+49"/>
-        <location filename="../../src/dialog/diffdialog.cpp" line="-751"/>
+        <location filename="../../src/dialog/diffdialog.cpp" line="-752"/>
         <source>Settings</source>
         <translation>設定</translation>
     </message>
@@ -641,19 +641,19 @@
     <message>
         <location line="+7"/>
         <location line="+44"/>
-        <location line="+394"/>
+        <location line="+395"/>
         <source>Right document</source>
         <translation>右側文件</translation>
     </message>
     <message>
-        <location line="-437"/>
+        <location line="-438"/>
         <location line="+43"/>
-        <location line="+395"/>
+        <location line="+396"/>
         <source>Left document</source>
         <translation>左側文件</translation>
     </message>
     <message>
-        <location line="-431"/>
+        <location line="-432"/>
         <source>Open</source>
         <translation>開啟</translation>
     </message>
@@ -673,7 +673,7 @@
         <translation>關閉此側文件</translation>
     </message>
     <message>
-        <location line="+150"/>
+        <location line="+151"/>
         <source>Open file</source>
         <translation>開啟檔案</translation>
     </message>
@@ -957,7 +957,7 @@
     <message>
         <location line="+69"/>
         <source>Show decoded text</source>
-        <translation>顯示/隱藏解碼文本</translation>
+        <translation>顯示解碼文字</translation>
     </message>
     <message>
         <location filename="../../src/settings/editorsettingdialog.cpp" line="+81"/>
@@ -1051,12 +1051,12 @@
 <context>
     <name>EncodingDialog</name>
     <message>
-        <location filename="../../src/dialog/encodingdialog.cpp" line="+36"/>
+        <location filename="../../src/dialog/encodingdialog.cpp" line="+35"/>
         <source>Select text encoding</source>
         <translation>請選擇文字編碼</translation>
     </message>
     <message>
-        <location line="+23"/>
+        <location line="+22"/>
         <source>Encoding</source>
         <translation>編碼</translation>
     </message>
@@ -1064,7 +1064,7 @@
 <context>
     <name>FileInfoDialog</name>
     <message>
-        <location filename="../../src/dialog/fileinfodialog.cpp" line="+117"/>
+        <location filename="../../src/dialog/fileinfodialog.cpp" line="+114"/>
         <source>This file has not been saved yet.</source>
         <translation>新建檔，暫無資訊！</translation>
     </message>
@@ -1108,12 +1108,12 @@
         <translation>檔大小</translation>
     </message>
     <message>
-        <location line="-100"/>
+        <location line="-98"/>
         <source>Workspace plugin data cleanup complete</source>
         <translation>清理工作區插件數據完成</translation>
     </message>
     <message>
-        <location line="+67"/>
+        <location line="+65"/>
         <source>MIME type</source>
         <translation>MIME 類型</translation>
     </message>
@@ -1169,12 +1169,12 @@
         <translation>版本</translation>
     </message>
     <message>
-        <location line="-126"/>
+        <location line="-124"/>
         <source>Workspace plugin data cleanup</source>
         <translation>清理工作區插件數據</translation>
     </message>
     <message>
-        <location line="+20"/>
+        <location line="+18"/>
         <source>File information</source>
         <translation>檔資訊</translation>
     </message>
@@ -1182,7 +1182,7 @@
 <context>
     <name>FindDialog</name>
     <message>
-        <location filename="../../src/dialog/finddialog.cpp" line="+37"/>
+        <location filename="../../src/dialog/finddialog.cpp" line="+36"/>
         <source>Mode</source>
         <translation>模式</translation>
     </message>
@@ -1217,7 +1217,7 @@
         <translation>選取範圍</translation>
     </message>
     <message>
-        <location line="+29"/>
+        <location line="+28"/>
         <source>Find</source>
         <translation>查找</translation>
     </message>
@@ -1418,7 +1418,7 @@
         <translation>選擇刪除專案</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/historydeldialog.cpp" line="+111"/>
+        <location filename="../../src/dialog/historydeldialog.cpp" line="+99"/>
         <source>File path</source>
         <translation>檔案路徑</translation>
     </message>
@@ -1551,12 +1551,12 @@
 <context>
     <name>InspectQtLogHelper</name>
     <message>
-        <location filename="../../src/class/application/inspectqtloghelper.cpp" line="+84"/>
+        <location filename="../../src/class/application/inspectqtloghelper.cpp" line="+87"/>
         <source>Clear</source>
         <translation>清空</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="-11"/>
         <source>Inspect</source>
         <translation>監視</translation>
     </message>
@@ -1564,13 +1564,12 @@
 <context>
     <name>LanguageSelectDialog</name>
     <message>
-        <location filename="../../src/dialog/common/languageselectdialog.cpp" line="+43"/>
-        <location line="+25"/>
+        <location filename="../../src/dialog/common/languageselectdialog.cpp" line="+65"/>
         <source>Select language</source>
         <translation>選擇語言</translation>
     </message>
     <message>
-        <location line="-20"/>
+        <location line="-19"/>
         <source>Search by language name or locale code</source>
         <translation>搜尋語言名稱或地區代碼</translation>
     </message>
@@ -1596,7 +1595,7 @@
 <context>
     <name>Logger</name>
     <message>
-        <location filename="../../src/class/application/logger.cpp" line="+92"/>
+        <location filename="../../src/class/application/logger.cpp" line="+84"/>
         <source>[Trace]</source>
         <translation>【跟蹤】</translation>
     </message>
@@ -1621,7 +1620,7 @@
         <translation>【錯誤】</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+14"/>
         <source>Critical</source>
         <translation>崩潰</translation>
     </message>
@@ -1729,34 +1728,34 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../../src/dialog/mainwindow.cpp" line="+4894"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="+4981"/>
         <source>Luau plugin definition loading failed. See the Qt log for details.</source>
         <translation>Luau 外掛定義載入失敗，請查看 Qt 日誌瞭解詳情。</translation>
     </message>
     <message>
-        <location line="-4305"/>
+        <location line="-4386"/>
         <source>File</source>
         <translation>檔</translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+1089"/>
+        <location line="+1092"/>
         <source>View</source>
         <translation>視圖</translation>
     </message>
     <message>
-        <location line="-1073"/>
+        <location line="-1076"/>
         <source>About</source>
         <translation>關於</translation>
     </message>
     <message>
         <location filename="../../src/dialog/mainwindow.ui" line="+14"/>
-        <location filename="../../src/dialog/mainwindow.cpp" line="+3327"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="+3393"/>
         <source>WingHexExplorer</source>
         <translation>羽雲十六進制瀏覽器2</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/mainwindow.cpp" line="-3717"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="-3781"/>
         <source>Position</source>
         <translation>位置</translation>
     </message>
@@ -1766,7 +1765,7 @@
         <translation>選取範圍</translation>
     </message>
     <message>
-        <location line="+362"/>
+        <location line="+360"/>
         <source>Edit</source>
         <translation>編輯</translation>
     </message>
@@ -1777,24 +1776,24 @@
     </message>
     <message>
         <location line="+5"/>
-        <location line="+1086"/>
-        <location line="+143"/>
+        <location line="+1089"/>
+        <location line="+154"/>
         <source>Plugin</source>
         <translation>插件</translation>
     </message>
     <message>
-        <location line="-1225"/>
+        <location line="-1239"/>
         <source>Settings</source>
         <translation>設置</translation>
     </message>
     <message>
         <location line="+202"/>
-        <location line="+1083"/>
+        <location line="+1096"/>
         <source>Log</source>
         <translation>日誌</translation>
     </message>
     <message>
-        <location line="-1005"/>
+        <location line="-1018"/>
         <source>Export search results</source>
         <translation>導出搜索結果</translation>
     </message>
@@ -1813,23 +1812,23 @@
     <message>
         <location line="-142"/>
         <location line="+84"/>
-        <location line="+80"/>
-        <location line="+82"/>
+        <location line="+81"/>
+        <location line="+84"/>
         <location line="+436"/>
         <source>Copy</source>
         <translation>複製</translation>
     </message>
     <message>
-        <location line="-589"/>
-        <location line="+81"/>
+        <location line="-592"/>
+        <location line="+84"/>
         <location line="+82"/>
-        <location line="+1374"/>
-        <location line="+273"/>
+        <location line="+1421"/>
+        <location line="+293"/>
         <source>Copy to clipboard</source>
         <translation>數據已拷貝到粘貼板</translation>
     </message>
     <message>
-        <location line="-1710"/>
+        <location line="-1777"/>
         <source>Little-endian</source>
         <translation>小端</translation>
     </message>
@@ -1864,32 +1863,31 @@
     <message>
         <location line="-395"/>
         <location line="+386"/>
-        <location line="+1261"/>
-        <location line="+8"/>
+        <location line="+1325"/>
         <source>Bookmark</source>
         <translation>書簽</translation>
     </message>
     <message>
-        <location line="-1948"/>
-        <location line="+422"/>
-        <location line="+3205"/>
-        <location line="+5"/>
+        <location line="-2007"/>
+        <location line="+425"/>
+        <location line="+3272"/>
+        <location line="+35"/>
         <source>Decoded text</source>
         <translation>解碼文字</translation>
     </message>
     <message>
-        <location line="-3185"/>
+        <location line="-3282"/>
         <source>Script console</source>
         <translation>腳本控制臺</translation>
     </message>
     <message>
         <location line="+75"/>
-        <location line="+390"/>
+        <location line="+401"/>
         <source>Basic</source>
         <translation>基礎</translation>
     </message>
     <message>
-        <location line="-389"/>
+        <location line="-400"/>
         <source>New</source>
         <translation>新建</translation>
     </message>
@@ -1941,13 +1939,13 @@
     </message>
     <message>
         <location line="+12"/>
-        <location line="+376"/>
+        <location line="+387"/>
         <location line="+17"/>
         <source>General</source>
         <translation>基本</translation>
     </message>
     <message>
-        <location line="-390"/>
+        <location line="-401"/>
         <source>Undo</source>
         <translation>撤銷</translation>
     </message>
@@ -1992,13 +1990,13 @@
         <translation>跳轉</translation>
     </message>
     <message>
-        <location line="-662"/>
-        <location line="+870"/>
+        <location line="-665"/>
+        <location line="+868"/>
         <source>Encoding</source>
         <translation>編碼</translation>
     </message>
     <message>
-        <location line="-194"/>
+        <location line="-189"/>
         <source>File information</source>
         <translation>檔資訊</translation>
     </message>
@@ -2025,12 +2023,12 @@
     </message>
     <message>
         <location line="+4"/>
-        <location line="+1194"/>
+        <location line="+1261"/>
         <source>Fill</source>
         <translation>填充</translation>
     </message>
     <message>
-        <location line="-1190"/>
+        <location line="-1257"/>
         <source>Fill with zeros</source>
         <translation>填充零</translation>
     </message>
@@ -2069,17 +2067,17 @@
         <translation>縮放</translation>
     </message>
     <message>
-        <location line="+3129"/>
+        <location line="+3207"/>
         <source>Restoring layout...</source>
         <translation>恢復 Dock 佈局</translation>
     </message>
     <message>
-        <location line="-4177"/>
+        <location line="-4259"/>
         <source>Startup complete</source>
         <translation>啟動完畢</translation>
     </message>
     <message>
-        <location line="+843"/>
+        <location line="+847"/>
         <source>No extensions</source>
         <translation>無擴展</translation>
     </message>
@@ -2090,12 +2088,12 @@
         <translation>導出結果</translation>
     </message>
     <message>
-        <location line="+3125"/>
+        <location line="+3189"/>
         <source>There is nothing to save</source>
         <translation>沒有保存的數據</translation>
     </message>
     <message>
-        <location line="-2942"/>
+        <location line="-3006"/>
         <source>Open device</source>
         <translation>開啟裝置</translation>
     </message>
@@ -2135,40 +2133,40 @@
         <translation>檔狀態</translation>
     </message>
     <message>
-        <location line="-1394"/>
-        <location line="+1398"/>
+        <location line="-1395"/>
+        <location line="+1399"/>
         <source>Saved</source>
         <translation>是否保存</translation>
     </message>
     <message>
-        <location line="+2219"/>
+        <location line="+2283"/>
         <source>Read-only</source>
         <translation>唯讀</translation>
     </message>
     <message>
-        <location line="-3598"/>
-        <location line="+1388"/>
+        <location line="-3663"/>
+        <location line="+1389"/>
         <source>Editing lock</source>
         <translation>編輯鎖定</translation>
     </message>
     <message>
-        <location line="+1404"/>
+        <location line="+1470"/>
         <source>Could not lock editing</source>
         <translation>鎖定編輯失敗</translation>
     </message>
     <message>
-        <location line="-2781"/>
-        <location line="+1381"/>
+        <location line="-2848"/>
+        <location line="+1382"/>
         <source>File resizing</source>
         <translation>檔案大小調整</translation>
     </message>
     <message>
-        <location line="-1178"/>
+        <location line="-1179"/>
         <source>The script engine failed to start and will be automatically disabled.</source>
         <translation>腳本引擎啟動失敗，將自動禁用該功能。</translation>
     </message>
     <message>
-        <location line="+524"/>
+        <location line="+525"/>
         <source>Unsigned hexadecimal</source>
         <translation>無符號 Hex</translation>
     </message>
@@ -2183,7 +2181,7 @@
         <translation>後臺腳本輸出</translation>
     </message>
     <message>
-        <location line="+1737"/>
+        <location line="+1803"/>
         <source>Could not lock the file size</source>
         <translation>鎖定檔大小失敗</translation>
     </message>
@@ -2193,12 +2191,12 @@
         <translation>無法解鎖檔案大小</translation>
     </message>
     <message>
-        <location line="+552"/>
+        <location line="+547"/>
         <source>%1 Close anyway?</source>
         <translation>%1 仍要關閉嗎？</translation>
     </message>
     <message>
-        <location line="-1959"/>
+        <location line="-2020"/>
         <source>Window</source>
         <translation>窗體</translation>
     </message>
@@ -2218,12 +2216,12 @@
         <translation>編輯器佈局</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+14"/>
         <source>Set base address</source>
         <translation>設置基址</translation>
     </message>
     <message>
-        <location line="+929"/>
+        <location line="+984"/>
         <source>Base address</source>
         <translation>基址</translation>
     </message>
@@ -2243,7 +2241,7 @@
         <translation>非法基址輸入</translation>
     </message>
     <message>
-        <location line="-938"/>
+        <location line="-995"/>
         <source>Show address column</source>
         <translation>顯示位址欄</translation>
     </message>
@@ -2254,11 +2252,21 @@
     </message>
     <message>
         <location line="+9"/>
-        <source>Show decoded text</source>
-        <translation>顯示/隱藏解碼字串</translation>
+        <source>Text column</source>
+        <translation>解碼欄</translation>
     </message>
     <message>
-        <location line="+11"/>
+        <location line="+8"/>
+        <source>Show or hide decoded text</source>
+        <translation>顯示或隱藏解碼文字</translation>
+    </message>
+    <message>
+        <location line="-40"/>
+        <source>Text mode</source>
+        <translation>文字模式</translation>
+    </message>
+    <message>
+        <location line="+44"/>
         <source>Layout</source>
         <translation>佈局</translation>
     </message>
@@ -2279,21 +2287,21 @@
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1436"/>
-        <location line="+8"/>
+        <location line="+1487"/>
+        <location line="+7"/>
         <source>Save layout</source>
         <translation>保存佈局</translation>
     </message>
     <message>
-        <location line="-2404"/>
-        <location line="+1093"/>
-        <location line="+1403"/>
+        <location line="-2468"/>
+        <location line="+1106"/>
+        <location line="+1454"/>
         <source>Export logs</source>
         <translation>導出日誌</translation>
     </message>
     <message>
-        <location line="-2493"/>
-        <location line="+1092"/>
+        <location line="-2557"/>
+        <location line="+1105"/>
         <source>Clear logs</source>
         <translation>清空日誌</translation>
     </message>
@@ -2303,7 +2311,7 @@
         <translation>監視 Qt</translation>
     </message>
     <message>
-        <location line="-123"/>
+        <location line="-122"/>
         <source>Script editor</source>
         <translation>腳本編輯器</translation>
     </message>
@@ -2313,7 +2321,7 @@
         <translation>腳本倉庫</translation>
     </message>
     <message>
-        <location line="+85"/>
+        <location line="+84"/>
         <source>Plugin settings</source>
         <translation>插件設置</translation>
     </message>
@@ -2343,7 +2351,7 @@
         <translation>網頁 Wiki</translation>
     </message>
     <message>
-        <location line="-518"/>
+        <location line="-528"/>
         <source>Console script object</source>
         <translation>控制臺腳本對象</translation>
     </message>
@@ -2353,7 +2361,7 @@
         <translation>撤銷堆疊</translation>
     </message>
     <message>
-        <location line="+510"/>
+        <location line="+520"/>
         <source>About Qt</source>
         <translation>關於 QT</translation>
     </message>
@@ -2363,54 +2371,54 @@
         <translation>設置頁 ID 為空，嘗試使用名稱作為 ID</translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+18"/>
         <source>Duplicate ID names on the settings page have been ignored during loading.</source>
         <translation>設置頁重複的 ID 名稱，已忽略加載</translation>
     </message>
     <message>
-        <location line="+99"/>
+        <location line="+98"/>
         <source>Plugin %1 contains a duplicate ID (%2) that is already registered by plugin %3</source>
         <translation>插件 %1 包含重複 ID (%2)，該 ID 已被插件 %3 註冊</translation>
     </message>
     <message>
-        <location line="+251"/>
-        <location line="+91"/>
-        <location line="+1159"/>
+        <location line="+285"/>
+        <location line="+93"/>
+        <location line="+1173"/>
         <location line="+95"/>
-        <location line="+360"/>
-        <location line="+398"/>
+        <location line="+362"/>
+        <location line="+400"/>
         <location line="+12"/>
-        <location line="+252"/>
+        <location line="+267"/>
         <location line="+4"/>
         <location line="+4"/>
         <location line="+4"/>
         <location line="+4"/>
-        <location line="+4"/>
-        <location line="+9"/>
+        <location line="+3"/>
+        <location line="+8"/>
         <location line="+5"/>
         <source>Error</source>
         <translation>錯誤</translation>
     </message>
     <message>
-        <location line="-25"/>
-        <location line="+376"/>
+        <location line="-23"/>
+        <location line="+375"/>
         <source>The file does not exist.</source>
         <translation>檔不存在！</translation>
     </message>
     <message>
-        <location line="-648"/>
+        <location line="-662"/>
         <location line="+12"/>
-        <location line="+256"/>
+        <location line="+271"/>
         <source>You do not have permission to access this file.</source>
         <translation>因檔許可權無法繼續！</translation>
     </message>
     <message>
-        <location line="+25"/>
+        <location line="+23"/>
         <source>An unknown error occurred.</source>
         <translation>未知錯誤</translation>
     </message>
     <message>
-        <location line="-3483"/>
+        <location line="-3561"/>
         <source>Custom header</source>
         <translation>自定義表頭</translation>
     </message>
@@ -2420,12 +2428,12 @@
         <translation>請選擇字節序列。</translation>
     </message>
     <message>
-        <location line="+483"/>
+        <location line="+494"/>
         <source>Remove layout</source>
         <translation>刪除佈局</translation>
     </message>
     <message>
-        <location line="+399"/>
+        <location line="+433"/>
         <source>Workspace files (*.wingpro)</source>
         <translation>專案檔 (*.wingpro)</translation>
     </message>
@@ -2440,49 +2448,49 @@
         <translation>檔重新加載失敗！</translation>
     </message>
     <message>
-        <location line="+139"/>
-        <location line="+755"/>
-        <location line="+1240"/>
-        <location line="+651"/>
+        <location line="+140"/>
+        <location line="+775"/>
+        <location line="+1238"/>
+        <location line="+665"/>
         <source>Please select the file save location</source>
         <translation>請選擇保存檔路徑</translation>
     </message>
     <message>
-        <location line="-2560"/>
-        <location line="+273"/>
+        <location line="-2591"/>
+        <location line="+293"/>
         <source>Paste failed. Please check permissions or content length</source>
         <translation>粘貼失敗，請注意許可權或者內容長度</translation>
     </message>
     <message>
-        <location line="-244"/>
+        <location line="-264"/>
         <source>Cloning has reached its limit and cannot proceed further!</source>
         <translation>克隆已到上限，無法繼續操作！</translation>
     </message>
     <message>
         <location line="+44"/>
-        <location line="+64"/>
+        <location line="+84"/>
         <source>A search is already running</source>
         <translation>查找任務繁忙，請勿重複查找</translation>
     </message>
     <message>
-        <location line="-55"/>
+        <location line="-75"/>
         <source>The search volume has reached its limit. Results may be incomplete. We recommend searching by segment</source>
         <translation>搜索數量已到達上限，結果可能不全，建議請按區段搜索</translation>
     </message>
     <message>
-        <location line="-822"/>
-        <location line="+958"/>
+        <location line="-857"/>
+        <location line="+1013"/>
         <source>Bytes per line</source>
         <translation>十六進制行寬</translation>
     </message>
     <message>
-        <location line="-505"/>
-        <location line="+1205"/>
+        <location line="-528"/>
+        <location line="+1223"/>
         <source>Choose files to open</source>
         <translation>請選擇要開啟的檔案</translation>
     </message>
     <message>
-        <location line="-1204"/>
+        <location line="-1221"/>
         <source>Open files</source>
         <translation>開啟檔案</translation>
     </message>
@@ -2503,19 +2511,19 @@
     </message>
     <message>
         <location line="+78"/>
-        <location line="+789"/>
-        <location line="+188"/>
-        <location line="+1051"/>
+        <location line="+810"/>
+        <location line="+183"/>
+        <location line="+1054"/>
         <source>Choose an export location</source>
         <translation>請選擇匯出位置</translation>
     </message>
     <message>
-        <location line="-1688"/>
+        <location line="-1685"/>
         <source>Select an item:</source>
         <translation>請選擇</translation>
     </message>
     <message>
-        <location line="+549"/>
+        <location line="+543"/>
         <source>Save failed for duplicated layout identifier</source>
         <translation>保存失敗，重複的佈局標識符</translation>
     </message>
@@ -2550,23 +2558,23 @@
         <translation>日誌檔 (*.log)</translation>
     </message>
     <message>
-        <location line="+61"/>
+        <location line="+63"/>
         <source>Open file</source>
         <translation>開啟檔案</translation>
     </message>
     <message>
-        <location line="+127"/>
-        <location line="+1132"/>
+        <location line="+125"/>
+        <location line="+1151"/>
         <source>Review unsaved changes</source>
         <translation>請處理未儲存的變更</translation>
     </message>
     <message>
-        <location line="-1014"/>
+        <location line="-1033"/>
         <source>This edit page has been cloned for editing. Closing it will also close the associated pages. Are you sure to proceed?</source>
         <translation>該編輯頁已被克隆編輯，如果關閉，相關聯的頁也會被關閉，你確認繼續嗎？</translation>
     </message>
     <message>
-        <location line="+555"/>
+        <location line="+557"/>
         <source>Choose a workspace location</source>
         <translation>請選擇工作區儲存位置</translation>
     </message>
@@ -2586,7 +2594,7 @@
         <translation>正在轉換為工作區...</translation>
     </message>
     <message>
-        <location line="+446"/>
+        <location line="+463"/>
         <source>Save changes to the modified files and workspaces?</source>
         <translation>正在關閉未保存的檔或工作區，你確定保存嗎？</translation>
     </message>
@@ -2597,18 +2605,18 @@
     </message>
     <message>
         <location line="+4"/>
-        <location line="+387"/>
+        <location line="+386"/>
         <source>No devices found.</source>
         <translation>找不到設備</translation>
     </message>
     <message>
-        <location line="-1503"/>
-        <location line="+1137"/>
+        <location line="-1521"/>
+        <location line="+1155"/>
         <source>Too many files are open.</source>
         <translation>打開的檔過多，無法繼續操作！</translation>
     </message>
     <message>
-        <location line="+84"/>
+        <location line="+83"/>
         <source>The editing views are not in the same area. Restoring the layout will disrupt the current simultaneous editing view arrangement. After restoration, they will be merged. Confirm to proceed?</source>
         <translation>編輯視圖不在同一區域，恢復佈局會破壞現有的同時可見編輯視圖的佈局，恢復後會合並，確認繼續？</translation>
     </message>
@@ -2618,40 +2626,40 @@
         <translation>腳本仍在運行，你確定要退出嗎？</translation>
     </message>
     <message>
-        <location line="-402"/>
+        <location line="-415"/>
         <source>File saved</source>
         <translation>保存成功</translation>
     </message>
     <message>
-        <location line="+230"/>
-        <location line="+370"/>
+        <location line="+245"/>
+        <location line="+369"/>
         <source>Could not save the workspace.</source>
         <translation>保存工作區錯誤！</translation>
     </message>
     <message>
-        <location line="-1428"/>
+        <location line="-1446"/>
         <source>Warning</source>
         <translation>警告</translation>
     </message>
     <message>
-        <location line="-3230"/>
-        <location line="+1812"/>
-        <location line="+1783"/>
+        <location line="-3292"/>
+        <location line="+1858"/>
+        <location line="+1801"/>
         <source>Opening...</source>
         <translation>打開檔中...</translation>
     </message>
     <message>
-        <location line="-1759"/>
+        <location line="-1777"/>
         <source>Reloading...</source>
         <translation>重載檔中...</translation>
     </message>
     <message>
-        <location line="+1967"/>
+        <location line="+1985"/>
         <source>Saving...</source>
         <translation>保存中...</translation>
     </message>
     <message>
-        <location line="-1909"/>
+        <location line="-1927"/>
         <source>Please save the newly created file first</source>
         <translation>請首先保存新建的檔</translation>
     </message>
@@ -2672,7 +2680,7 @@
         <translation>轉化為工作區成功</translation>
     </message>
     <message>
-        <location line="+2715"/>
+        <location line="+2749"/>
         <source>No file path was selected.</source>
         <translation>未選擇檔案路徑。</translation>
     </message>
@@ -2699,28 +2707,28 @@
         <translation>保存失敗！</translation>
     </message>
     <message>
-        <location line="-868"/>
-        <location line="+182"/>
+        <location line="-884"/>
+        <location line="+184"/>
         <source>Exporting...</source>
         <translation>導出中...</translation>
     </message>
     <message>
-        <location line="-2035"/>
+        <location line="-2055"/>
         <source>Please select the export file path</source>
         <translation>請選擇導出檔路徑</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+11"/>
         <source>Export complete.</source>
         <translation>導出成功！</translation>
     </message>
     <message>
-        <location line="+820"/>
+        <location line="+840"/>
         <source>Export failed</source>
         <translation>導出失敗</translation>
     </message>
     <message>
-        <location line="-792"/>
+        <location line="-811"/>
         <source>Saving selection...</source>
         <translation>保存選中位元組中...</translation>
     </message>
@@ -2736,29 +2744,29 @@
     </message>
     <message>
         <location line="+30"/>
-        <location line="+273"/>
+        <location line="+293"/>
         <source>Data cut to clipboard</source>
         <translation>數據已剪切到粘貼板</translation>
     </message>
     <message>
-        <location line="-269"/>
-        <location line="+273"/>
+        <location line="-289"/>
+        <location line="+293"/>
         <source>Could not cut data to the clipboard because it exceeds the size limit</source>
         <translation>由於保持大小限制，數據剪切到粘貼板失敗</translation>
     </message>
     <message>
-        <location line="-255"/>
-        <location line="+273"/>
+        <location line="-275"/>
+        <location line="+293"/>
         <source>Could not copy data to the clipboard because it exceeds the size limit</source>
         <translation>由於保持大小限制，數據拷貝到複製板失敗</translation>
     </message>
     <message>
-        <location line="-572"/>
+        <location line="-595"/>
         <source>Finding...</source>
         <translation>查找中...</translation>
     </message>
     <message>
-        <location line="-1952"/>
+        <location line="-1997"/>
         <source>Initializing interface</source>
         <translation>初始化介面</translation>
     </message>
@@ -2808,7 +2816,7 @@
         <translation>啟動腳本服務</translation>
     </message>
     <message>
-        <location line="+53"/>
+        <location line="+50"/>
         <source>Initializing plugin widgets</source>
         <translation>啟動插件組件</translation>
     </message>
@@ -2823,7 +2831,7 @@
         <translation>啟動即將完成</translation>
     </message>
     <message>
-        <location line="+844"/>
+        <location line="+848"/>
         <source>Open a file for editing</source>
         <translation>開啟檔案進行編輯</translation>
     </message>
@@ -2863,7 +2871,7 @@
         <translation>存取</translation>
     </message>
     <message>
-        <location line="+196"/>
+        <location line="+207"/>
         <source>Application</source>
         <translation>應用設定</translation>
     </message>
@@ -2873,28 +2881,28 @@
         <translation>設定 Hex 編輯、指令稿、外掛和外觀</translation>
     </message>
     <message>
-        <location line="+123"/>
+        <location line="+124"/>
         <source>Application settings</source>
         <translation>應用設定</translation>
     </message>
     <message>
-        <location filename="../../src/class/application/uiservices.cpp" line="+53"/>
+        <location filename="../../src/class/application/uiservices.cpp" line="+67"/>
         <source>Scripting environment</source>
         <translation>指令碼環境</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/mainwindow.cpp" line="+354"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="+388"/>
         <source>Export failed.</source>
         <translation>匯出失敗。</translation>
     </message>
     <message>
         <location line="+22"/>
-        <location line="+2643"/>
+        <location line="+2675"/>
         <source>Choose a save location</source>
         <translation>請選擇儲存位置</translation>
     </message>
     <message>
-        <location line="-2541"/>
+        <location line="-2572"/>
         <source>Deletion failed</source>
         <translation>刪除失敗</translation>
     </message>
@@ -2914,7 +2922,7 @@
         <translation>無法讀取搜尋來源。</translation>
     </message>
     <message>
-        <location line="+74"/>
+        <location line="+94"/>
         <source>Calculating checksums...</source>
         <translation>正在計算校驗和...</translation>
     </message>
@@ -2939,13 +2947,12 @@
         <translation>超出書簽數量上限限制</translation>
     </message>
     <message>
-        <location line="+11"/>
-        <location line="+8"/>
+        <location line="+9"/>
         <source>Please enter your comment:</source>
         <translation>請輸入批註：</translation>
     </message>
     <message>
-        <location line="+34"/>
+        <location line="+43"/>
         <location line="+10"/>
         <source>Bookmark deleted successfully</source>
         <translation>刪除書簽成功</translation>
@@ -3012,12 +3019,12 @@
         <translation>導出搜索結果成功</translation>
     </message>
     <message>
-        <location line="-1067"/>
+        <location line="-1089"/>
         <source>[%1|%2] The editor view widget has an unexpected creator</source>
         <translation>[%1|%2] 編輯器檢視元件的建立者與預期不符</translation>
     </message>
     <message>
-        <location line="+1720"/>
+        <location line="+1740"/>
         <source>The copy limit has been reached</source>
         <translation>已達複製大小限制</translation>
     </message>
@@ -3032,7 +3039,7 @@
         <translation>可讀寫</translation>
     </message>
     <message>
-        <location line="+237"/>
+        <location line="+236"/>
         <source>File fingerprint match failed. Please verify whether the file you opened has been modified externally.</source>
         <translation>檔指紋匹配失敗，請確認你打開的檔內容是否被外部修改。</translation>
     </message>
@@ -3042,12 +3049,12 @@
         <translation>已達解碼大小限制</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+35"/>
         <source>Initializing script editor</source>
         <translation>構建腳本編輯器</translation>
     </message>
     <message>
-        <location line="+112"/>
+        <location line="+111"/>
         <location line="+372"/>
         <source>Unsupported file format</source>
         <translation>非法檔格式</translation>
@@ -3058,7 +3065,7 @@
         <translation>檔案已儲存。</translation>
     </message>
     <message>
-        <location line="-1857"/>
+        <location line="-1875"/>
         <source>Layout saving...</source>
         <translation>佈局保存中...</translation>
     </message>
@@ -3068,7 +3075,7 @@
         <translation>請輸入</translation>
     </message>
     <message>
-        <location line="+101"/>
+        <location line="+102"/>
         <source>Exporting logs...</source>
         <translation>日誌導出中...</translation>
     </message>
@@ -3088,7 +3095,7 @@
         <translation>清空日誌成功</translation>
     </message>
     <message>
-        <location line="+127"/>
+        <location line="+126"/>
         <source>You are using the latest version.</source>
         <translation>當前軟體為最新版本</translation>
     </message>
@@ -3102,17 +3109,17 @@ Details: %1</source>
 詳細資訊：%1</translation>
     </message>
     <message>
-        <location line="-1315"/>
+        <location line="-1332"/>
         <source>Checking for updates...</source>
         <translation>檢查更新中......</translation>
     </message>
     <message>
-        <location line="+1859"/>
+        <location line="+1878"/>
         <source>Could not open the following file. Check that it exists and that you have permission to read it:</source>
         <translation>打開檔出現錯誤（由於許可權不足），如下為打開錯誤的檔：</translation>
     </message>
     <message>
-        <location line="-2487"/>
+        <location line="-2550"/>
         <source>Compare</source>
         <translation>比較</translation>
     </message>
@@ -3148,7 +3155,7 @@ Details: %1</source>
 <context>
     <name>MetaDialog</name>
     <message>
-        <location filename="../../src/dialog/metadialog.cpp" line="+37"/>
+        <location filename="../../src/dialog/metadialog.cpp" line="+36"/>
         <source>Foreground</source>
         <translation>前景色</translation>
     </message>
@@ -3163,7 +3170,7 @@ Details: %1</source>
         <translation>批註</translation>
     </message>
     <message>
-        <location line="+29"/>
+        <location line="+28"/>
         <source>Annotation</source>
         <translation>標註</translation>
     </message>
@@ -3176,12 +3183,12 @@ Details: %1</source>
 <context>
     <name>MetaHeaderDialog</name>
     <message>
-        <location filename="../../src/dialog/metaheaderdialog.cpp" line="+36"/>
+        <location filename="../../src/dialog/metaheaderdialog.cpp" line="+35"/>
         <source>Select columns to show</source>
         <translation>選擇要顯示的欄位</translation>
     </message>
     <message>
-        <location line="-8"/>
+        <location line="-7"/>
         <source>Begin</source>
         <translation>開始</translation>
     </message>
@@ -3206,7 +3213,7 @@ Details: %1</source>
         <translation>批註</translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="+29"/>
         <source>Annotation columns</source>
         <translation>標註欄位</translation>
     </message>
@@ -3215,7 +3222,7 @@ Details: %1</source>
     <name>MutiSaveDialog</name>
     <message>
         <location filename="../../src/dialog/mutisavedialog.ui" line="+14"/>
-        <location filename="../../src/dialog/mutisavedialog.cpp" line="+101"/>
+        <location filename="../../src/dialog/mutisavedialog.cpp" line="+91"/>
         <source>Save</source>
         <translation>保存</translation>
     </message>
@@ -3225,7 +3232,7 @@ Details: %1</source>
         <translation>正在關閉未保存的檔或工作區：</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/mutisavedialog.cpp" line="-47"/>
+        <location filename="../../src/dialog/mutisavedialog.cpp" line="-41"/>
         <source>Files with unsaved changes</source>
         <translation>有未儲存變更的檔案</translation>
     </message>
@@ -3235,7 +3242,7 @@ Details: %1</source>
         <translation>按 Shift+F10 開啟儲存和捨棄選單</translation>
     </message>
     <message>
-        <location line="+47"/>
+        <location line="+41"/>
         <source>Discard</source>
         <translation>丟棄</translation>
     </message>
@@ -3248,7 +3255,7 @@ Details: %1</source>
 <context>
     <name>NumShowModel</name>
     <message>
-        <location filename="../../src/model/numshowmodel.cpp" line="+78"/>
+        <location filename="../../src/model/numshowmodel.cpp" line="+110"/>
         <source>Value</source>
         <translation>值</translation>
     </message>
@@ -3374,7 +3381,7 @@ Details: %1</source>
         <translation>不顯示啟動窗體</translation>
     </message>
     <message>
-        <location filename="../../src/settings/othersettingsdialog.cpp" line="+114"/>
+        <location filename="../../src/settings/othersettingsdialog.cpp" line="+107"/>
         <source>Other</source>
         <translation>其他</translation>
     </message>
@@ -3425,7 +3432,7 @@ Details: %1</source>
         <translation>正在收集專案檔案...</translation>
     </message>
     <message>
-        <location line="+34"/>
+        <location line="+33"/>
         <source>Luau bundle (*%1)</source>
         <translation>Luau 指令碼包 (*%1)</translation>
     </message>
@@ -3440,7 +3447,7 @@ Details: %1</source>
         <translation>PEM 私鑰 (*.pem);;所有檔案 (*)</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+9"/>
         <source>Scripts %1 · Resources %2</source>
         <translation>指令碼 %1 · 資源 %2</translation>
     </message>
@@ -3464,7 +3471,7 @@ Details: %1</source>
     </message>
     <message>
         <location line="+21"/>
-        <location filename="../../src/settings/pluginsettingdialog.cpp" line="+280"/>
+        <location filename="../../src/settings/pluginsettingdialog.cpp" line="+267"/>
         <source>Plugin information</source>
         <translation>插件資訊</translation>
     </message>
@@ -3501,7 +3508,7 @@ Details: %1</source>
         <translation>證書</translation>
     </message>
     <message>
-        <location filename="../../src/settings/pluginsettingdialog.cpp" line="+68"/>
+        <location filename="../../src/settings/pluginsettingdialog.cpp" line="+76"/>
         <source>Plugin</source>
         <translation>插件</translation>
     </message>
@@ -3600,12 +3607,12 @@ Details: %1</source>
 <context>
     <name>PluginSystem</name>
     <message>
-        <location filename="../../src/class/plugin/pluginsystem.cpp" line="+3195"/>
+        <location filename="../../src/class/plugin/pluginsystem.cpp" line="+3119"/>
         <source>Program shutdown canceled:</source>
         <translation>程式關閉被取消：</translation>
     </message>
     <message>
-        <location line="-755"/>
+        <location line="-756"/>
         <location line="+4"/>
         <source>Script registration failed [%1]: %2</source>
         <translation>指令碼註冊失敗 [%1]：%2</translation>
@@ -3616,17 +3623,17 @@ Details: %1</source>
         <translation>指令碼註冊失敗 [%1]</translation>
     </message>
     <message>
-        <location line="+812"/>
+        <location line="+814"/>
         <source>A development plugin is already loaded or the project type is invalid.</source>
         <translation>已有開發外掛載入，或專案類型無效。</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+9"/>
         <source>The current settings or policy block this development plugin.</source>
         <translation>目前的設定或原則禁止載入此外掛開發專案。</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+8"/>
         <source>Invalid plugin metadata or a plugin with this ID is already loaded.</source>
         <translation>外掛中繼資料無效，或相同 ID 的外掛已載入。</translation>
     </message>
@@ -3641,7 +3648,7 @@ Details: %1</source>
         <translation>無法建立暫存外掛程式設定。</translation>
     </message>
     <message>
-        <location line="+44"/>
+        <location line="+43"/>
         <source>Could not initialize development plugin.</source>
         <translation>無法初始化開發外掛。</translation>
     </message>
@@ -3656,13 +3663,13 @@ Details: %1</source>
         <translation>請先讓除錯工具繼續執行。</translation>
     </message>
     <message>
-        <location line="+311"/>
-        <location line="+71"/>
+        <location line="+313"/>
+        <location line="+74"/>
         <source>Could not load the plugin: invalid plugin name.</source>
         <translation>插件加載失敗：非法插件名稱！</translation>
     </message>
     <message>
-        <location line="-48"/>
+        <location line="-51"/>
         <source>Could not initialize the plugin.</source>
         <translation>插件加載失敗：初始化插件失敗！</translation>
     </message>
@@ -3682,7 +3689,7 @@ Details: %1</source>
         <translation>註冊插件對象中......</translation>
     </message>
     <message>
-        <location line="+43"/>
+        <location line="+46"/>
         <source>Device extension plugin author:</source>
         <translation>設備拓展插件作者：</translation>
     </message>
@@ -3702,7 +3709,7 @@ Details: %1</source>
         <translation>選擇檔</translation>
     </message>
     <message>
-        <location line="+143"/>
+        <location line="+158"/>
         <source>Certificate bypass requires interactive confirmation</source>
         <translation>略過憑證驗證需要互動確認</translation>
     </message>
@@ -3712,17 +3719,18 @@ Details: %1</source>
         <translation>忽略證書驗證存在嚴重風險，確認繼續嗎？</translation>
     </message>
     <message>
-        <location line="+29"/>
+        <location line="+8"/>
         <source>Plugins loaded!</source>
         <translation>加載插件完畢！</translation>
     </message>
     <message>
-        <location line="-568"/>
+        <location line="-503"/>
         <source>Native plugin [%1] requires restart: %2</source>
         <translation>原生插件 [%1] 需要重新啟動：%2</translation>
     </message>
     <message>
         <location filename="../../src/class/plugin/pluginloader.cpp" line="+252"/>
+        <location filename="../../src/class/plugin/pluginsystem.cpp" line="+257"/>
         <source>Plugin [%1] initialization failed: %2</source>
         <translation>插件 [%1] 初始化失敗：%2</translation>
     </message>
@@ -3731,11 +3739,10 @@ Details: %1</source>
     <name>ProjectDialog</name>
     <message>
         <location filename="../../src/dialog/scriptprojectwidgets.ui" line="+14"/>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+173"/>
-        <location line="+17"/>
-        <location line="+17"/>
-        <location line="+12"/>
-        <location line="+141"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+180"/>
+        <location line="+16"/>
+        <location line="+11"/>
+        <location line="+300"/>
         <source>Project properties</source>
         <translation>專案屬性</translation>
     </message>
@@ -3783,7 +3790,7 @@ Details: %1</source>
         <translation>入口指令碼</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-29"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-30"/>
         <source>Luau source (*.luau *.lua)</source>
         <translation>Luau 原始碼 (*.luau *.lua)</translation>
     </message>
@@ -3796,7 +3803,7 @@ Details: %1</source>
         <translation>圖示資源</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-207"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-339"/>
         <location line="+3"/>
         <source>All files (*)</source>
         <translation>所有檔案 (*)</translation>
@@ -3845,7 +3852,7 @@ Details: %1</source>
         <translation>資源</translation>
     </message>
     <message>
-        <location line="+167"/>
+        <location line="+228"/>
         <source>Build</source>
         <translation>建置</translation>
     </message>
@@ -3878,7 +3885,7 @@ Details: %1</source>
     </message>
     <message>
         <location line="+4"/>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+158"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+288"/>
         <source>None</source>
         <translation>無</translation>
     </message>
@@ -3915,7 +3922,7 @@ Details: %1</source>
         <translation>證書指紋</translation>
     </message>
     <message>
-        <location line="-309"/>
+        <location line="-370"/>
         <location line="+167"/>
         <source>Add...</source>
         <translation>新增...</translation>
@@ -3923,16 +3930,17 @@ Details: %1</source>
     <message>
         <location line="-160"/>
         <location line="+167"/>
+        <location line="+68"/>
         <source>Remove</source>
         <translation>移除</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+77"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+80"/>
         <source>Choose a file or directory inside the project.</source>
         <translation>請選擇專案內的檔案或目錄。</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="-277"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="-345"/>
         <source>Script</source>
         <translation>指令碼</translation>
     </message>
@@ -3955,7 +3963,7 @@ Details: %1</source>
     <message>
         <location line="+252"/>
         <location line="+10"/>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-33"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-35"/>
         <source>Resource directories</source>
         <translation>資源目錄</translation>
     </message>
@@ -3967,7 +3975,7 @@ Details: %1</source>
         <translation>顯式指令碼</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-139"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="-294"/>
         <source>Project ID and name are required.</source>
         <translation>必須填寫專案識別符號和名稱。</translation>
     </message>
@@ -3977,17 +3985,17 @@ Details: %1</source>
         <translation>搜尋專案指令碼</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+64"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+218"/>
         <source>Show project scripts</source>
         <translation>顯示專案指令碼</translation>
     </message>
     <message>
-        <location line="-35"/>
+        <location line="-191"/>
         <source>Choose an entry script inside the project.</source>
         <translation>請選擇專案內的進入點指令碼。</translation>
     </message>
     <message>
-        <location line="-145"/>
+        <location line="-118"/>
         <source>Path does not exist</source>
         <translation>路徑不存在</translation>
     </message>
@@ -3997,43 +4005,43 @@ Details: %1</source>
         <translation>上次修改時間：%1</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="468"/>
-        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="474"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="+240"/>
+        <location line="+6"/>
         <source>Dependencies</source>
         <translation>相依性</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="481"/>
+        <location line="+7"/>
         <source>Plugin ID</source>
         <translation>外掛 ID</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="486"/>
+        <location line="+5"/>
         <source>Minimum version</source>
         <translation>最低版本</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="494"/>
+        <location line="+8"/>
         <source>Leave the minimum version blank to accept any version</source>
         <translation>最低版本留空表示接受任何版本</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="506"/>
+        <location line="+12"/>
         <source>Add dependency</source>
         <translation>新增相依項目</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.ui" line="679"/>
+        <location line="+173"/>
         <source>Fix the highlighted dependency fields before saving</source>
         <translation>請修正標示的相依項目後再儲存</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="321"/>
+        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="+221"/>
         <source>Enter a valid plugin ID</source>
         <translation>請輸入有效的外掛 ID</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptprojectwidgets.cpp" line="322"/>
+        <location line="+1"/>
         <source>Enter a numeric version such as 1.2.0</source>
         <translation>請輸入數字版本，例如 1.2.0</translation>
     </message>
@@ -4041,7 +4049,7 @@ Details: %1</source>
 <context>
     <name>QApplication</name>
     <message>
-        <location filename="../../src/utilities.h" line="+443"/>
+        <location filename="../../src/utilities.h" line="+432"/>
         <source>Restart the application to apply this change</source>
         <translation>該設置需要程式重啟後生效</translation>
     </message>
@@ -4134,7 +4142,7 @@ Details: %1</source>
         <translation>跳位字元寬度</translation>
     </message>
     <message>
-        <location filename="../../src/settings/qeditconfig.cpp" line="+328"/>
+        <location filename="../../src/settings/qeditconfig.cpp" line="+301"/>
         <source>Default</source>
         <translation>默認</translation>
     </message>
@@ -4149,7 +4157,7 @@ Details: %1</source>
         <translation>空格縮進</translation>
     </message>
     <message>
-        <location line="-14"/>
+        <location line="+13"/>
         <source>Script console</source>
         <translation>指令稿主控台</translation>
     </message>
@@ -4167,7 +4175,7 @@ Details: %1</source>
 <context>
     <name>QHexView</name>
     <message>
-        <location filename="../../3rdparty/QHexView/qhexview.cpp" line="+316"/>
+        <location filename="../../3rdparty/QHexView/qhexview.cpp" line="+365"/>
         <source>Foreground:</source>
         <translation>前景色：</translation>
     </message>
@@ -4180,25 +4188,6 @@ Details: %1</source>
         <location line="+7"/>
         <source>Comment:</source>
         <translation>說明：</translation>
-    </message>
-</context>
-<context>
-    <name>QMessageBox</name>
-    <message>
-        <location filename="../../src/dialog/common/wingmessagebox.cpp" line="+33"/>
-        <source>&lt;h3&gt;About Qt&lt;/h3&gt;&lt;p&gt;This program uses Qt version %1.&lt;/p&gt;</source>
-        <translation>&lt;h3&gt;關於 Qt&lt;/h3&gt;&lt;p&gt;此程式使用 Qt 版本 %1。&lt;/p&gt;</translation>
-    </message>
-    <message>
-        <location line="+7"/>
-        <source>&lt;p&gt;Qt is a C++ toolkit for cross-platform application development.&lt;/p&gt;&lt;p&gt;Qt provides single-source portability across all major desktop operating systems. It is also available for embedded Linux and other embedded and mobile operating systems.&lt;/p&gt;&lt;p&gt;Qt is available under multiple licensing options designed to accommodate the needs of our various users.&lt;/p&gt;&lt;p&gt;Qt licensed under our commercial license agreement is appropriate for development of proprietary/commercial software where you do not want to share any source code with third parties or otherwise cannot comply with the terms of GNU (L)GPL.&lt;/p&gt;&lt;p&gt;Qt licensed under GNU (L)GPL is appropriate for the development of Qt&amp;nbsp;applications provided you can comply with the terms and conditions of the respective licenses.&lt;/p&gt;&lt;p&gt;Please see &lt;a href=&quot;https://%2/&quot;&gt;%2&lt;/a&gt; for an overview of Qt licensing.&lt;/p&gt;&lt;p&gt;Copyright (C) The Qt Company Ltd. and other contributors.&lt;/p&gt;&lt;p&gt;Qt and the Qt logo are trademarks of The Qt Company Ltd.&lt;/p&gt;&lt;p&gt;Qt is The Qt Company Ltd. product developed as an open source project. See &lt;a href=&quot;https://%3/&quot;&gt;%3&lt;/a&gt; for more information.&lt;/p&gt;</source>
-        <extracomment>Leave this text untranslated or include a verbatim copy of it below and note that it is the authoritative version in case of doubt.</extracomment>
-        <translation>&lt;p&gt;Qt 是用於跨平台應用程式開發的 C++ 工具組。&lt;/p&gt;&lt;p&gt;Qt 支援使用同一套原始碼開發適用於主流桌面作業系統、嵌入式 Linux 及其他嵌入式和行動作業系統的應用程式。&lt;/p&gt;&lt;p&gt;Qt 提供多種授權方式，以滿足不同使用者的需求。&lt;/p&gt;&lt;p&gt;如果您不希望向第三方公開原始碼，或無法遵守 GNU (L)GPL 條款，可以選擇 Qt 商業授權來開發專有或商業軟體。&lt;/p&gt;&lt;p&gt;如果您能夠遵守相關授權條款，可以使用 GNU (L)GPL 授權的 Qt 開發 Qt 應用程式。&lt;/p&gt;&lt;p&gt;有關 Qt 授權的資訊，請參閱 &lt;a href=&quot;https://%2/&quot;&gt;%2&lt;/a&gt;。&lt;/p&gt;&lt;p&gt;著作權所有 (C) The Qt Company Ltd. 及其他貢獻者。&lt;/p&gt;&lt;p&gt;Qt 和 Qt 標誌是 The Qt Company Ltd. 的商標。&lt;/p&gt;&lt;p&gt;Qt 是 The Qt Company Ltd. 開發的開源產品。更多資訊請參閱 &lt;a href=&quot;https://%3/&quot;&gt;%3&lt;/a&gt;。&lt;/p&gt;</translation>
-    </message>
-    <message>
-        <location line="+41"/>
-        <source>About Qt</source>
-        <translation>關於 QT</translation>
     </message>
 </context>
 <context>
@@ -4331,7 +4320,7 @@ Details: %1</source>
         <translation>出現次數</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/renamesymboldialog.cpp" line="+61"/>
+        <location filename="../../src/dialog/renamesymboldialog.cpp" line="+59"/>
         <source>Rename</source>
         <translation>重新命名</translation>
     </message>
@@ -4407,7 +4396,7 @@ Details: %1</source>
 <context>
     <name>ScriptBuild</name>
     <message>
-        <location filename="../../src/luau/scriptbuild.cpp" line="+231"/>
+        <location filename="../../src/luau/scriptbuild.cpp" line="+232"/>
         <source>Open a .wluaproj project file: %1</source>
         <translation>請開啟 .wluaproj 專案檔案：%1</translation>
     </message>
@@ -4460,12 +4449,12 @@ Details: %1</source>
     </message>
     <message>
         <location line="-6"/>
-        <location line="+382"/>
+        <location line="+391"/>
         <source>Compiler levels must be between 0 and 2.</source>
         <translation>編譯器等級必須介於 0 和 2 之間。</translation>
     </message>
     <message>
-        <location line="-359"/>
+        <location line="-368"/>
         <source>Invalid project entry or type.</source>
         <translation>專案入口或型別無效。</translation>
     </message>
@@ -4520,9 +4509,9 @@ Details: %1</source>
         <translation>路徑衝突：%1</translation>
     </message>
     <message>
-        <location line="-505"/>
+        <location line="-506"/>
         <location line="+27"/>
-        <location line="+338"/>
+        <location line="+339"/>
         <location line="+58"/>
         <location line="+74"/>
         <location line="+35"/>
@@ -4545,7 +4534,7 @@ Details: %1</source>
         <translation>%1 必須引用已宣告的資源：%2</translation>
     </message>
     <message>
-        <location line="+71"/>
+        <location line="+80"/>
         <source>Choose a separate bytecode output file.</source>
         <translation>請選擇獨立的位元組碼輸出檔案。</translation>
     </message>
@@ -4565,7 +4554,7 @@ Details: %1</source>
         <translation>編譯輸出路徑衝突：%1</translation>
     </message>
     <message>
-        <location line="-718"/>
+        <location line="-728"/>
         <location line="+10"/>
         <location line="+7"/>
         <source>Could not write bundle.</source>
@@ -4607,7 +4596,7 @@ Details: %1</source>
 <context>
     <name>ScriptBuildDialog</name>
     <message>
-        <location filename="../../src/dialog/scriptpackagedialog.cpp" line="-88"/>
+        <location filename="../../src/dialog/scriptpackagedialog.cpp" line="-87"/>
         <source>Replace the existing file?</source>
         <translation>取代現有檔案？</translation>
     </message>
@@ -4615,7 +4604,7 @@ Details: %1</source>
 <context>
     <name>ScriptEditor</name>
     <message>
-        <location filename="../../src/control/editor/scripteditor.cpp" line="+283"/>
+        <location filename="../../src/control/editor/scripteditor.cpp" line="+299"/>
         <source>Unsupported file format.</source>
         <translation>不支援此檔案格式。</translation>
     </message>
@@ -4737,43 +4726,52 @@ Details: %1</source>
 <context>
     <name>ScriptMachine</name>
     <message>
+        <location filename="../../src/luau/runtime/scriptmachine.cpp" line="+447"/>
         <source>Plugin stopped.</source>
         <translation>外掛程式已停止。</translation>
     </message>
     <message>
+        <location line="+1"/>
         <source>Plugin finished.</source>
         <translation>外掛程式執行結束。</translation>
     </message>
     <message>
+        <location line="+685"/>
         <source>Plugin loaded.</source>
         <translation>外掛程式已載入。</translation>
     </message>
     <message>
+        <location line="-24"/>
         <source>Plugin failed.</source>
         <translation>外掛程式執行失敗。</translation>
     </message>
     <message>
+        <location line="+116"/>
         <source>Debugging started.</source>
         <translation>偵錯已開始。</translation>
     </message>
     <message>
+        <location line="+0"/>
         <source>Script started.</source>
         <translation>指令碼開始執行。</translation>
     </message>
     <message>
+        <location line="+32"/>
         <source>Script stopped.</source>
         <translation>指令碼已停止。</translation>
     </message>
     <message>
+        <location line="+9"/>
         <source>Script finished.</source>
         <translation>指令碼執行結束。</translation>
     </message>
     <message>
+        <location line="-3"/>
         <source>Script failed with status %1.</source>
         <translation>指令碼執行失敗，狀態碼為 %1。</translation>
     </message>
     <message>
-        <location filename="../../src/luau/runtime/scriptmachine.cpp" line="+1057"/>
+        <location line="-129"/>
         <source>Plugin loaded for debugging. Trigger a plugin action to reach a breakpoint.</source>
         <translation>外掛已載入並進入偵錯。觸發外掛操作可命中中斷點。</translation>
     </message>
@@ -4781,7 +4779,7 @@ Details: %1</source>
 <context>
     <name>ScriptManager</name>
     <message>
-        <location filename="../../src/luau/runtime/scriptmanager.cpp" line="+90"/>
+        <location filename="../../src/luau/runtime/scriptmanager.cpp" line="+89"/>
         <source>Run script</source>
         <translation>執行指令碼</translation>
     </message>
@@ -4799,7 +4797,7 @@ Details: %1</source>
 <context>
     <name>ScriptProjectDialog</name>
     <message>
-        <location filename="../../src/dialog/scriptprojectdialog.cpp" line="+56"/>
+        <location filename="../../src/dialog/scriptprojectdialog.cpp" line="+54"/>
         <location line="+44"/>
         <source>Bundle details</source>
         <translation>指令碼包詳情</translation>
@@ -4939,7 +4937,7 @@ Details: %1</source>
         <translation>圖示</translation>
     </message>
     <message>
-        <location filename="../../src/settings/scriptrepositorypropertiesdialog.cpp" line="+81"/>
+        <location filename="../../src/settings/scriptrepositorypropertiesdialog.cpp" line="+82"/>
         <source>Change icon</source>
         <translation>更換圖示</translation>
     </message>
@@ -4959,7 +4957,7 @@ Details: %1</source>
         <translation>影像 (%1)</translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+7"/>
         <source>Choose an icon inside this repository.</source>
         <translation>請選擇此儲存庫資料夾內的圖示。</translation>
     </message>
@@ -5039,7 +5037,7 @@ Active tasks: %3</source>
 <context>
     <name>ScriptSettingDialog</name>
     <message>
-        <location filename="../../src/settings/scriptsettingdialog.cpp" line="+198"/>
+        <location filename="../../src/settings/scriptsettingdialog.cpp" line="+212"/>
         <source>Clear shared history in the main and script consoles?</source>
         <translation>清空主視窗和指令稿視窗共用的輸入歷史嗎？</translation>
     </message>
@@ -5094,7 +5092,7 @@ Active tasks: %3</source>
         <translation>腳本</translation>
     </message>
     <message>
-        <location line="-210"/>
+        <location line="-224"/>
         <source>[Empty]</source>
         <translation>[空]</translation>
     </message>
@@ -5125,7 +5123,7 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+7"/>
-        <location filename="../../src/settings/scriptsettingdialog.cpp" line="+153"/>
+        <location filename="../../src/settings/scriptsettingdialog.cpp" line="+167"/>
         <source>Clear history</source>
         <translation>清空歷史</translation>
     </message>
@@ -5148,7 +5146,7 @@ Active tasks: %3</source>
 <context>
     <name>ScriptingConsole</name>
     <message>
-        <location filename="../../src/control/console/scriptingconsole.cpp" line="+286"/>
+        <location filename="../../src/control/console/scriptingconsole.cpp" line="+282"/>
         <source>[Info]</source>
         <translation>【資訊】</translation>
     </message>
@@ -5163,7 +5161,7 @@ Active tasks: %3</source>
         <translation>【錯誤】</translation>
     </message>
     <message>
-        <location line="+118"/>
+        <location line="+100"/>
         <source>[Console]</source>
         <translation>【控制臺】</translation>
     </message>
@@ -5205,39 +5203,39 @@ Active tasks: %3</source>
 <context>
     <name>ScriptingDialog</name>
     <message>
-        <location filename="../../src/dialog/scriptingdialog.cpp" line="+2474"/>
+        <location filename="../../src/dialog/scriptingdialog.cpp" line="+2439"/>
         <source>All files (*)</source>
         <translation>所有檔案 (*)</translation>
     </message>
     <message>
-        <location line="-1184"/>
+        <location line="-1156"/>
         <source>Script editor</source>
         <translation>腳本編輯器</translation>
     </message>
     <message>
-        <location line="-970"/>
+        <location line="-958"/>
         <source>File</source>
         <translation>檔</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+349"/>
+        <location line="+337"/>
         <source>Edit</source>
         <translation>編輯</translation>
     </message>
     <message>
-        <location line="-347"/>
+        <location line="-335"/>
         <source>Debugger</source>
         <translation>調試器</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+263"/>
+        <location line="+250"/>
         <source>Settings</source>
         <translation>設置</translation>
     </message>
     <message>
-        <location line="-262"/>
+        <location line="-249"/>
         <source>About</source>
         <translation>關於</translation>
     </message>
@@ -5248,12 +5246,12 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1865"/>
+        <location line="+1825"/>
         <source>New</source>
         <translation>新建</translation>
     </message>
     <message>
-        <location line="-1861"/>
+        <location line="-1821"/>
         <source>Open</source>
         <translation>打開檔</translation>
     </message>
@@ -5264,12 +5262,12 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1803"/>
+        <location line="+1763"/>
         <source>Reload</source>
         <translation>重新加載</translation>
     </message>
     <message>
-        <location line="-1800"/>
+        <location line="-1760"/>
         <source>Exit</source>
         <translation>退出</translation>
     </message>
@@ -5312,7 +5310,7 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+1930"/>
+        <location line="+1890"/>
         <location line="+10"/>
         <location line="+33"/>
         <location line="+8"/>
@@ -5320,31 +5318,31 @@ Active tasks: %3</source>
         <translation>新建專案</translation>
     </message>
     <message>
-        <location line="-1979"/>
-        <location line="+1054"/>
-        <location line="+850"/>
+        <location line="-1939"/>
+        <location line="+1037"/>
+        <location line="+827"/>
         <source>Open project</source>
         <translation>開啟專案</translation>
     </message>
     <message>
-        <location line="-1902"/>
+        <location line="-1862"/>
         <source>Recent projects</source>
         <translation>最近的專案</translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+1394"/>
+        <location line="+1377"/>
         <source>Close project</source>
         <translation>關閉專案</translation>
     </message>
     <message>
-        <location line="-1391"/>
-        <location line="+1984"/>
+        <location line="-1374"/>
+        <location line="+1944"/>
         <source>Project properties</source>
         <translation>專案屬性</translation>
     </message>
     <message>
-        <location line="-1953"/>
+        <location line="-1913"/>
         <source>Undo</source>
         <translation>撤銷</translation>
     </message>
@@ -5360,12 +5358,12 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+5"/>
-        <location line="+405"/>
+        <location line="+393"/>
         <source>Copy</source>
         <translation>複製</translation>
     </message>
     <message>
-        <location line="-400"/>
+        <location line="-388"/>
         <source>Paste</source>
         <translation>粘貼</translation>
     </message>
@@ -5460,7 +5458,7 @@ Active tasks: %3</source>
         <translation>添加中斷點</translation>
     </message>
     <message>
-        <location line="+38"/>
+        <location line="+26"/>
         <source>Console</source>
         <translation>控制台</translation>
     </message>
@@ -5471,15 +5469,15 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+147"/>
-        <location line="+1380"/>
-        <location line="+67"/>
-        <location line="+665"/>
+        <location line="+1352"/>
+        <location line="+68"/>
+        <location line="+671"/>
         <source>Saving...</source>
         <translation>正在儲存...</translation>
     </message>
     <message>
-        <location line="-2107"/>
-        <location line="+726"/>
+        <location line="-2086"/>
+        <location line="+721"/>
         <location line="+107"/>
         <source>Review unsaved changes</source>
         <translation>請處理未儲存的變更</translation>
@@ -5530,7 +5528,7 @@ Active tasks: %3</source>
         <translation>正在開啟...</translation>
     </message>
     <message>
-        <location line="+379"/>
+        <location line="+356"/>
         <location line="+272"/>
         <source>Choose a save location</source>
         <translation>請選擇儲存位置</translation>
@@ -5576,12 +5574,12 @@ Active tasks: %3</source>
         <translation>正在儲存所有變更...</translation>
     </message>
     <message>
-        <location line="+65"/>
+        <location line="+66"/>
         <source>Could not save the current script.</source>
         <translation>無法儲存目前指令碼。</translation>
     </message>
     <message>
-        <location line="-1884"/>
+        <location line="-1857"/>
         <source>Variables</source>
         <translation>變數</translation>
     </message>
@@ -5672,15 +5670,15 @@ Active tasks: %3</source>
         <translation>指令碼引擎啟動失敗。</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="+25"/>
         <location filename="../../src/dialog/scriptingdialog.cpp" line="+115"/>
-        <location line="+830"/>
-        <location line="+415"/>
+        <location line="+825"/>
+        <location line="+392"/>
         <location line="+143"/>
         <location line="+46"/>
-        <location line="+62"/>
+        <location line="+63"/>
         <location line="+23"/>
-        <location line="+619"/>
+        <location line="+625"/>
         <source>Error</source>
         <translation>錯誤</translation>
     </message>
@@ -5692,7 +5690,7 @@ Active tasks: %3</source>
 %1</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/scriptingdialog.cpp" line="-2137"/>
+        <location filename="../../src/dialog/scriptingdialog.cpp" line="-2116"/>
         <source>Too many files are open.</source>
         <translation>打開的檔過多，無法繼續操作！</translation>
     </message>
@@ -5702,13 +5700,13 @@ Active tasks: %3</source>
         <translation>腳本保存失敗，你仍確認關閉嗎？</translation>
     </message>
     <message>
-        <location line="+660"/>
+        <location line="+655"/>
         <source>This file is already open</source>
         <translation>檔已被打開</translation>
     </message>
     <message>
         <location line="+9"/>
-        <location line="+415"/>
+        <location line="+392"/>
         <source>Invalid file format or insufficient file access permissions</source>
         <translation>非法格式檔或訪問檔許可權不足</translation>
     </message>
@@ -5723,12 +5721,12 @@ Active tasks: %3</source>
         <translation>新建的檔案名和正在調試的檔衝突</translation>
     </message>
     <message>
-        <location line="+401"/>
+        <location line="+403"/>
         <source>Build failed</source>
         <translation>建置失敗</translation>
     </message>
     <message>
-        <location line="-54"/>
+        <location line="-55"/>
         <source>Building scripts...</source>
         <translation>正在建置指令碼...</translation>
     </message>
@@ -5753,7 +5751,7 @@ Active tasks: %3</source>
         <translation>選擇建置輸出的父目錄</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+11"/>
         <source>Compile script</source>
         <translation>編譯指令碼</translation>
     </message>
@@ -5773,7 +5771,7 @@ Active tasks: %3</source>
         <translation>建置完成</translation>
     </message>
     <message>
-        <location line="+237"/>
+        <location line="+242"/>
         <location line="+10"/>
         <source>Stop plugin</source>
         <translation>停止外掛</translation>
@@ -5794,12 +5792,12 @@ Active tasks: %3</source>
         <translation>腳本運行繁忙</translation>
     </message>
     <message>
-        <location line="-1743"/>
+        <location line="-1727"/>
         <source>Debugging...</source>
         <translation>調試中...</translation>
     </message>
     <message>
-        <location line="-886"/>
+        <location line="-869"/>
         <source>Run</source>
         <translation>執行</translation>
     </message>
@@ -5809,7 +5807,7 @@ Active tasks: %3</source>
         <translation>偵錯專案或指令碼</translation>
     </message>
     <message>
-        <location line="+389"/>
+        <location line="+377"/>
         <location line="+284"/>
         <location line="+1"/>
         <source>Project files</source>
@@ -5826,7 +5824,7 @@ Active tasks: %3</source>
         <translation>專案入口：%1</translation>
     </message>
     <message>
-        <location line="+199"/>
+        <location line="+194"/>
         <source>Running...</source>
         <translation>運行中...</translation>
     </message>
@@ -5836,7 +5834,7 @@ Active tasks: %3</source>
         <translation>儲存專案檔案中的變更？</translation>
     </message>
     <message>
-        <location line="+375"/>
+        <location line="+352"/>
         <source>Line %1, column %2</source>
         <translation>行 %1, 列 %2</translation>
     </message>
@@ -5888,7 +5886,7 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="-48"/>
-        <location line="+63"/>
+        <location line="+64"/>
         <source>File saved</source>
         <translation>保存成功</translation>
     </message>
@@ -5898,7 +5896,7 @@ Active tasks: %3</source>
         <translation>保存失敗！</translation>
     </message>
     <message>
-        <location line="+206"/>
+        <location line="+207"/>
         <source>Code formatting failed</source>
         <translation>代碼格式化失敗</translation>
     </message>
@@ -5908,19 +5906,19 @@ Active tasks: %3</source>
         <translation>編輯視圖不在同一區域，恢復佈局會破壞現有的同時可見編輯視圖的佈局，恢復後會合並，確認繼續？</translation>
     </message>
     <message>
-        <location line="-1611"/>
-        <location line="+708"/>
-        <location line="+1122"/>
+        <location line="-1586"/>
+        <location line="+703"/>
+        <location line="+1106"/>
         <source>A script is still running. Exit anyway?</source>
         <translation>腳本仍在運行，你確定要退出嗎？</translation>
     </message>
     <message>
-        <location line="-1929"/>
+        <location line="-1907"/>
         <source>Save changes to the modified scripts?</source>
         <translation>你嘗試關閉程式，但仍存在未保存的腳本檔，你確定保存這些更改嗎？</translation>
     </message>
     <message>
-        <location line="-716"/>
+        <location line="-704"/>
         <source>View</source>
         <translation>視圖</translation>
     </message>
@@ -5971,7 +5969,7 @@ Active tasks: %3</source>
         <translation>刪除中斷點</translation>
     </message>
     <message>
-        <location line="+45"/>
+        <location line="+33"/>
         <source>Information</source>
         <translation>資訊</translation>
     </message>
@@ -6067,7 +6065,7 @@ Active tasks: %3</source>
 <context>
     <name>SearchReplaceWidget</name>
     <message>
-        <location filename="../../src/control/editor/searchreplacewidget.cpp" line="+45"/>
+        <location filename="../../src/control/editor/searchreplacewidget.cpp" line="+44"/>
         <source>Close</source>
         <translation>關閉</translation>
     </message>
@@ -6165,25 +6163,25 @@ Active tasks: %3</source>
     </message>
     <message>
         <location line="+47"/>
-        <location filename="../../src/dialog/settingdialog.cpp" line="+88"/>
+        <location filename="../../src/dialog/settingdialog.cpp" line="+84"/>
         <location line="+18"/>
         <source>Restore</source>
         <translation>恢復</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/settingdialog.cpp" line="-59"/>
-        <location line="+204"/>
+        <location filename="../../src/dialog/settingdialog.cpp" line="-56"/>
+        <location line="+200"/>
         <source>Unsaved changes</source>
         <translation>未保存的更改</translation>
     </message>
     <message>
-        <location line="-203"/>
-        <location line="+204"/>
+        <location line="-199"/>
+        <location line="+200"/>
         <source>Discard unsaved changes and close?</source>
         <translation>還有更改未保存，你確認要丟棄離開嗎？</translation>
     </message>
     <message>
-        <location line="-167"/>
+        <location line="-166"/>
         <source>Restore current</source>
         <translation>恢復當前默認設置</translation>
     </message>
@@ -6203,7 +6201,7 @@ Active tasks: %3</source>
         <translation>此修改不可撤銷，你確認恢復所有的默認設置嗎？</translation>
     </message>
     <message>
-        <location line="+172"/>
+        <location line="+168"/>
         <source>Restart the application to apply these changes</source>
         <translation>該選項重啟軟體生效</translation>
     </message>
@@ -6380,7 +6378,7 @@ Active tasks: %3</source>
 <context>
     <name>ThemeManager</name>
     <message>
-        <location filename="../../src/class/settings/thememanager.cpp" line="+247"/>
+        <location filename="../../src/class/settings/thememanager.cpp" line="+252"/>
         <source>System</source>
         <translation>系統預設</translation>
     </message>
@@ -6423,12 +6421,12 @@ Active tasks: %3</source>
         <translation>關閉</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/updateavailabledialog.cpp" line="+38"/>
+        <location filename="../../src/dialog/updateavailabledialog.cpp" line="+36"/>
         <source>Version %1 is available. You are using %2.</source>
         <translation>發現新版本 %1，目前版本為 %2。</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+17"/>
         <source>Unable to open the release page.</source>
         <translation>無法開啟發行頁面。</translation>
     </message>

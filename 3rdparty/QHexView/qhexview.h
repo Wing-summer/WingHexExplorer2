@@ -25,7 +25,9 @@
 #define QHEXVIEW_VERSION 3.1
 
 #include <QAbstractScrollArea>
+#include <QInputMethodEvent>
 #include <QTimer>
+#include <QVariant>
 
 #include "document/qhexdocument.h"
 #include "document/qhexrenderer.h"
@@ -57,6 +59,12 @@ class QHexView : public QAbstractScrollArea {
 public:
     explicit QHexView(QWidget *parent = nullptr);
     virtual ~QHexView();
+
+public:
+    enum class ViewMode { Hex, Text };
+    ViewMode viewMode() const;
+    void setViewMode(ViewMode mode);
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
 public:
     QSharedPointer<QHexDocument> document();
@@ -174,6 +182,7 @@ private:
     void adjustLineVisible(qsizetype line);
 
 signals:
+    void sigOnViewModeChanged(QHexView::ViewMode mode);
     void sigOnCursorLocationChanged();
     void sigOnCursorSelectionChanged();
     void sigOnCanUndoChanged(bool canUndo);
@@ -205,6 +214,7 @@ signals:
                                qsizetype begin, qsizetype end);
 
 protected:
+    void inputMethodEvent(QInputMethodEvent *event) override;
     virtual bool event(QEvent *e) override;
     virtual void keyPressEvent(QKeyEvent *e) override;
     virtual void keyReleaseEvent(QKeyEvent *e) override;
@@ -249,6 +259,26 @@ private:
     QPoint absolutePosition(const QPoint &pos) const;
 
 private:
+    bool textInputActive() const;
+    bool inputMethodEnabled() const;
+    void updateInputMethod();
+    void updateTextScroll(qsizetype offset, bool invalidate = false);
+    void scrollText(int value);
+    void scrollTextRows(int delta);
+    void moveTextCursor(qsizetype offset, bool select);
+    bool processTextKey(QKeyEvent *event);
+    void paintPreedit(QPainter *painter);
+    bool commitBytes(const QByteArray &bytes, TextCodec::Encoding encoding);
+    bool commitText(const QString &text);
+    bool editText(qsizetype start, qsizetype end, const QByteArray &bytes);
+    TextCodec::Encoding textEncoding() const;
+
+private:
+    ViewMode m_viewMode = ViewMode::Hex;
+    qsizetype m_textAnchor = -1;
+    QString m_preedit;
+    bool m_resettingInputMethod = false;
+
     bool m_viewReadOnly = false;
     QSharedPointer<QHexDocument> m_document;
     QHexCursor *m_cursor = nullptr;

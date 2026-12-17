@@ -19,6 +19,10 @@ ctest --test-dir /tmp/wing-qhexview-release --output-on-failure
 
 Covers signal rebinding, shared cursors, separated content and document-state notifications, display notifications, metadata rendering, multibyte cursor blinking, selections, line widths, clipboard operations, and undo.
 
+Text 模式测试覆盖等宽折行、字节偏移、控制字符、跨编码编辑、标注拆分绘制、输入法预编辑与提交、保持大小及撤销。使用 5 GiB 稀疏文件验证深处跳转，并使用计数设备检查读取量与光标闪烁。桌面验证时，在 Ribbon 的“编辑器布局”中切换“文本模式”，确认不同标签页的状态独立，并在 Text 模式与 Hex 解码区检查中文输入法候选窗位置。
+
+Text mode tests cover fixed-grid wrapping, byte offsets, control pictures, editing across encodings, per-byte metadata rendering, IME preedit and commit, fixed-size edits and undo. A 5 GiB sparse file exercises distant jumps. A counting device checks reads during navigation and cursor blinking. On a desktop, toggle **Text mode** in the **Editor layout** ribbon group, check independent tab states, and verify the Chinese IME candidate window position in both Text mode and the Hex decoded area.
+
 十六进制数据单元格和数值面板的解码预览共享 `GlyphRenderer`，按实际字形覆盖范围选择字体，并通过 `QGlyphRun` 直接绘制独立字符，避免自动塑形和字体回退。不能将 `QTextLayout::setRawFont()` 与 `QTextLayout::draw()` 连用；Qt 将此组合标记为未定义行为。此路径仅用于逐字符显示二进制数据，不用于整段自然语言排版。
 
 Hex data cells and decoded previews in the number inspector share `GlyphRenderer`, selecting fonts by actual glyph coverage and drawing isolated characters directly with `QGlyphRun`, without automatic shaping or font fallback. Do not combine `QTextLayout::setRawFont()` with `QTextLayout::draw()`; Qt marks that combination as undefined behavior. This path displays binary data one character at a time and does not lay out natural-language text runs.
