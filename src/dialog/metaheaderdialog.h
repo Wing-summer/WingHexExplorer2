@@ -18,11 +18,10 @@
 #ifndef METAHEADERDIALOG_H
 #define METAHEADERDIALOG_H
 
+#include <QDialog>
 #include <QListWidget>
 
-#include "framelessdialogbase.h"
-
-class MetaHeaderDialog : public FramelessDialogBase {
+class MetaHeaderDialog : public QDialog {
     Q_OBJECT
 public:
     explicit MetaHeaderDialog(const QVector<bool> &origin,

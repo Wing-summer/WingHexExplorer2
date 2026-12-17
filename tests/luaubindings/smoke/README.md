@@ -12,17 +12,17 @@ cmake --build build/Debug/registration-smoke --parallel 2
 ctest --test-dir build/Debug/registration-smoke --output-on-failure
 ```
 
-The test creates three independent VMs. Public modules register eagerly; Qt registers once through the real builtin loader after sandboxing. Registry counters reject duplicate registration. The real static cffi library is compared against the generated export report. Tests also exercise Qt enums, snake_case, dialogs, readonly binary MIME, QImage clipboard data, Frameless UI loading, FFI memory and callbacks.
+The test creates three independent VMs. Public modules register eagerly; Qt registers once through the real builtin loader after sandboxing. Registry counters reject duplicate registration. The real static cffi library is compared against the generated export report. Tests also exercise Qt enums, snake_case, dialogs, readonly binary MIME, QImage clipboard data, Qt Designer UI loading, FFI memory and callbacks.
 
-测试创建三个独立 VM：全局模块立即注册，沙箱启用后 Qt 通过真实 builtin loader 只加载一次，并检查注册计数。真实 cffi 静态库的导出与生成报告逐项比较；另验证枚举、snake_case、对话框、只读二进制 MIME、QImage、Frameless UI、FFI 内存和回调。
+测试创建三个独立 VM：全局模块立即注册，沙箱启用后 Qt 通过真实 builtin loader 只加载一次，并检查注册计数。真实 cffi 静态库的导出与生成报告逐项比较；另验证枚举、snake_case、对话框、只读二进制 MIME、QImage、Qt Designer UI、FFI 内存和回调。
 
 Dialog tests check static shortcuts, native Qt instance identity, queued signals, file filters, and progress cancellation and reset. The standalone test uses the Qt file picker. Run the host probe with `--dialogs` to check just the windows and dialogs with both title bar settings.
 
 对话框测试覆盖静态调用、Qt 实例类型、排队信号、文件过滤器以及进度取消和重置。独立测试使用 Qt 文件选择器，宿主测试加上 `--dialogs` 可单独验证窗口和对话框在系统标题栏与无边框模式下的行为。
 
-The real-host probe reuses the application's existing object files and linker command. It checks whole-line Unicode input, cancellation, coroutines, script-only Frameless construction/UI loading, and lazy object-tree expansion with the actual host settings and window library.
+The real-host probe reuses the application's existing object files and linker command. It checks whole-line Unicode input, cancellation, coroutines, Qt window construction and UI loading, and lazy object-tree expansion with the actual host settings and window library.
 
-真实宿主探针复用应用对象文件及链接命令，验证整行 Unicode 输入、取消、协程，以及实际宿主设置和窗口库下的脚本 Frameless 构造、UI 加载和对象树按需展开。
+真实宿主探针复用应用对象文件及链接命令，验证整行 Unicode 输入、取消、协程，以及实际宿主设置和窗口库下的脚本 Qt 窗口构造、UI 加载和对象树按需展开。
 
 ```sh
 cmake --build build/Debug --parallel 4

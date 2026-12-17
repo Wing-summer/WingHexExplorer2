@@ -45,7 +45,7 @@ QString detailField(const QString &label, const QString &value) {
 HistoryDelDialog::HistoryDelDialog(
     const QList<QAction *> &entries,
     const QList<RecentFileManager::RecentInfo> &history, QWidget *parent)
-    : QWidget(parent), ui(new Ui::HistoryDelDialog), m_history(history) {
+    : QDialog(parent), ui(new Ui::HistoryDelDialog), m_history(history) {
     ui->setupUi(this);
     connect(ui->lwHistory, &QListWidget::currentRowChanged, this,
             &HistoryDelDialog::showHistoryDetails);
@@ -61,27 +61,17 @@ HistoryDelDialog::HistoryDelDialog(
         ui->lwHistory->addItem(lw);
     }
 
-    m_dialog = new FramelessDialogBase(parent);
-    connect(ui->buttonBox, &QDialogButtonBox::accepted, m_dialog,
-            &QDialog::accept);
-    connect(ui->buttonBox, &QDialogButtonBox::rejected, m_dialog,
-            &QDialog::reject);
-    m_dialog->buildUpContent(this);
-    m_dialog->setWindowIcon(
-        theme.standardIcon(ThemeManager::StandardIcon::ClearHistory));
-    m_dialog->setWindowTitle(this->windowTitle());
-    m_dialog->setMinimumSize(600, 400);
+    connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(ui->buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    setWindowIcon(theme.standardIcon(ThemeManager::StandardIcon::ClearHistory));
+    setMinimumSize(600, 400);
     ui->splitter->setStretchFactor(1, 2);
     ui->splitter->setSizes({220, 380});
     ui->lwHistory->setCurrentRow(0);
-    Utilities::moveToCenter(m_dialog);
+    Utilities::moveToCenter(this);
 }
 
-HistoryDelDialog::~HistoryDelDialog() {
-    setParent(nullptr);
-    delete m_dialog;
-    delete ui;
-}
+HistoryDelDialog::~HistoryDelDialog() { delete ui; }
 
 QVector<int> HistoryDelDialog::getResult() const {
     QVector<int> ret;
@@ -94,8 +84,6 @@ QVector<int> HistoryDelDialog::getResult() const {
     }
     return ret;
 }
-
-int HistoryDelDialog::exec() { return m_dialog->exec(); }
 
 void HistoryDelDialog::showHistoryDetails(int currentRow) {
     if (currentRow < 0 || currentRow >= m_history.size()) {

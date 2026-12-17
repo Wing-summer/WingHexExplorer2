@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>RenameSymbolDialog</class>
- <widget class="QWidget" name="RenameSymbolDialog">
+ <widget class="QDialog" name="RenameSymbolDialog">
   <property name="windowTitle">
    <string>Rename symbol</string>
   </property>

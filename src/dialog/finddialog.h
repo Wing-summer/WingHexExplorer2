@@ -19,17 +19,17 @@
 #define FINDDIALOG_H
 
 #include <QComboBox>
+#include <QDialog>
 #include <QLineEdit>
 #include <QObject>
 #include <QRadioButton>
 #include <QTextEdit>
 
 #include "control/hexlineedit.h"
-#include "framelessdialogbase.h"
 
 enum class SearchDirection { None, Foreword, Backword, Selection };
 
-class FindDialog : public FramelessDialogBase {
+class FindDialog : public QDialog {
     Q_OBJECT
 public:
     struct Result {

@@ -27,7 +27,7 @@ namespace Ui {
 class TestForm;
 }
 
-class TestForm : public WingHex::WingPluginWidget {
+class TestForm : public WingHex::WingPluginDialog {
     Q_OBJECT
 
 public:

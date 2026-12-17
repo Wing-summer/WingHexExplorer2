@@ -55,7 +55,6 @@
 #include "control/toast.h"
 #include "define.h"
 #include "dialog/colorpickerdialog.h"
-#include "dialog/framelessdialogbase.h"
 #include "dialog/mainwindow.h"
 #include "generated_bindings.hpp"
 #include "luau/luauutil.h"
@@ -212,47 +211,6 @@ bool PluginSystem::raiseDockWidget(const QObject *sender, QWidget *w) {
         return true;
     }
     return false;
-}
-
-QDialog *PluginSystem::createDialog(const QObject *sender, QWidget *content) {
-    if (ApplicationMode::headless()) {
-        return {};
-    }
-
-    if (!checkThreadAff()) {
-        return nullptr;
-    }
-
-    if (content) {
-        auto d = new FramelessDialogBase;
-        d->buildUpContent(content);
-        d->setWindowTitle(content->windowTitle());
-        d->setWindowIcon(content->windowIcon());
-        return d;
-    } else {
-        return nullptr;
-    }
-}
-
-QMainWindow *PluginSystem::createMainWindow(const QObject *sender,
-                                            QWidget *content) {
-    if (ApplicationMode::headless()) {
-        return {};
-    }
-
-    if (!checkThreadAff()) {
-        return nullptr;
-    }
-
-    if (content) {
-        auto d = new FramelessMainWindow;
-        d->buildUpContent(content);
-        d->setWindowTitle(content->windowTitle());
-        d->setWindowIcon(content->windowIcon());
-        return d;
-    } else {
-        return nullptr;
-    }
 }
 
 void PluginSystem::msgAboutQt(const QObject *sender, QWidget *parent,

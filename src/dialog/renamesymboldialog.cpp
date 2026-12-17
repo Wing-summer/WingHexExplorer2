@@ -22,6 +22,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QTreeWidget>
 
@@ -32,17 +33,14 @@ RenameSymbolDialog::RenameSymbolDialog(const QString &symbolName,
                                        const QString &projectRoot,
                                        const QList<FileEntry> &files,
                                        QWidget *parent)
-    : FramelessDialogBase(parent) {
-    auto *content = new QWidget(this);
-    Ui::RenameSymbolDialog ui;
-    ui.setupUi(content);
-    content->setWindowIcon(ThemeManager::instance().standardIcon(
+    : QDialog(parent), ui(new Ui::RenameSymbolDialog) {
+    ui->setupUi(this);
+    setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Luau));
 
-    m_nameEdit = ui.name;
-    m_nameEdit->setText(symbolName);
+    ui->name->setText(symbolName);
 
-    auto *fileList = ui.files;
+    auto *fileList = ui->files;
     fileList->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     fileList->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     for (const auto &file : files) {
@@ -57,20 +55,21 @@ RenameSymbolDialog::RenameSymbolDialog(const QString &symbolName,
         item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
     }
 
-    auto *rename = ui.buttons->button(QDialogButtonBox::Ok);
+    auto *rename = ui->buttons->button(QDialogButtonBox::Ok);
     rename->setText(tr("Rename"));
     rename->setEnabled(false);
-    connect(m_nameEdit, &QLineEdit::textChanged, rename,
+    connect(ui->name, &QLineEdit::textChanged, rename,
             [rename, symbolName](const QString &name) {
                 rename->setEnabled(!name.isEmpty() && name != symbolName);
             });
-    connect(ui.buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(ui.buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(ui->buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(ui->buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
-    buildUpContent(content);
     resize(460, files.size() > 1 ? 280 : 210);
-    m_nameEdit->setFocus();
-    m_nameEdit->selectAll();
+    ui->name->setFocus();
+    ui->name->selectAll();
 }
 
-QString RenameSymbolDialog::newName() const { return m_nameEdit->text(); }
+RenameSymbolDialog::~RenameSymbolDialog() { delete ui; }
+
+QString RenameSymbolDialog::newName() const { return ui->name->text(); }

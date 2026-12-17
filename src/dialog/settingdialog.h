@@ -20,17 +20,16 @@
 
 #include <QAbstractButton>
 #include <QAnyStringView>
+#include <QDialog>
 #include <QPixmap>
 
 #include "WingPlugin/settingpage.h"
-
-#include "framelessdialogbase.h"
 
 namespace Ui {
 class SettingDialog;
 }
 
-class SettingDialog : public QWidget {
+class SettingDialog : public QDialog {
     Q_OBJECT
 
 public:
@@ -55,12 +54,10 @@ public slots:
     QByteArray saveLayout();
     void restoreLayout(const QByteArray &layout);
 
+    void reject() override;
+
 signals:
     void sigOnClosing();
-
-    // QObject interface
-public:
-    virtual bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void removePage(WingHex::SettingPage *page);
@@ -75,7 +72,6 @@ private:
 
     bool m_built = false;
     QList<WingHex::SettingPage *> m_pages;
-    FramelessDialogBase *m_dialog = nullptr;
 };
 
 #endif // SETTINGDIALOG_H

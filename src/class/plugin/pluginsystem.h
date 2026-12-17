@@ -329,8 +329,6 @@ public slots:
     QPixmap standardPixmap(const QObject *sender, WingHex::StandardIcon icon);
     QByteArray standardIconData(const QObject *sender,
                                 WingHex::StandardIcon icon);
-    QDialog *createDialog(const QObject *sender, QWidget *content);
-    QMainWindow *createMainWindow(const QObject *sender, QWidget *content);
 
 public slots:
     void msgAboutQt(const QObject *sender, QWidget *parent,

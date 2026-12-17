@@ -29,6 +29,7 @@ SplashDialog::SplashDialog(QWidget *parent)
 SplashDialog::SplashDialog(DisplayMode mode, QWidget *parent)
     : QDialog(parent), ui(new Ui::SplashDialog) {
     m_elapsed.start();
+    setWindowFlags(Qt::SplashScreen | Qt::FramelessWindowHint);
     ui->setupUi(this);
     // The application QSS is deferred while the main window is assembled.
     // Style only this subtree when feedback is actually needed.
@@ -42,7 +43,6 @@ SplashDialog::SplashDialog(DisplayMode mode, QWidget *parent)
         QStringLiteral("<html><head/><body><p><span style=\" font-size:16pt; "
                        "font-weight:600;\">%1</span></p></body></html>")
             .arg(qAppName()));
-    setWindowFlags(Qt::SplashScreen | Qt::FramelessWindowHint);
     setAttribute(Qt::WA_DeleteOnClose);
     setModal(true);
     m_showTimer.setSingleShot(true);

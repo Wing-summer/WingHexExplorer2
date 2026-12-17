@@ -19,16 +19,16 @@
 #define HISTORYDELDIALOG_H
 
 #include <QAction>
+#include <QDialog>
 #include <QList>
 
 #include "class/file/recentfilemanager.h"
-#include "framelessdialogbase.h"
 
 namespace Ui {
 class HistoryDelDialog;
 }
 
-class HistoryDelDialog : public QWidget {
+class HistoryDelDialog : public QDialog {
     Q_OBJECT
 
 public:
@@ -41,15 +41,11 @@ public:
 public:
     QVector<int> getResult() const;
 
-public slots:
-    int exec();
-
 private slots:
     void showHistoryDetails(int currentRow);
 
 private:
     Ui::HistoryDelDialog *ui;
-    FramelessDialogBase *m_dialog;
     QList<RecentFileManager::RecentInfo> m_history;
 };
 

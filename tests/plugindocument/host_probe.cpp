@@ -163,8 +163,7 @@ class PluginDocumentHostProbe {
     }
 
     static QFileDialog *activeFileDialog() {
-        auto *modal = QApplication::activeModalWidget();
-        return modal ? modal->findChild<QFileDialog *>() : nullptr;
+        return qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
     }
 
     static bool checkSaveDialog(MainWindow &window, const QString &path,
@@ -320,13 +319,6 @@ public:
                 QMetaObject::normalizedSignature(
                     "standardIconData(const QObject*,WingHex::StandardIcon)")
                     .constData()) >= 0);
-        REQUIRE(meta->indexOfSlot(QMetaObject::normalizedSignature(
-                                      "createDialog(const QObject*,QWidget*)")
-                                      .constData()) >= 0);
-        REQUIRE(
-            meta->indexOfSlot(QMetaObject::normalizedSignature(
-                                  "createMainWindow(const QObject*,QWidget*)")
-                                  .constData()) >= 0);
         REQUIRE(meta->indexOfSlot(
                     QMetaObject::normalizedSignature(
                         "msgAboutQt(const QObject*,QWidget*,const QString&)")

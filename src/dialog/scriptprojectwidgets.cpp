@@ -112,11 +112,10 @@ BundleTextBrowser::BundleTextBrowser(QWidget *parent) : QTextBrowser(parent) {}
 QVariant BundleTextBrowser::loadResource(int, const QUrl &) { return {}; }
 
 ProjectDialog::ProjectDialog(const ScriptProject &project, QWidget *parent)
-    : FramelessDialogBase(parent), ui(std::make_unique<Ui::ProjectDialog>()),
+    : QDialog(parent), ui(std::make_unique<Ui::ProjectDialog>()),
       m_project(project) {
-    auto *content = new QWidget(this);
-    ui->setupUi(content);
-    content->setWindowIcon(ThemeManager::instance().standardIcon(
+    ui->setupUi(this);
+    setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::ScriptSettings));
     ui->location->setText(QDir::toNativeSeparators(project.path));
     ui->location->setCursorPosition(0);
@@ -155,7 +154,6 @@ ProjectDialog::ProjectDialog(const ScriptProject &project, QWidget *parent)
             &ProjectDialog::accept);
     connect(ui->buttons, &QDialogButtonBox::rejected, this,
             &ProjectDialog::reject);
-    buildUpContent(content);
     resize(680, 480);
     Utilities::moveToCenter(this);
 }
@@ -212,7 +210,7 @@ void ProjectDialog::accept() {
         return;
     }
     m_project = std::move(normalized.project);
-    FramelessDialogBase::accept();
+    QDialog::accept();
 }
 
 ScriptProject ProjectDialog::project() const { return m_project; }
@@ -232,7 +230,7 @@ bool ProjectDialog::eventFilter(QObject *object, QEvent *event) {
             }
         }
     }
-    return FramelessDialogBase::eventFilter(object, event);
+    return QDialog::eventFilter(object, event);
 }
 
 void ProjectDialog::setupDependencies() {

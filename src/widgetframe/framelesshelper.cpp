@@ -17,8 +17,8 @@
 
 #include "framelesshelper.h"
 
+#include <QAbstractScrollArea>
 #include <QApplication>
-#include <QDialog>
 #include <QDockWidget>
 #include <QLabel>
 #include <QMainWindow>
@@ -33,8 +33,7 @@
 #include "control/common/eventfilter.h"
 #include "windowbutton.h"
 
-FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
-    : QObject(parent) {
+FramelessHelper::FramelessHelper(QWidget *parent) : QObject(parent) {
     Q_ASSERT(parent);
 
     auto windowAgent = new QWK::WidgetWindowAgent(parent);
@@ -65,7 +64,7 @@ FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
     closeButton->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 #endif
 
-    m_windowBar = new QWK::WindowBar();
+    m_windowBar = new QWK::WindowBar(parent);
 
 #ifndef Q_OS_MACOS
     m_windowBar->setIconButton(iconButton);
@@ -83,12 +82,10 @@ FramelessHelper::FramelessHelper(QWidget *parent, bool isDialog)
     windowAgent->setSystemButton(QWK::WindowAgentBase::Minimize, minButton);
     windowAgent->setSystemButton(QWK::WindowAgentBase::Maximize, maxButton);
     windowAgent->setSystemButton(QWK::WindowAgentBase::Close, closeButton);
-    if (isDialog) {
+    if (parent->windowType() == Qt::Dialog) {
         minButton->hide();
         maxButton->hide();
     }
-#else
-    Q_UNUSED(isDialog);
 #endif
 
     windowAgent->setHitTestVisible(m_windowBar, false);
@@ -153,21 +150,12 @@ void FramelessHelper::emulateLeaveEvent(QWidget *widget) {
     });
 }
 
-QWK::WindowBar *FramelessHelper::windowBar() const { return m_windowBar; }
-
 void FramelessHelper::initialize() {
     auto *filter = new EventFilter(QEvent::Polish, qApp);
     connect(filter, &EventFilter::sigOnEventTriggered, filter,
             [](QObject *object) {
-                auto *window = qobject_cast<QWidget *>(object);
-                if (!window || !window->isWindow()) {
-                    return;
-                }
-                // A parentless control may still be waiting to join a layout.
-                if (qobject_cast<QDialog *>(window) ||
-                    qobject_cast<QMainWindow *>(window) ||
-                    (window->layout() &&
-                     window->testAttribute(Qt::WA_WState_Created))) {
+                if (auto *window = qobject_cast<QWidget *>(object);
+                    window && window->isWindow()) {
                     install(window);
                 }
             });
@@ -177,22 +165,24 @@ void FramelessHelper::initialize() {
 void FramelessHelper::install(QWidget *window) {
     Q_ASSERT(window);
     const auto type = window->windowType();
-    if ((type != Qt::Dialog && type != Qt::Window && type != Qt::Sheet) ||
+    if ((type != Qt::Dialog && type != Qt::Window) ||
         window->windowFlags().testFlag(Qt::FramelessWindowHint) ||
         window->testAttribute(Qt::WA_DontShowOnScreen) ||
         qobject_cast<QDockWidget *>(window) ||
         window->findChild<FramelessHelper *>(Qt::FindDirectChildrenOnly)) {
         return;
     }
+    // A parentless control may still be waiting to join a layout.
+    if (type == Qt::Window && !qobject_cast<QMainWindow *>(window) &&
+        (!window->layout() || !window->testAttribute(Qt::WA_WState_Created))) {
+        return;
+    }
     if (SettingManager::instance().useNativeTitleBar()) {
         return;
     }
 
-    auto *helper =
-        new FramelessHelper(window, qobject_cast<QDialog *>(window) != nullptr);
-    auto *bar = helper->windowBar();
-    helper->m_overlay = true;
-    bar->setParent(window);
+    auto *helper = new FramelessHelper(window);
+    auto *bar = helper->m_windowBar;
     bar->setText(window->windowTitle());
     bar->ensurePolished();
     const QMargins inset(0, bar->height(), 0, 0);
@@ -205,8 +195,25 @@ void FramelessHelper::install(QWidget *window) {
                 label->setContentsMargins(label->contentsMargins() + inset);
             }
         }
+    } else if (qobject_cast<QAbstractScrollArea *>(window)) {
+        // The scroll area recalculates its frame margins when shown. Reserve
+        // space for both the viewport and its scroll bars in the frame style.
+        window->setStyleSheet(
+            window->styleSheet() +
+            QStringLiteral("\nQAbstractScrollArea:window { margin-top: %1px; }")
+                .arg(inset.top()));
     } else {
         window->setContentsMargins(window->contentsMargins() + inset);
+        // Designer forms without a layout use coordinates relative to the
+        // window.
+        if (type == Qt::Dialog && !window->layout()) {
+            for (auto *child :
+                 window->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
+                if (child != bar && !child->isWindow()) {
+                    child->move(child->x(), child->y() + inset.top());
+                }
+            }
+        }
     }
     bar->resize(window->width(), bar->height());
     bar->raise();
@@ -216,9 +223,7 @@ bool FramelessHelper::eventFilter(QObject *object, QEvent *event) {
     auto *window = static_cast<QWidget *>(object);
     switch (event->type()) {
     case QEvent::Resize:
-        if (m_overlay) {
-            m_windowBar->resize(window->width(), m_windowBar->height());
-        }
+        m_windowBar->resize(window->width(), m_windowBar->height());
         break;
     case QEvent::WindowActivate:
     case QEvent::WindowDeactivate:

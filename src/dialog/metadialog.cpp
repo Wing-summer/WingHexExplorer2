@@ -26,12 +26,11 @@
 #include "control/toast.h"
 
 MetaDialog::MetaDialog(QWidget *parent)
-    : FramelessDialogBase(parent), m_foreground(Qt::transparent),
+    : QDialog(parent), m_foreground(Qt::transparent),
       m_background(Qt::transparent) {
     Q_ASSERT(parent);
 
-    auto widget = new QWidget(this);
-    auto layout = new QVBoxLayout(widget);
+    auto layout = new QVBoxLayout(this);
 
     m_cforeground = new QCheckBox(this);
     m_cforeground->setText(tr("Foreground"));
@@ -91,7 +90,6 @@ MetaDialog::MetaDialog(QWidget *parent)
     auto s = new QShortcut(key, this);
     connect(s, &QShortcut::activated, this, &MetaDialog::on_accept);
 
-    buildUpContent(widget);
     setWindowTitle(tr("Annotation"));
     setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Metadata));

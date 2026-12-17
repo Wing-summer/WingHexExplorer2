@@ -24,7 +24,7 @@
 #include "utilities.h"
 
 LayoutDelDialog::LayoutDelDialog(const QStringList &layouts, QWidget *parent)
-    : QWidget(parent), ui(new Ui::LayoutDelDialog) {
+    : QDialog(parent), ui(new Ui::LayoutDelDialog) {
     ui->setupUi(this);
 
     for (const auto &l : layouts) {
@@ -37,15 +37,10 @@ LayoutDelDialog::LayoutDelDialog(const QStringList &layouts, QWidget *parent)
         ui->lwLayouts->addItem(lw);
     }
 
-    m_dialog = new FramelessDialogBase(parent);
-    connect(ui->buttonBox, &QDialogButtonBox::accepted, m_dialog,
-            &QDialog::accept);
-    connect(ui->buttonBox, &QDialogButtonBox::rejected, m_dialog,
-            &QDialog::reject);
-    m_dialog->buildUpContent(this);
-    m_dialog->setWindowTitle(this->windowTitle());
-    m_dialog->setMinimumSize(300, 400);
-    Utilities::moveToCenter(m_dialog);
+    connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(ui->buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    setMinimumSize(300, 400);
+    Utilities::moveToCenter(this);
 }
 
 LayoutDelDialog::~LayoutDelDialog() { delete ui; }
@@ -62,5 +57,3 @@ QStringList LayoutDelDialog::getResult() const {
     }
     return ret;
 }
-
-int LayoutDelDialog::exec() { return m_dialog->exec(); }

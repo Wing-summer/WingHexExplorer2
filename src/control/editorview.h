@@ -26,7 +26,6 @@
 #include <QByteArray>
 #include <QByteArrayList>
 #include <QColor>
-#include <QDialog>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFocusEvent>
@@ -511,9 +510,6 @@ private slots:
 
     // theme
     WingHex::AppTheme currentAppTheme(const QObject *caller);
-
-    // only for plugin UI extenstion
-    QDialog *createDialog(const QObject *caller, QWidget *content);
 
 private slots:
     void msgAboutQt(const QObject *caller, QWidget *parent = nullptr,

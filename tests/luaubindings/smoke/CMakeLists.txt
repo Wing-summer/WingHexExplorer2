@@ -17,8 +17,7 @@ foreach(component IN ITEMS Require Config Compiler Ast Bytecode VM Common Analys
   list(APPEND _luau_libraries "${LUAU_${component}}")
 endforeach()
 add_executable(WingHexRegistrationSmoke ../registration.cpp
-  "${HOST_SOURCE_DIR}/3rdparty/WingLuauQt/support/execute_luau.cpp"
-  "${HOST_SOURCE_DIR}/src/dialog/framelessmainwindow.cpp")
+  "${HOST_SOURCE_DIR}/3rdparty/WingLuauQt/support/execute_luau.cpp")
 target_compile_features(WingHexRegistrationSmoke PRIVATE cxx_std_17)
 target_compile_definitions(WingHexRegistrationSmoke PRIVATE WING_CFFI_REPORT="${BINDINGS_DIR}/lua_c_api_report.json")
 target_include_directories(WingHexRegistrationSmoke PRIVATE
@@ -123,7 +122,6 @@ if(NOT TARGET Qt6::CorePrivate)
 endif()
 find_package(OpenSSL REQUIRED)
 add_library(WingScriptSmokeSupport STATIC
-    "${HOST_SOURCE_DIR}/src/dialog/framelessdialogbase.cpp"
     "${HOST_SOURCE_DIR}/src/dialog/colorpickerdialog.cpp"
     "${HOST_SOURCE_DIR}/src/control/qcolorpicker_slider.cpp"
     "${HOST_SOURCE_DIR}/src/class/settings/thememanager.cpp"

@@ -30,18 +30,14 @@
 #include "utilities.h"
 
 MutiSaveDialog::MutiSaveDialog(QList<Entry> entries, QWidget *parent)
-    : QWidget(parent), ui(new Ui::MutiSaveDialog),
+    : QDialog(parent), ui(new Ui::MutiSaveDialog),
       m_entries(std::move(entries)) {
     ui->setupUi(this);
     setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Unsaved));
 
-    m_dialog = new FramelessDialogBase(parent);
-    m_dialog->buildUpContent(this);
-    m_dialog->setWindowTitle(windowTitle());
-    m_dialog->setMinimumSize(400, 350);
-    connect(ui->buttonBox, &QDialogButtonBox::rejected, m_dialog,
-            &QDialog::reject);
+    setMinimumSize(400, 350);
+    connect(ui->buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(ui->buttonBox->button(QDialogButtonBox::Discard),
             &QPushButton::clicked, this, &MutiSaveDialog::discardAll);
     connect(ui->buttonBox->button(QDialogButtonBox::SaveAll),
@@ -64,16 +60,10 @@ MutiSaveDialog::MutiSaveDialog(QList<Entry> entries, QWidget *parent)
     }
 
     ui->listWidget->setCurrentRow(0);
-    Utilities::moveToCenter(m_dialog);
+    Utilities::moveToCenter(this);
 }
 
-MutiSaveDialog::~MutiSaveDialog() {
-    setParent(nullptr);
-    delete m_dialog;
-    delete ui;
-}
-
-int MutiSaveDialog::exec() { return m_dialog->exec(); }
+MutiSaveDialog::~MutiSaveDialog() { delete ui; }
 
 bool MutiSaveDialog::eventFilter(QObject *watched, QEvent *event) {
     if (watched == ui->listWidget && event->type() == QEvent::KeyPress) {
@@ -87,7 +77,7 @@ bool MutiSaveDialog::eventFilter(QObject *watched, QEvent *event) {
             return true;
         }
     }
-    return QWidget::eventFilter(watched, event);
+    return QDialog::eventFilter(watched, event);
 }
 
 void MutiSaveDialog::onClickFileButton(const QModelIndex &index) {
@@ -136,7 +126,7 @@ void MutiSaveDialog::removeRow(int row) {
     m_entries.removeAt(row);
     delete ui->listWidget->takeItem(row);
     if (m_entries.isEmpty()) {
-        m_dialog->accept();
+        accept();
     }
 }
 

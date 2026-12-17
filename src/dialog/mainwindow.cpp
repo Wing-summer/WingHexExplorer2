@@ -170,7 +170,7 @@ void updateFloatPreview(NumShowModel &model, qsizetype size, Unsigned bits,
 }
 } // namespace
 
-MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
+MainWindow::MainWindow(SplashDialog *splashDialog) {
     m_scriptEnvironment = std::make_unique<ScriptEnvironment>();
     QPointer<SplashDialog> splash(splashDialog);
     StartupTrace::PhaseTimer startupPhases;
@@ -295,7 +295,7 @@ MainWindow::MainWindow(SplashDialog *splashDialog) : FramelessMainWindow() {
 
     layout->addWidget(m_status);
 
-    buildUpContent(cw);
+    setCentralWidget(cw);
     startupPhases.checkpoint("mainwindow.status_and_content");
 
     m_toolBtneditors[ToolButtonIndex::EDITOR_VIEWS]->setEnabled(false);
@@ -4912,12 +4912,12 @@ void MainWindow::closeEvent(QCloseEvent *event) {
     }
     set.setLastUsedPath(m_lastusedpath);
 
-    FramelessMainWindow::closeEvent(event);
+    QMainWindow::closeEvent(event);
     Q_EMIT sigOnClosed();
 }
 
 void MainWindow::showEvent(QShowEvent *event) {
-    FramelessMainWindow::showEvent(event);
+    QMainWindow::showEvent(event);
     static bool firstInit = true;
     if (firstInit) {
         PluginSystem::instance().dispatchAppReadyEvent();
@@ -4958,7 +4958,7 @@ void MainWindow::mousePressEvent(QMouseEvent *event) {
             event->ignore();
         }
     }
-    FramelessMainWindow::mousePressEvent(event);
+    QMainWindow::mousePressEvent(event);
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
@@ -5031,7 +5031,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
             break;
         }
     }
-    return FramelessMainWindow::eventFilter(watched, event);
+    return QMainWindow::eventFilter(watched, event);
 }
 
 EditorSaveResult MainWindow::saveDocument(EditorView *editor, bool saveAs) {

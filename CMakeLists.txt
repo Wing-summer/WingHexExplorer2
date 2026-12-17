@@ -364,10 +364,6 @@ set(DIALOG_SOURCES
     src/dialog/fileinfodialog.h
     src/dialog/finddialog.cpp
     src/dialog/finddialog.h
-    src/dialog/framelessdialogbase.cpp
-    src/dialog/framelessdialogbase.h
-    src/dialog/framelessmainwindow.cpp
-    src/dialog/framelessmainwindow.h
     src/dialog/historydeldialog.cpp
     src/dialog/historydeldialog.h
     src/dialog/historydeldialog.ui
@@ -507,8 +503,7 @@ set(LUAU_RUNTIME_SOURCES
     src/luau/runtime/scriptserviceapi.cpp
     src/luau/runtime/scriptserviceapi.h
     src/luau/runtime/scriptsettings.cpp
-    src/luau/runtime/scriptsettings.h
-    src/luau/runtime/scriptwindowfactory.h)
+    src/luau/runtime/scriptsettings.h)
 
 # Models (src/model)
 set(WINGHEX_MODEL_SOURCES

@@ -21,10 +21,10 @@
 #include <functional>
 #include <memory>
 
+#include <QDialog>
 #include <QFutureWatcher>
 #include <QPushButton>
 
-#include "framelessdialogbase.h"
 #include "luau/scriptbuild.h"
 
 class ScriptBuildOutput final {
@@ -46,7 +46,7 @@ namespace Ui {
 class PackageDialog;
 }
 
-class PackageDialog final : public FramelessDialogBase {
+class PackageDialog final : public QDialog {
     Q_OBJECT
 
 public:

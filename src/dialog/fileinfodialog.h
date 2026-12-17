@@ -18,14 +18,14 @@
 #ifndef FILEINFODIALOG_H
 #define FILEINFODIALOG_H
 
+#include <QDialog>
 #include <QLabel>
 #include <QPushButton>
 #include <QTextBrowser>
 
 #include "control/editorview.h"
-#include "framelessdialogbase.h"
 
-class FileInfoDialog : public FramelessDialogBase {
+class FileInfoDialog : public QDialog {
     Q_OBJECT
 public:
     FileInfoDialog(EditorView *editor, QWidget *parent = nullptr);

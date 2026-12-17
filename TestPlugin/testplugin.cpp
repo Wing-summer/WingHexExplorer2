@@ -95,11 +95,7 @@ void TestPlugin::onRegisterHostService(HostServiceRegistrar &services) {
         services.addNumberTableItem(QStringLiteral("time_t"), formatTime),
         QStringLiteral("addNumberTableItem"));
 
-    m_tform = createDialog(new TestForm(this));
-    if (m_tform == nullptr) {
-        throw tr("Could not create the test dialog.");
-    }
-
+    m_tform = new TestForm(this);
     m_tform->setMaximumHeight(500);
 
     using TBInfo = WingHex::WingRibbonToolBoxInfo;

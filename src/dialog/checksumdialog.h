@@ -18,11 +18,10 @@
 #ifndef CHECKSUMDIALOG_H
 #define CHECKSUMDIALOG_H
 
+#include <QDialog>
 #include <QTreeWidget>
 
-#include "framelessdialogbase.h"
-
-class CheckSumDialog : public FramelessDialogBase {
+class CheckSumDialog : public QDialog {
     Q_OBJECT
 public:
     explicit CheckSumDialog(QVector<int> &cs, QWidget *parent = nullptr);

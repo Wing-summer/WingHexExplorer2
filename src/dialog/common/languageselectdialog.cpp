@@ -38,18 +38,16 @@
 LanguageSelectDialog::LanguageSelectDialog(const QSet<QString> &usedLocales,
                                            const QString &currentLocale,
                                            QWidget *parent)
-    : FramelessDialogBase(parent) {
-    auto *content = new QWidget;
-    content->setWindowTitle(tr("Select language"));
-    content->setMinimumSize(420, 360);
-    auto *layout = new QVBoxLayout(content);
+    : QDialog(parent) {
+    setMinimumSize(420, 360);
+    auto *layout = new QVBoxLayout(this);
 
-    auto *search = new QLineEdit(content);
+    auto *search = new QLineEdit(this);
     search->setPlaceholderText(tr("Search by language name or locale code"));
     search->setClearButtonEnabled(true);
     layout->addWidget(search);
 
-    m_results = new QStackedWidget(content);
+    m_results = new QStackedWidget(this);
     m_languages = new QListView(m_results);
     m_languages->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_languages->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -61,10 +59,9 @@ LanguageSelectDialog::LanguageSelectDialog(const QSet<QString> &usedLocales,
     layout->addWidget(m_results, 1);
 
     auto *buttonBox = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, content);
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     layout->addWidget(buttonBox);
 
-    buildUpContent(content);
     setWindowTitle(tr("Select language"));
 
     auto *sourceModel = new QStandardItemModel(this);

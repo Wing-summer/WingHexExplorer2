@@ -18,6 +18,7 @@
 #ifndef LANGUAGESELECTDIALOG_H
 #define LANGUAGESELECTDIALOG_H
 
+#include <QDialog>
 #include <QLabel>
 #include <QListView>
 #include <QPushButton>
@@ -27,9 +28,7 @@
 #include <QStandardItemModel>
 #include <QString>
 
-#include "dialog/framelessdialogbase.h"
-
-class LanguageSelectDialog final : public FramelessDialogBase {
+class LanguageSelectDialog final : public QDialog {
     Q_OBJECT
 
 public:

@@ -58,7 +58,6 @@
 #include "dialog/common/operationstatus.h"
 #include "dialog/diffdialog.h"
 #include "dialog/splashdialog.h"
-#include "framelessmainwindow.h"
 #include "model/bookmarksmodel.h"
 #include "model/checksummodel.h"
 #include "model/metadatamodel.h"
@@ -70,7 +69,7 @@ class BackgroundScriptOutput;
 class PluginSystem;
 class ScriptEnvironment;
 
-class MainWindow : public FramelessMainWindow {
+class MainWindow : public QMainWindow {
     Q_OBJECT
 
     friend class PluginSystem;

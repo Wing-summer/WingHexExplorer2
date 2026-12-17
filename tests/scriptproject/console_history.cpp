@@ -54,7 +54,7 @@ bool confirmClear(QPushButton &button, QMessageBox::StandardButton choice,
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &button, [&] {
         auto *modal = QApplication::activeModalWidget();
-        auto *box = modal ? modal->findChild<QMessageBox *>() : nullptr;
+        auto *box = qobject_cast<QMessageBox *>(modal);
         if (!box) {
             return;
         }

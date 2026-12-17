@@ -19,15 +19,14 @@
 #define CRASHREPORT_H
 
 #include <QAbstractButton>
+#include <QDialog>
 #include <QWidget>
-
-#include "dialog/framelessdialogbase.h"
 
 namespace Ui {
 class CrashReport;
 }
 
-class CrashReport : public QWidget {
+class CrashReport : public QDialog {
     Q_OBJECT
 
 public:
@@ -36,15 +35,12 @@ public:
 
 public slots:
     void setInfomation(const QString &info);
-    int exec();
 
 private slots:
     void handleButtonClick(QAbstractButton *button);
 
 private:
     Ui::CrashReport *ui;
-
-    FramelessDialogBase *m_dialog = nullptr;
 };
 
 #endif // CRASHREPORT_H

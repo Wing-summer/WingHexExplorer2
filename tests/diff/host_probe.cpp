@@ -213,14 +213,7 @@ static void pressKey(QWidget *widget, Qt::Key key,
 }
 
 static QFileDialog *activeFilePicker() {
-    auto *modal = QApplication::activeModalWidget();
-    if (!modal) {
-        return nullptr;
-    }
-    if (auto *picker = qobject_cast<QFileDialog *>(modal)) {
-        return picker;
-    }
-    return modal->findChild<QFileDialog *>();
+    return qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
 }
 
 static int verifyOperationStatus() {

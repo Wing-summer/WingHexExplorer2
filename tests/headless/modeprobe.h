@@ -29,7 +29,7 @@ bool modeProbeFailed = false;
 
 inline void answerBackgroundClosePrompt() {
     auto *modal = QApplication::activeModalWidget();
-    auto *message = modal ? modal->findChild<QMessageBox *>() : nullptr;
+    auto *message = qobject_cast<QMessageBox *>(modal);
     if (message && message->button(QMessageBox::Yes)) {
         message->button(QMessageBox::Yes)->click();
     }
@@ -94,7 +94,7 @@ inline void inspectModeWindow() {
     if (mode == QStringLiteral("disabled")) {
         if (auto modal =
                 qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
-            if (!modal->findChild<QMessageBox *>() ||
+            if (!qobject_cast<QMessageBox *>(modal) ||
                 ScriptMachine::instance().isInited()) {
                 fail("disabled script mode initialized the VM or showed no "
                      "error");
@@ -106,7 +106,7 @@ inline void inspectModeWindow() {
     if (mode == QStringLiteral("script-errors")) {
         if (auto modal =
                 qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
-            auto message = modal->findChild<QMessageBox *>();
+            auto message = qobject_cast<QMessageBox *>(modal);
             if (!message ||
                 !message->text().contains(QStringLiteral("missing-one.luau")) ||
                 !message->text().contains(QStringLiteral("missing-two.luau"))) {

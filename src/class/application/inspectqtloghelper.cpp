@@ -70,37 +70,29 @@ void InspectQtLogHelper::init() {
     if (m_logger) {
         return;
     }
-    m_logger = new FramelessDialogBase;
-    m_ctx = new QTextBrowser(m_logger);
-    m_ctx->setObjectName(QStringLiteral("inspectQtLog.output"));
-    m_ctx->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_ctx->setUndoRedoEnabled(false);
-    m_ctx->setOpenExternalLinks(true);
-
-    auto menu = m_ctx->createStandardContextMenu();
-    const auto ma = menu->actions();
-
-    menu->addSeparator();
-    auto a = new QAction(tr("Clear"), menu);
-    QObject::connect(a, &QAction::triggered, qApp,
-                     [this]() { m_ctx->clear(); });
-    menu->addAction(a);
-
-    for (const auto &a : ma) {
-        a->setEnabled(true);
-    }
-
-    QObject::connect(m_ctx, &QTextBrowser::customContextMenuRequested, qApp,
-                     [menu, this](const QPoint &pos) {
-                         menu->popup(m_ctx->mapToGlobal(pos));
+    auto *logger = new QTextBrowser;
+    logger->setWindowFlags(Qt::Dialog);
+    logger->setObjectName(QStringLiteral("inspectQtLog.output"));
+    logger->setWindowTitle(tr("Inspect"));
+    logger->setWindowIcon(ThemeManager::instance().standardIcon(
+        ThemeManager::StandardIcon::InspectQtLog));
+    logger->setMinimumSize(400, 350);
+    logger->setOpenExternalLinks(true);
+    logger->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(logger, &QTextBrowser::customContextMenuRequested, logger,
+                     [logger](const QPoint &pos) {
+                         auto *menu = logger->createStandardContextMenu();
+                         menu->setAttribute(Qt::WA_DeleteOnClose);
+                         menu->addSeparator();
+                         menu->addAction(tr("Clear"), logger,
+                                         &QTextBrowser::clear);
+                         menu->popup(logger->viewport()->mapToGlobal(pos));
                      });
 
-    m_logger->buildUpContent(m_ctx);
-    m_logger->setWindowTitle(tr("Inspect"));
-    m_logger->setWindowIcon(ThemeManager::instance().standardIcon(
-        ThemeManager::StandardIcon::InspectQtLog));
-    m_logger->setMinimumSize(400, 350);
-
+    {
+        QMutexLocker lock(&m_mutex);
+        m_logger = logger;
+    }
     initConsole();
 }
 
@@ -123,12 +115,11 @@ void InspectQtLogHelper::destory() {
         qInstallMessageHandler(m_previousHandler);
         m_installed = false;
     }
-    FramelessDialogBase *window;
+    QTextBrowser *window;
     {
         QMutexLocker lock(&m_mutex);
         window = m_logger;
         m_logger = nullptr;
-        m_ctx = nullptr;
     }
     delete window;
 }
@@ -193,7 +184,7 @@ void InspectQtLogHelper::messageHandler(QtMsgType type,
         std::fwrite(bytes.constData(), 1, size_t(bytes.size()), stderr);
         std::fputc('\n', stderr);
         std::fflush(stderr);
-        if (auto logger = ins.m_ctx) {
+        if (auto logger = ins.m_logger) {
             QMetaObject::invokeMethod(
                 logger,
                 [logger, type, msg] { appendLogMessage(logger, type, msg); },

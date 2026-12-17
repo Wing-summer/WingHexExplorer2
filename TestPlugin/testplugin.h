@@ -21,6 +21,7 @@
 #ifndef TESTPLUGIN_H
 #define TESTPLUGIN_H
 
+#include <QDialog>
 #include <QSharedMemory>
 #include <QWidget>
 

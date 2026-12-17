@@ -27,19 +27,15 @@
 class FramelessHelper : public QObject {
     Q_OBJECT
 public:
-    FramelessHelper(QWidget *parent, bool isDialog);
-
     static void initialize();
-    static void install(QWidget *window);
-
-    QWK::WindowBar *windowBar() const;
 
 private:
+    explicit FramelessHelper(QWidget *parent);
+    static void install(QWidget *window);
     bool eventFilter(QObject *object, QEvent *event) override;
     static void emulateLeaveEvent(QWidget *widget);
 
 private:
-    bool m_overlay = false;
     QWK::WindowBar *m_windowBar = nullptr;
 };
 

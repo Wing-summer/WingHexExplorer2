@@ -93,13 +93,13 @@ This matrix follows `main:src/class/scriptmachine.cpp` (host globals, `registerE
 | ASReflection | Not exposed / 不公开 | Excluded by policy / 按策略排除 |
 | AngelScript engine/context/type-ID routines / 引擎、上下文、type ID | No AngelScript emulation / 不模拟 AngelScript | Engine-specific / 引擎专属 |
 
-Old dialog module names are not compatibility aliases. `qt.QDialog` and `qt.QMainWindow` retain their script names while the host factory supplies Frameless implementations. Construction and `.ui` loading use the same factory/finalizer contract. Host classes and settings remain outside WingLuauQt.
+`qt.QDialog.new()`, `qt.QMainWindow.new()` and the corresponding `.ui` roots create standard Qt widgets. The application applies its title bar setting to script windows and application windows alike.
 
-不保留旧对话框模块空壳。QDialog/QMainWindow 的脚本名称不变，构造和 UI 加载通过同一工厂和完成回调创建宿主 Frameless 类型；宿主类及设置留在应用中。
+`qt.QDialog.new()`、`qt.QMainWindow.new()` 和对应的 `.ui` 根节点直接创建 Qt 标准窗口。脚本窗口和应用窗口共用同一项标题栏设置。
 
-Script-only host subclasses track content assembly privately. Ordinary Frameless windows retain their existing implementation and manual assembly contract. UI loading preserves root geometry and moves UI-owned dialog children into the content area; main-window menu access uses host hooks to retain the Frameless title bar.
+Use the dialog's own layout and the main window's menu bar, toolbars, status bar and central widget directly. Calling `take_central_widget()` detaches the central widget and transfers ownership to Luau.
 
-脚本专用宿主子类私有记录装配状态；普通 Frameless 窗口保持原实现和手动装配契约。UI 加载保留根对象几何，并把对话框的 UI 子控件移入内容区；主窗口菜单访问通过宿主钩子保留无边框标题栏。
+直接使用对话框自身的布局以及主窗口的菜单栏、工具栏、状态栏和中心控件。`take_central_widget()` 会取下中心控件，并将所有权交给 Luau。
 
 ## Loading and generated reports / 加载与生成报告
 

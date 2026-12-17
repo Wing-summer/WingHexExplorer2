@@ -20,17 +20,17 @@
 
 #include <memory>
 
+#include <QDialog>
 #include <QUrl>
 #include <QWidget>
 
 #include "class/application/wingupdater.h"
-#include "framelessdialogbase.h"
 
 namespace Ui {
 class UpdateAvailableDialog;
 }
 
-class UpdateAvailableDialog final : public FramelessDialogBase {
+class UpdateAvailableDialog final : public QDialog {
     Q_OBJECT
 
 public:

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>MutiSaveDialog</class>
- <widget class="QWidget" name="MutiSaveDialog">
+ <widget class="QDialog" name="MutiSaveDialog">
   <property name="geometry">
    <rect>
     <x>0</x>

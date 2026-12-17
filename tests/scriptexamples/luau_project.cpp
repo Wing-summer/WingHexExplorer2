@@ -103,7 +103,8 @@ void verifyVariant(const QString &root, const QString &variant,
             "Example UI registration failed");
     require(pages.front()->showInRibbon() && !pages.back()->showInRibbon() &&
                 !pages.front()->categoryIcon().isNull() &&
-                !views.front()->icon().isNull(),
+                views.front().creator &&
+                !views.front().creator->icon().isNull(),
             "Setting page placement or icon failed");
 
     auto *option =
@@ -123,7 +124,7 @@ void verifyVariant(const QString &root, const QString &variant,
                 settings->value(QStringLiteral("mark_editor")).toBool(),
             "Setting did not save the value");
 
-    auto *view = views.front()->create(nullptr);
+    auto *view = views.front().creator->create(nullptr);
     require(view, "Could not create notes view");
     auto *notes = view->findChild<QLineEdit *>("LuauSummaryNotes");
     require(notes, "Missing notes input");
@@ -215,8 +216,7 @@ void verifyVariant(const QString &root, const QString &variant,
     QTimer::singleShot(0, inspector, [&] {
         auto *dialog =
             qobject_cast<QDialog *>(QApplication::activeModalWidget());
-        auto *picker =
-            dialog ? dialog->findChild<ColorPickerDialog *>() : nullptr;
+        auto *picker = qobject_cast<ColorPickerDialog *>(dialog);
         pickerOpened = picker && dialog->parentWidget() == inspector &&
                        dialog->windowTitle() == color->text();
         if (!pickerOpened) {

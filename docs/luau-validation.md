@@ -20,7 +20,7 @@ PYTHONPATH=3rdparty/WingLuauQt/python \
 ```
 
 - The complete IDE application build passes. The independent runtime test passes across three VMs, and all five LSP groups pass.
-- The real-host probe passes whole-line Unicode/whitespace/empty input, input cancellation and window closure, coroutine input, helper errors, both native-titlebar settings, direct construction and UI loading, content/menu/status/toolbars, geometry and absolute-position children. Ordinary Frameless classes have no changes.
+- The real-host probe passes whole-line Unicode/whitespace/empty input, input cancellation and window closure, coroutine input, helper errors, both native-titlebar settings, direct construction and UI loading, content/menu/status/toolbars, geometry and absolute-position children.
 - Runtime probes check idempotent eager registration and require, cached loader failures, shared type identity after forced GC, snake_case, excluded surfaces, readonly environment/MIME, image/text clipboard, dialog overloads and cancellation, cffi isolation/memory/callbacks and a real test-library call.
 - Source-driven cffi contracts cover one factory function, 21 instance functions, two callback functions and four fields. Missing and unused contract sets are empty; the linked static library's exports match the report.
 - Generator project regression, SCC/symbol tests, Ruff and strict Pyright pass. The project regression checks repeated generation and loads its generated definitions with the standalone definition checker. Root/framework/cffi whitespace checks pass.

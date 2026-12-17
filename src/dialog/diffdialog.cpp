@@ -97,7 +97,7 @@ QString readErrorText(QHexReadError error) {
 
 } // namespace
 
-DiffDialog::DiffDialog(QWidget *parent) : FramelessMainWindow(parent) {
+DiffDialog::DiffDialog(QWidget *parent) : QMainWindow(parent) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Compare"));
     setWindowIcon(ThemeManager::instance().standardIcon(Icon::Compare));
@@ -113,7 +113,7 @@ DiffDialog::DiffDialog(QWidget *parent) : FramelessMainWindow(parent) {
 
     layout->addWidget(m_ribbon);
     layout->addWidget(m_contentSplitter, 1);
-    buildUpContent(content);
+    setCentralWidget(content);
 
     m_contentSplitter->setSizes(
         {DefaultViewPaneHeight, DefaultDifferenceListHeight});

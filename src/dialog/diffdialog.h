@@ -24,6 +24,7 @@
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QKeySequence>
+#include <QMainWindow>
 #include <QPointer>
 #include <QProgressBar>
 #include <QShortcut>
@@ -38,10 +39,9 @@
 #include "class/settings/thememanager.h"
 #include "control/editorview.h"
 #include "control/qtableviewext.h"
-#include "framelessmainwindow.h"
 #include "model/diffresultmodel.h"
 
-class DiffDialog final : public FramelessMainWindow {
+class DiffDialog final : public QMainWindow {
     Q_OBJECT
 
 public:

@@ -28,11 +28,14 @@ python3 tests/plugindocument/host_probe.py --build build
 These tests do not replace manual inspection of native windows, device drivers or dynamic menus.
 
 
-`legacy_slots.json` 固定增强前的 148 个 public slots 签名及返回类型；独立 CTest 检查源码声明，真实宿主探针同时检查 Qt 元对象中的旧接口，并实际调用旧 SDK 的读取入口。
-`legacy_slots.json` freezes the 148 pre-extension public-slot signatures and return types. A standalone CTest checks source declarations; the real-host probe also checks old Qt metaobject entries and invokes the legacy SDK read path.
+`legacy_slots.json` 保留 146 个 public slots 签名及返回类型；独立 CTest 检查源码声明，真实宿主探针同时检查 Qt 元对象中的旧接口，并实际调用旧 SDK 的读取入口。
+`legacy_slots.json` preserves 146 legacy public-slot signatures and return types. A standalone CTest checks source declarations; the real-host probe also checks old Qt metaobject entries and invokes the legacy SDK read path.
 
 `closeFile(sender, handle)` 已按新接口要求移除，使用返回 `int` 的 `closeFile(sender, handle, force)`；仅释放句柄使用 `closeFileHandle(sender, handle)`。兼容性清单保留其余旧接口。
 The old two-argument host close slot was intentionally replaced with the int-returning `closeFile(sender, handle, force)`. Use `closeFileHandle(sender, handle)` to release access only. The compatibility fixture retains the remaining legacy slots.
 
 宿主句柄池优先复用已释放的 ID；`PluginFileContext` 的最后一份共享引用销毁后才归还 ID。句柄只在所属插件上下文中、有效持有期间使用。真实宿主探针覆盖延迟归还、池状态的共享生命周期、编号上限处复用以及跨插件隔离。
 The host handle pool reuses released IDs first, returning an ID only when the last shared reference to its `PluginFileContext` is destroyed. Handles are valid only within their owning plugin context and lifetime. The real-host probe covers deferred recycling, shared pool-state lifetime, reuse at the ID limit, and isolation between plugins.
+
+窗口工厂接口已移除。插件可以直接构造 Qt 窗口，需要插件 API 时可继承 `WingPluginDialog` 或 `WingPluginMainWindow`。
+The window factories have been removed. Construct Qt windows directly or derive from `WingPluginDialog` or `WingPluginMainWindow` for plugin API access.

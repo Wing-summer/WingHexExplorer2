@@ -121,7 +121,7 @@ openScriptEditors(const QList<ScriptEditor *> &editors,
 } // namespace
 
 ScriptingDialog::ScriptingDialog(CloseBehavior closeBehavior, QWidget *parent)
-    : FramelessMainWindow(parent), m_closeBehavior(closeBehavior) {
+    : QMainWindow(parent), m_closeBehavior(closeBehavior) {
     this->setUpdatesEnabled(false);
 
     m_projectActions.reserve(4);
@@ -175,7 +175,7 @@ ScriptingDialog::ScriptingDialog(CloseBehavior closeBehavior, QWidget *parent)
     m_statusLabel = new QLabel(m_status);
     m_status->addPermanentWidget(m_statusLabel);
     layout->addWidget(m_status);
-    buildUpContent(cw);
+    setCentralWidget(cw);
 
     registerMark();
 
@@ -2920,7 +2920,7 @@ void ScriptingDialog::showEvent(QShowEvent *event) {
     if (m_curEditor) {
         try2ReloadEditor(m_curEditor);
     }
-    FramelessMainWindow::showEvent(event);
+    QMainWindow::showEvent(event);
     if (std::exchange(m_defaultDockSizesPending, false)) {
         QTimer::singleShot(0, this, &ScriptingDialog::applyDefaultDockSizes);
     }
@@ -2967,7 +2967,7 @@ void ScriptingDialog::closeEvent(QCloseEvent *event) {
     set.setLastUsedScriptPath(m_lastusedpath);
     set.setWatchExpressions(m_watchModel->expressionList());
     saveDockLayout();
-    FramelessMainWindow::closeEvent(event);
+    QMainWindow::closeEvent(event);
 }
 
 void ScriptingDialog::keyPressEvent(QKeyEvent *event) {
@@ -3003,7 +3003,7 @@ bool ScriptingDialog::eventFilter(QObject *watched, QEvent *event) {
             }
         }
     }
-    return FramelessMainWindow::eventFilter(watched, event);
+    return QMainWindow::eventFilter(watched, event);
 }
 
 ScriptEditor *ScriptingDialog::createFakeEditor(const QString &fileName,

@@ -18,8 +18,6 @@
 #ifndef QTLUAU_INTEGRATIONS_WINGHEX_SCRIPTMACHINEBINDINGS_H
 #define QTLUAU_INTEGRATIONS_WINGHEX_SCRIPTMACHINEBINDINGS_H
 
-#include <QDialog>
-#include <QMainWindow>
 #include <QUrl>
 
 #include "qtluau/value_conversion.hpp"
@@ -29,7 +27,6 @@
 #include "generated_bindings.hpp"
 #include "scriptfilesystem.h"
 #include "scriptmachine.h"
-#include "scriptwindowfactory.h"
 #include "src/class/settings/settingmanager.h"
 
 class ScriptMachineBindings {
@@ -131,9 +128,6 @@ public:
             }
         }
 #include SCRIPTMACHINE_LUAU_CALLBACKS
-        if (ui) {
-            qtluau::setUiWidgetResolver(&ScriptWindowFactory::create);
-        }
         ScriptFileSystem::setFileSystemAccessPolicy(
             {[] {
                  return SettingManager::instance().scriptFileEnableOverwrite();
@@ -141,15 +135,6 @@ public:
              [] {
                  return SettingManager::instance().scriptFileSystemWrite();
              }});
-        if (ui) {
-            qtluau::setUiWidgetCreatedCallback(&ScriptWindowFactory::created);
-            qtluau::setUiWidgetFinalizer(&ScriptWindowFactory::finalize);
-            qtluau::setWidgetContentResolver(&ScriptWindowFactory::content);
-            qtluau::setWidgetContentMutators(&ScriptWindowFactory::setContent,
-                                             &ScriptWindowFactory::takeContent);
-            qtluau::setWindowMenuAccessors(&ScriptWindowFactory::menu,
-                                           &ScriptWindowFactory::setMenu);
-        }
         Codec codec;
         codec.typeName = [previous = fallback.typeName](
                              const WingScriptBind::TypeInfo &type) {

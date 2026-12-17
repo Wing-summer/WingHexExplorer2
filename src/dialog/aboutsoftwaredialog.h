@@ -18,29 +18,24 @@
 #ifndef ABOUTSOFTWAREDIALOG_H
 #define ABOUTSOFTWAREDIALOG_H
 
-#include "framelessdialogbase.h"
+#include <QDialog>
 
 namespace Ui {
 class AboutSoftwareDialog;
 }
 
-class AboutSoftwareDialog : public QWidget {
+class AboutSoftwareDialog : public QDialog {
     Q_OBJECT
 
 public:
     explicit AboutSoftwareDialog(QWidget *parent = nullptr);
     ~AboutSoftwareDialog();
 
-public slots:
-    int exec();
-
 private:
     QString readContent(const QString &path);
 
 private:
     Ui::AboutSoftwareDialog *ui;
-
-    FramelessDialogBase *m_dialog;
 };
 
 #endif // ABOUTSOFTWAREDIALOG_H

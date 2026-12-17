@@ -23,8 +23,6 @@
 #include <QMutex>
 #include <QTextBrowser>
 
-#include "dialog/framelessdialogbase.h"
-
 class InspectQtLogHelper {
     Q_DECLARE_TR_FUNCTIONS(InspectQtLogHelper)
 
@@ -48,8 +46,7 @@ private:
                                const QString &message);
 
 private:
-    FramelessDialogBase *m_logger = nullptr;
-    QTextBrowser *m_ctx = nullptr;
+    QTextBrowser *m_logger = nullptr;
     QtMessageHandler m_previousHandler = nullptr;
     bool m_installed = false;
     QMutex m_mutex;

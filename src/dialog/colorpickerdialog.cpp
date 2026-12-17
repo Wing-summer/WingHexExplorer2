@@ -24,12 +24,18 @@
 #include <QScopedValueRollback>
 
 #include "class/settings/thememanager.h"
-#include "framelessdialogbase.h"
-#include "utilities.h"
 
 ColorPickerDialog::ColorPickerDialog(QWidget *parent)
-    : QWidget(parent), ui(new Ui::ColorPickerDialog) {
+    : QDialog(parent), ui(new Ui::ColorPickerDialog) {
     ui->setupUi(this);
+    connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(ui->buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(ui->leColor, &QLineEdit::returnPressed, this, [this] {
+        if (ui->buttonBox->isHidden()) {
+            applyColorText();
+            accept();
+        }
+    });
     for (auto *slider :
          {ui->hueSlider, ui->saturationSlider, ui->brightnessSlider}) {
         connect(slider, &QColorPickerSlider::valueChanged, this,
@@ -71,8 +77,7 @@ QColor ColorPickerDialog::getColor(const QColor &initial, QWidget *parent,
         }
         picker.setColor(color);
     }
-    return picker.exec() == FramelessDialogBase::Accepted ? picker.color()
-                                                          : QColor();
+    return picker.exec() == QDialog::Accepted ? picker.color() : QColor();
 }
 
 void ColorPickerDialog::updateColor() {
@@ -121,17 +126,6 @@ void ColorPickerDialog::setColor(const QColor &newColor) {
     updateColor(newColor);
 }
 
-int ColorPickerDialog::exec() {
-    auto *parent = parentWidget();
-    FramelessDialogBase dialog(parent);
-    dialog.buildUpContent(this);
-    Utilities::moveToCenter(&dialog);
-    bindButtons(&dialog);
-    const auto result = dialog.exec();
-    setParent(parent);
-    return result;
-}
-
 void ColorPickerDialog::setOptions(QColorDialog::ColorDialogOptions options) {
     ui->buttonBox->setHidden(options.testFlag(QColorDialog::NoButtons));
     const bool showAlpha = options.testFlag(QColorDialog::ShowAlphaChannel);
@@ -139,20 +133,6 @@ void ColorPickerDialog::setOptions(QColorDialog::ColorDialogOptions options) {
         m_showAlpha = showAlpha;
         updateColor(m_color);
     }
-}
-
-void ColorPickerDialog::bindButtons(QDialog *window) {
-    Q_ASSERT(window);
-    connect(ui->buttonBox, &QDialogButtonBox::accepted, window,
-            &QDialog::accept);
-    connect(ui->buttonBox, &QDialogButtonBox::rejected, window,
-            &QDialog::reject);
-    connect(ui->leColor, &QLineEdit::returnPressed, window, [this, window] {
-        if (ui->buttonBox->isHidden()) {
-            applyColorText();
-            window->accept();
-        }
-    });
 }
 
 void ColorPickerDialog::applyColorText() {

@@ -11,6 +11,8 @@
 #include <QApplication>
 #include <QColorDialog>
 #include <QDataStream>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QEventLoop>
@@ -19,10 +21,13 @@
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
+#include <QMainWindow>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPluginLoader>
 #include <QProgressDialog>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -38,6 +43,7 @@
 
 #include "WingPlugin/binding/builder.h"
 #include "WingPlugin/iwingplugin.h"
+#include "qtluau/bindings.hpp"
 #include "qtluau/execution.hpp"
 #include "qtluau/value_conversion.hpp"
 
@@ -46,13 +52,15 @@
 #include "class/settings/settingmanager.h"
 #include "control/console/scriptingconsole.h"
 #include "control/objtreewidget.h"
+#include "dialog/colorpickerdialog.h"
+#include "dialog/renamesymboldialog.h"
+#include "dialog/settingdialog.h"
 #include "filesystem_checks.h"
 #ifdef WINGHEX_USE_FRAMELESS
 #include "widgetframe/framelesshelper.h"
 #endif
 #include "luau/runtime/scriptfilesystem.h"
 #include "luau/runtime/scriptmachine.h"
-#include "luau/runtime/scriptwindowfactory.h"
 
 namespace {
 struct RuntimeDiagnostic {
@@ -132,9 +140,8 @@ void checkQtLogRecords() {
     helper.init();
     QTextBrowser *browser = nullptr;
     for (auto widget : QApplication::topLevelWidgets()) {
-        browser = widget->findChild<QTextBrowser *>(
-            QStringLiteral("inspectQtLog.output"));
-        if (browser) {
+        if (widget->objectName() == QStringLiteral("inspectQtLog.output")) {
+            browser = qobject_cast<QTextBrowser *>(widget);
             break;
         }
     }
@@ -684,7 +691,13 @@ static void checkDialogFrames(bool native) {
         color.testOption(QColorDialog::DontUseNativeDialog)) {
         throw std::runtime_error("File dialog ignored host preference");
     }
-    const QList<QDialog *> dialogs{&input, &message, &color, &file, &progress};
+    ColorPickerDialog picker;
+    SettingDialog preferences({}, QStringLiteral("Settings"));
+    int closing = 0;
+    QObject::connect(&preferences, &SettingDialog::sigOnClosing, &preferences,
+                     [&closing]() { ++closing; });
+    const QList<QDialog *> dialogs{&input,    &message, &color,      &file,
+                                   &progress, &picker,  &preferences};
     for (auto *dialog : dialogs) {
         dialog->show();
         dialog->hide();
@@ -719,8 +732,31 @@ static void checkDialogFrames(bool native) {
         }
         dialog->reject();
     }
+    preferences.show();
+    if (!preferences.close() || closing != 2) {
+        throw std::runtime_error(
+            "Settings close and reject must each notify once");
+    }
 }
 #endif
+
+static void checkRenameSymbolDialog() {
+    RenameSymbolDialog dialog(QStringLiteral("before"), {},
+                              {{QStringLiteral("test.luau"), 1}});
+    dialog.open();
+    auto *edit = dialog.findChild<QLineEdit *>(QStringLiteral("name"));
+    auto *buttons = dialog.findChild<QDialogButtonBox *>();
+    auto *rename = buttons ? buttons->button(QDialogButtonBox::Ok) : nullptr;
+    if (!edit || !rename || rename->isEnabled()) {
+        throw std::runtime_error("Unexpected initial rename controls");
+    }
+    edit->setText(QStringLiteral("after"));
+    rename->click();
+    if (dialog.result() != QDialog::Accepted ||
+        dialog.newName() != QStringLiteral("after")) {
+        throw std::runtime_error("Rename dialog lost its input or connection");
+    }
+}
 
 static void checkHostWindows() {
 #ifdef WINGHEX_USE_FRAMELESS
@@ -735,6 +771,7 @@ static void checkHostWindows() {
         }
 #endif
         settings.setUseNativeTitleBar(native);
+        checkRenameSymbolDialog();
 #ifdef WINGHEX_USE_FRAMELESS
         checkDialogFrames(native);
 #endif
@@ -742,12 +779,12 @@ static void checkHostWindows() {
         const QByteArray xml =
             R"XML(<ui version="4.0"><class>Window</class><widget class="QMainWindow" name="Window"><widget class="QWidget" name="centralwidget"><layout class="QVBoxLayout" name="layout"><item><widget class="QPushButton" name="button"/></item></layout></widget><widget class="QMenuBar" name="menubar"/><widget class="QStatusBar" name="statusbar"/><widget class="QToolBar" name="toolbar"/></widget><resources/><connections/></ui>)XML";
         auto *root = qtluau::loadUiWidgetXmlNative(xml, &error);
-        auto *window = qobject_cast<FramelessMainWindow *>(root);
-        if (!window || !ScriptWindowFactory::content(window) ||
+        auto *window = qobject_cast<QMainWindow *>(root);
+        if (!window || !window->centralWidget() ||
             !window->findChild<QToolBar *>(QStringLiteral("toolbar")) ||
             !window->findChild<QStatusBar *>(QStringLiteral("statusbar"))) {
             delete root;
-            throw std::runtime_error("Real Frameless UI assembly failed: " +
+            throw std::runtime_error("Qt UI assembly failed: " +
                                      error.toStdString());
         }
         QPointer<QMenuBar> menu =
@@ -756,63 +793,60 @@ static void checkHostWindows() {
             delete root;
             throw std::runtime_error("UI menu was lost");
         }
-        auto *content = ScriptWindowFactory::takeContent(window);
-        ScriptWindowFactory::setContent(window, new QWidget);
+        window->show();
+        auto *content = window->takeCentralWidget();
+        window->setCentralWidget(new QWidget);
         delete content;
-        if (!menu || (!native && window->menuWidget() == menu)) {
+        if (!menu || window->menuWidget() != menu) {
+            delete root;
+            throw std::runtime_error("Content replacement damaged the menu");
+        }
+        auto *replacement = new QMenuBar(window);
+        replacement->addMenu(QStringLiteral("Test"));
+        window->setMenuBar(replacement);
+        window->layout()->activate();
+        if (window->menuWidget() != replacement ||
+            replacement->y() < window->contentsMargins().top()) {
             delete root;
             throw std::runtime_error(
-                "Content replacement damaged the menu/title bar");
+                "Menu replacement lost the title bar inset");
         }
+#ifdef WINGHEX_USE_FRAMELESS
+        const auto *bar =
+            window->findChild<QWK::WindowBar *>(Qt::FindDirectChildrenOnly);
+        if ((bar != nullptr) == native || (bar && !bar->isVisible())) {
+            delete root;
+            throw std::runtime_error("Menu replacement changed the title bar");
+        }
+#endif
         delete root;
-        const auto direct = ScriptWindowFactory::create(
-            {QStringLiteral("QMainWindow"), QString(), nullptr, true, true,
-             false});
-        auto *constructed = qobject_cast<FramelessMainWindow *>(direct.widget);
-        QPointer<QWidget> titleBar = constructed->menuWidget();
-        auto *createdMenu = ScriptWindowFactory::menu(constructed, true);
-        ScriptWindowFactory::setMenu(constructed, new QMenuBar);
-        if (!createdMenu ||
-            (!native && (!titleBar || constructed->menuWidget() != titleBar))) {
-            delete constructed;
-            throw std::runtime_error(
-                "Direct menu access replaced the Frameless title bar");
-        }
-        delete constructed;
         const QByteArray dialogXml =
             R"XML(<ui version="4.0"><class>Dialog</class><widget class="QDialog" name="Dialog"><layout class="QVBoxLayout" name="layout"><item><widget class="QLabel" name="label"/></item></layout></widget><resources/><connections/></ui>)XML";
         root = qtluau::loadUiWidgetXmlNative(dialogXml, &error);
-        auto *dialog = qobject_cast<FramelessDialogBase *>(root);
-        if (!dialog || !ScriptWindowFactory::content(dialog) ||
-            !ScriptWindowFactory::content(dialog)->layout()) {
+        auto *dialog = qobject_cast<QDialog *>(root);
+        if (!dialog || !dialog->layout()) {
             delete root;
-            throw std::runtime_error("Real Frameless dialog assembly failed");
+            throw std::runtime_error("Qt dialog assembly failed");
         }
         delete root;
         const QByteArray absoluteXml =
-            R"XML(<ui version="4.0"><class>Absolute</class><widget class="QDialog" name="Absolute"><property name="geometry"><rect><x>11</x><y>13</y><width>426</width><height>243</height></rect></property><property name="wingScriptWindowReady" stdset="0"><bool>true</bool></property><widget class="QLabel" name="absolute_label"><property name="geometry"><rect><x>12</x><y>23</y><width>100</width><height>30</height></rect></property></widget></widget><resources/><connections/></ui>)XML";
+            R"XML(<ui version="4.0"><class>Absolute</class><widget class="QDialog" name="Absolute"><property name="geometry"><rect><x>11</x><y>13</y><width>426</width><height>243</height></rect></property><widget class="QLabel" name="absolute_label"><property name="geometry"><rect><x>12</x><y>23</y><width>100</width><height>30</height></rect></property></widget></widget><resources/><connections/></ui>)XML";
         root = qtluau::loadUiWidgetXmlNative(absoluteXml, &error);
         auto *label =
             root ? root->findChild<QWidget *>(QStringLiteral("absolute_label"))
                  : nullptr;
         if (!root || !label || root->size() != QSize(426, 243) ||
-            label->parentWidget() != ScriptWindowFactory::content(root)) {
+            label->parentWidget() != root) {
             delete root;
             throw std::runtime_error(
                 "UI geometry/absolute child assembly was lost");
         }
-        delete root;
-        auto *ordinary = new FramelessDialogBase;
-        ordinary->buildUpContent(new QWidget);
-        auto *layout = ordinary->layout();
-        ScriptWindowFactory::finalize(ordinary);
-        if (ordinary->layout() != layout ||
-            ScriptWindowFactory::content(ordinary) != ordinary) {
-            delete ordinary;
-            throw std::runtime_error(
-                "Finalizer changed an ordinary host dialog");
+        root->show();
+        if (label->y() != 23 + root->contentsMargins().top()) {
+            delete root;
+            throw std::runtime_error("Absolute child lost its title bar inset");
         }
-        delete ordinary;
+        delete root;
     }
 }
 

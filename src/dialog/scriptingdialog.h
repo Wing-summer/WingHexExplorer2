@@ -21,6 +21,7 @@
 #include <QFutureWatcher>
 #include <QKeySequence>
 #include <QLabel>
+#include <QMainWindow>
 #include <QMessageBox>
 #include <QPointer>
 #include <QProgressBar>
@@ -47,13 +48,12 @@
 #include "control/idbtreeview.h"
 #include "control/objtreewidget.h"
 #include "dialog/common/operationstatus.h"
-#include "framelessmainwindow.h"
 #include "luau/lsp/luaulanguageserver.h"
 #include "luau/scriptbuild.h"
 #include "model/dbgcallstackmodel.h"
 #include "model/idbwatchmodel.h"
 
-class ScriptingDialog : public FramelessMainWindow {
+class ScriptingDialog : public QMainWindow {
     Q_OBJECT
 
 private:

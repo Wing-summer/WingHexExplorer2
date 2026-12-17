@@ -29,13 +29,11 @@
 #include "utilities.h"
 
 ScriptProjectDialog::ScriptProjectDialog(QWidget *parent)
-    : FramelessDialogBase(parent), ui(std::make_unique<Ui::BundleDetails>()) {
-    auto *content = new QWidget(this);
-    ui->setupUi(content);
-    content->setWindowIcon(ThemeManager::instance().standardIcon(
+    : QDialog(parent), ui(std::make_unique<Ui::BundleDetails>()) {
+    ui->setupUi(this);
+    setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Script));
     connect(ui->buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    buildUpContent(content);
 }
 
 ScriptProjectDialog::~ScriptProjectDialog() = default;

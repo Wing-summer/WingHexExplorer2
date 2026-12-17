@@ -20,6 +20,7 @@
 
 #include <memory>
 
+#include <QDialog>
 #include <QEvent>
 #include <QHash>
 #include <QLineEdit>
@@ -27,7 +28,6 @@
 #include <QPushButton>
 #include <QTextBrowser>
 
-#include "framelessdialogbase.h"
 #include "luau/scriptbuild.h"
 
 class BundleTextBrowser final : public QTextBrowser {
@@ -44,7 +44,7 @@ namespace Ui {
 class ProjectDialog;
 }
 
-class ProjectDialog final : public FramelessDialogBase {
+class ProjectDialog final : public QDialog {
     Q_OBJECT
 
 public:

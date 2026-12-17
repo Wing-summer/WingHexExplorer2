@@ -27,12 +27,10 @@
 
 UpdateAvailableDialog::UpdateAvailableDialog(
     const WingUpdater::Release &release, QWidget *parent)
-    : FramelessDialogBase(parent),
-      ui(std::make_unique<Ui::UpdateAvailableDialog>()),
+    : QDialog(parent), ui(std::make_unique<Ui::UpdateAvailableDialog>()),
       m_releasePageUrl(release.pageUrl) {
-    auto *content = new QWidget(this);
-    ui->setupUi(content);
-    content->setWindowIcon(ThemeManager::instance().standardIcon(
+    ui->setupUi(this);
+    setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Update));
     ui->version->setText(
         tr("Version %1 is available. You are using %2.")
@@ -45,7 +43,6 @@ UpdateAvailableDialog::UpdateAvailableDialog(
             &UpdateAvailableDialog::openReleasePage);
     connect(ui->closeButton, &QPushButton::clicked, this, &QDialog::reject);
 
-    buildUpContent(content);
     resize(620, 480);
 }
 

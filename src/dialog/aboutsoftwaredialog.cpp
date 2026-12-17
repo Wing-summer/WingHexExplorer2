@@ -23,7 +23,7 @@
 #include "utilities.h"
 
 AboutSoftwareDialog::AboutSoftwareDialog(QWidget *parent)
-    : QWidget(parent), ui(new Ui::AboutSoftwareDialog) {
+    : QDialog(parent), ui(new Ui::AboutSoftwareDialog) {
     ui->setupUi(this);
     setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Software));
@@ -44,20 +44,12 @@ AboutSoftwareDialog::AboutSoftwareDialog(QWidget *parent)
             readContent(QStringLiteral(":/com.wingsummer.winghex/LICENSE")));
     }
 
-    m_dialog = new FramelessDialogBase(parent);
-    m_dialog->buildUpContent(this);
-    m_dialog->setWindowTitle(this->windowTitle());
-    m_dialog->setMinimumSize(800, 600);
+    setMinimumSize(800, 600);
 
-    Utilities::moveToCenter(m_dialog);
+    Utilities::moveToCenter(this);
 }
 
-AboutSoftwareDialog::~AboutSoftwareDialog() {
-    delete ui;
-    m_dialog->deleteLater();
-}
-
-int AboutSoftwareDialog::exec() { return m_dialog->exec(); }
+AboutSoftwareDialog::~AboutSoftwareDialog() { delete ui; }
 
 QString AboutSoftwareDialog::readContent(const QString &path) {
     QFile file(path);

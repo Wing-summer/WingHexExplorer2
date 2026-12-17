@@ -26,19 +26,16 @@
 #include "utilities.h"
 
 CrashReport::CrashReport(QWidget *parent)
-    : QWidget(parent), ui(new Ui::CrashReport) {
+    : QDialog(parent), ui(new Ui::CrashReport) {
     ui->setupUi(this);
     connect(ui->buttonBox, &QDialogButtonBox::clicked, this,
             &CrashReport::handleButtonClick);
     setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Crash));
 
-    m_dialog = new FramelessDialogBase(parent);
-    m_dialog->buildUpContent(this);
-    m_dialog->setWindowTitle(this->windowTitle());
-    m_dialog->setMinimumSize(600, 500);
+    setMinimumSize(600, 500);
 
-    Utilities::moveToCenter(m_dialog);
+    Utilities::moveToCenter(this);
 }
 
 CrashReport::~CrashReport() { delete ui; }
@@ -47,17 +44,15 @@ void CrashReport::setInfomation(const QString &info) {
     ui->textBrowser->setText(info);
 }
 
-int CrashReport::exec() { return m_dialog->exec(); }
-
 void CrashReport::handleButtonClick(QAbstractButton *button) {
     if (button == ui->buttonBox->button(QDialogButtonBox::Save)) {
         auto clipboard = qApp->clipboard();
         clipboard->setText(ui->textBrowser->toPlainText());
-        Toast::toast(m_dialog,
+        Toast::toast(this,
                      ThemeManager::instance().standardPixmap(
                          ThemeManager::StandardIcon::Copy),
                      tr("Copy to clipboard"));
     } else {
-        m_dialog->done(1);
+        accept();
     }
 }

@@ -18,13 +18,15 @@
 #ifndef RENAMESYMBOLDIALOG_H
 #define RENAMESYMBOLDIALOG_H
 
-#include <QLineEdit>
+#include <QDialog>
 #include <QList>
 #include <QString>
 
-#include "framelessdialogbase.h"
+namespace Ui {
+class RenameSymbolDialog;
+}
 
-class RenameSymbolDialog final : public FramelessDialogBase {
+class RenameSymbolDialog final : public QDialog {
     Q_OBJECT
 
 public:
@@ -38,10 +40,12 @@ public:
                                 const QList<FileEntry> &files,
                                 QWidget *parent = nullptr);
 
+    ~RenameSymbolDialog() override;
+
     QString newName() const;
 
 private:
-    QLineEdit *m_nameEdit;
+    Ui::RenameSymbolDialog *ui;
 };
 
 #endif // RENAMESYMBOLDIALOG_H

@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMainWindow>
 #include <QMenuBar>
 #include <QStatusBar>
 #include <QToolBar>
@@ -17,7 +18,6 @@
 
 #include "filesystem_checks.h"
 #include "generated_bindings.hpp"
-#include "luau/runtime/scriptwindowfactory.h"
 #include "luau/wingluaurequire.h"
 extern "C" int luaopen_cffi(lua_State *L);
 #include <array>
@@ -26,7 +26,6 @@ extern "C" int luaopen_cffi(lua_State *L);
 #include <optional>
 #include <set>
 #include <string>
-#include <type_traits>
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -43,7 +42,6 @@ extern "C" int luaopen_cffi(lua_State *L);
 #include <QTimer>
 
 #include "dialog/colorpickerdialog.h"
-#include "dialog/framelessdialogbase.h"
 
 namespace {
 void inspectMethods(lua_State *L, int index, std::set<const void *> &visited,
@@ -103,12 +101,7 @@ bool checkDialog(lua_State *L, const QString &script, Complete complete,
         if (!window) {
             return;
         }
-        Dialog *dialog = nullptr;
-        if constexpr (std::is_same_v<Dialog, ColorPickerDialog>) {
-            dialog = window->findChild<ColorPickerDialog *>();
-        } else {
-            dialog = qobject_cast<Dialog *>(window);
-        }
+        auto *dialog = qobject_cast<Dialog *>(window);
         if (!dialog || !dialog->isVisible() || window->parentWidget() ||
             (!title.isNull() && window->windowTitle() != title)) {
             window->reject();
@@ -485,14 +478,6 @@ int runRegistrationTest() {
         lua_close(L);
         return 1;
     }
-    qtluau::setUiWidgetResolver(ScriptWindowFactory::create);
-    qtluau::setUiWidgetCreatedCallback(ScriptWindowFactory::created);
-    qtluau::setWidgetContentResolver(ScriptWindowFactory::content);
-    qtluau::setWidgetContentMutators(ScriptWindowFactory::setContent,
-                                     ScriptWindowFactory::takeContent);
-    qtluau::setUiWidgetFinalizer(ScriptWindowFactory::finalize);
-    qtluau::setWindowMenuAccessors(ScriptWindowFactory::menu,
-                                   ScriptWindowFactory::setMenu);
     int qtLoads = 0;
     if (!require.registerBuiltinLoader("qt", [&](lua_State *state) {
             ++qtLoads;
@@ -553,11 +538,12 @@ int runRegistrationTest() {
         const QByteArray xml =
             R"XML(<ui version="4.0"><class>Window</class><widget class="QMainWindow" name="Window"><widget class="QWidget" name="centralwidget"><layout class="QVBoxLayout" name="layout"><item><widget class="QPushButton" name="button"/></item></layout></widget><widget class="QMenuBar" name="menubar"/><widget class="QStatusBar" name="statusbar"/><widget class="QToolBar" name="toolbar"/></widget><resources/><connections/></ui>)XML";
         auto *root = qtluau::loadUiWidgetXmlNative(xml);
-        auto *window = qobject_cast<FramelessMainWindow *>(root);
-        if (!window || !window->centralWidget() || !window->menuBar() ||
+        auto *window = qobject_cast<QMainWindow *>(root);
+        if (!window || !window->centralWidget() ||
+            !window->findChild<QMenuBar *>(QStringLiteral("menubar")) ||
             !window->findChild<QToolBar *>(QStringLiteral("toolbar")) ||
             !window->findChild<QStatusBar *>(QStringLiteral("statusbar"))) {
-            std::cerr << "UI host window assembly failed\n";
+            std::cerr << "Qt main window assembly failed\n";
             delete root;
             return 1;
         }
@@ -565,9 +551,8 @@ int runRegistrationTest() {
         const QByteArray dialogXml =
             R"XML(<ui version="4.0"><class>Dialog</class><widget class="QDialog" name="Dialog"><layout class="QVBoxLayout" name="layout"><item><widget class="QLabel" name="label"/></item></layout></widget><resources/><connections/></ui>)XML";
         root = qtluau::loadUiWidgetXmlNative(dialogXml);
-        auto *dialog = qobject_cast<FramelessDialogBase *>(root);
-        if (!dialog || !ScriptWindowFactory::content(dialog) ||
-            !ScriptWindowFactory::content(dialog)->layout() ||
+        auto *dialog = qobject_cast<QDialog *>(root);
+        if (!dialog || !dialog->layout() ||
             !dialog->findChild<QWidget *>(QStringLiteral("label"))) {
             std::cerr << "UI dialog content assembly failed\n";
             delete root;
@@ -672,7 +657,11 @@ assert(form:find_child_widget(ustring("中文标签")):object_name():equals("中
 assert(not pcall(qt.QDialog))
 local dialog = qt.QDialog.new()
 dialog:set_window_title("dialog")
+local layout = qt.QVBoxLayout.new()
+dialog:set_layout(layout)
+assert(dialog:layout() ~= nil)
 local window = qt.QMainWindow.new()
+assert(window:central_widget() == nil)
 local menu = window:menu_bar()
 menu:set_object_name("menu")
 assert(window:menu_widget():object_name():to_utf8() == "menu")

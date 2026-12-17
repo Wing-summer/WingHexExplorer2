@@ -28,7 +28,7 @@ namespace Ui {
 class ColorPickerDialog;
 }
 
-class ColorPickerDialog : public QWidget {
+class ColorPickerDialog : public QDialog {
     Q_OBJECT
     Q_PROPERTY(
         QColor color READ color WRITE setColor NOTIFY sigOnColorChanged FINAL)
@@ -44,9 +44,6 @@ public:
     QColor color() const;
     void setColor(const QColor &newColor);
 
-public slots:
-    int exec();
-
 signals:
     void sigOnColorChanged();
 
@@ -57,7 +54,6 @@ private slots:
     void resetColor();
 
 private:
-    void bindButtons(QDialog *window);
     void setOptions(QColorDialog::ColorDialogOptions options);
     void updateColor();
     void updateHueSlider();

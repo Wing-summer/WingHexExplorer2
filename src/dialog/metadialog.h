@@ -27,9 +27,8 @@
 #include <QPalette>
 
 #include "control/huecolorpickerslider.h"
-#include "framelessdialogbase.h"
 
-class MetaDialog : public FramelessDialogBase {
+class MetaDialog : public QDialog {
     Q_OBJECT
 public:
     explicit MetaDialog(QWidget *parent);

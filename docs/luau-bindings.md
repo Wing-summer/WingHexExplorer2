@@ -153,9 +153,9 @@ Installation also deploys these files with their generated names through the `Lu
 
 ## Add native classes / 增加原生类
 
-Add an extensions rule with a header glob, explicit classes and public/access policy. For host-owned implementation/MOC, retain reference mode and compile_moc=false. Restricted members require meta-object or friend access. A custom dialog can expose QWidget as its base; UI roots are controlled by the host resolver.
+Add an extensions rule with a header glob, explicit classes and public/access policy. For host-owned implementation/MOC, retain reference mode and compile_moc=false. Restricted members require meta-object or friend access. Use QDialog as the base for custom dialogs that expose dialog methods.
 
-新增类可将 headers 设为整个目录的 glob，classes 维护暴露策略。private/protected 不绕过 C++ 权限；公共默认 public。容器属性赋值使用 table 快照，宿主保留 QObject 所有权和线程规则。详见框架的 docs/extensions.md。
+新增类可将 headers 设为整个目录的 glob，classes 维护暴露策略。private/protected 不绕过 C++ 权限；公共默认 public。容器属性赋值使用 table 快照，宿主保留 QObject 所有权和线程规则。需要暴露对话框方法的自定义窗口使用 QDialog 作为基类。详见框架的 docs/extensions.md。
 
 ## Validation / 验证
 

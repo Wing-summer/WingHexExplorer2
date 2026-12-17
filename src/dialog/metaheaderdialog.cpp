@@ -24,14 +24,13 @@
 #include <QVBoxLayout>
 
 MetaHeaderDialog::MetaHeaderDialog(const QVector<bool> &origin, QWidget *parent)
-    : FramelessDialogBase(parent), m_result(origin) {
+    : QDialog(parent), m_result(origin) {
     QStringList header{tr("Begin"), tr("End"), tr("Foreground"),
                        tr("Background"), tr("Comment")};
     auto total = header.size();
     Q_ASSERT(origin.size() == total);
 
-    auto widget = new QWidget(this);
-    auto layout = new QVBoxLayout(widget);
+    auto layout = new QVBoxLayout(this);
 
     auto l = new QLabel(tr("Select columns to show"), this);
     layout->addWidget(l);
@@ -56,7 +55,6 @@ MetaHeaderDialog::MetaHeaderDialog(const QVector<bool> &origin, QWidget *parent)
     connect(s, &QShortcut::activated, this, &MetaHeaderDialog::on_accept);
     layout->addWidget(dbbox);
 
-    buildUpContent(widget);
     this->setWindowTitle(tr("Annotation columns"));
 }
 

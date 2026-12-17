@@ -69,13 +69,12 @@ bool ScriptBuildOutput::confirmOutput(QWidget *parent, const QString &caption,
 
 PackageDialog::PackageDialog(const QString &input, const ScriptProject *project,
                              const BuildReport &report, QWidget *parent)
-    : FramelessDialogBase(parent), ui(std::make_unique<Ui::PackageDialog>()),
+    : QDialog(parent), ui(std::make_unique<Ui::PackageDialog>()),
       m_report(report),
       m_suffix(project ? ScriptBuild::packageSuffix(project->kind)
                        : ScriptFiles::suffix(ScriptFiles::Kind::ScriptBundle)) {
-    auto *content = new QWidget(this);
-    ui->setupUi(content);
-    content->setWindowIcon(ThemeManager::instance().standardIcon(
+    ui->setupUi(this);
+    setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Device));
 
     ui->output->setText(ScriptBuildOutput::outputBasePath(input) + m_suffix);
@@ -104,7 +103,6 @@ PackageDialog::PackageDialog(const QString &input, const ScriptProject *project,
     } else {
         setCounts(1, 0);
     }
-    buildUpContent(content);
     resize(fontMetrics().horizontalAdvance(QChar('0')) * 60,
            sizeHint().height());
     Utilities::moveToCenter(this);
@@ -124,7 +122,7 @@ ScriptPackageOptions PackageDialog::options() const {
 void PackageDialog::accept() {
     if (m_package->isEnabled() &&
         ScriptBuildOutput::confirmOutput(this, windowTitle(), output())) {
-        FramelessDialogBase::accept();
+        QDialog::accept();
     }
 }
 

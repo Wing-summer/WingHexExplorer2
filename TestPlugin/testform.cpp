@@ -34,7 +34,7 @@
 #include "readertestform.h"
 
 TestForm::TestForm(WingHex::IWingPlugin *plg, QWidget *parent)
-    : WingHex::WingPluginWidget(plg, parent), ui(new Ui::TestForm) {
+    : WingHex::WingPluginDialog(plg, parent), ui(new Ui::TestForm) {
     ui->setupUi(this);
     connect(ui->btnSendLog, &QPushButton::clicked, this, &TestForm::sendLog);
     connect(ui->btnSendToast, &QPushButton::clicked, this,

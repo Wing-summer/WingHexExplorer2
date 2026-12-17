@@ -20,6 +20,7 @@
 
 #include <functional>
 
+#include <QDialog>
 #include <QEvent>
 #include <QIcon>
 #include <QList>
@@ -27,13 +28,12 @@
 #include <QString>
 
 #include "control/editor/editorsaveresult.h"
-#include "framelessdialogbase.h"
 
 namespace Ui {
 class MutiSaveDialog;
 }
 
-class MutiSaveDialog : public QWidget {
+class MutiSaveDialog : public QDialog {
     Q_OBJECT
 
 public:
@@ -74,9 +74,6 @@ public:
     explicit MutiSaveDialog(QList<Entry> entries, QWidget *parent = nullptr);
     virtual ~MutiSaveDialog() override;
 
-public slots:
-    int exec();
-
 protected:
     virtual bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -92,7 +89,6 @@ private:
 
 private:
     Ui::MutiSaveDialog *ui;
-    FramelessDialogBase *m_dialog;
 
     QList<Entry> m_entries;
 };

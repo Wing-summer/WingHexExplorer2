@@ -18,12 +18,11 @@
 #ifndef ENCODINGDIALOG_H
 #define ENCODINGDIALOG_H
 
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QListWidget>
 
-#include "framelessdialogbase.h"
-
-class EncodingDialog : public FramelessDialogBase {
+class EncodingDialog : public QDialog {
     Q_OBJECT
 public:
     EncodingDialog(QStringConverter::Encoding enc, QWidget *parent = nullptr);

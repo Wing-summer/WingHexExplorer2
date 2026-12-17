@@ -29,9 +29,8 @@
 #include "control/toast.h"
 
 CheckSumDialog::CheckSumDialog(QVector<int> &cs, QWidget *parent)
-    : FramelessDialogBase(parent) {
-    auto widget = new QWidget(this);
-    auto layout = new QVBoxLayout(widget);
+    : QDialog(parent) {
+    auto layout = new QVBoxLayout(this);
 
     this->setFixedSize(500, 600);
     auto l = new QLabel(tr("Select checksums to calculate"), this);
@@ -88,7 +87,6 @@ CheckSumDialog::CheckSumDialog(QVector<int> &cs, QWidget *parent)
     connect(s, &QShortcut::activated, this, &CheckSumDialog::on_accept);
     layout->addWidget(dbbox);
 
-    buildUpContent(widget);
     setWindowTitle(tr("Checksum"));
     setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Checksum));

@@ -22,10 +22,10 @@
 #include <optional>
 
 #include <QCoreApplication>
+#include <QDialog>
 #include <QTextBrowser>
 #include <QWidget>
 
-#include "framelessdialogbase.h"
 #include "luau/plugin/scriptpluginpackage.h"
 #include "luau/scriptbuild.h"
 
@@ -33,7 +33,7 @@ namespace Ui {
 class BundleDetails;
 }
 
-class ScriptProjectDialog final : public FramelessDialogBase {
+class ScriptProjectDialog final : public QDialog {
     Q_OBJECT
 
 public:

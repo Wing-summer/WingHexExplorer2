@@ -2869,10 +2869,6 @@ bool EditorView::raiseDockWidget(const QObject *caller, QWidget *w) {
     return PluginSystem::instance().raiseDockWidget(caller, w);
 }
 
-QDialog *EditorView::createDialog(const QObject *caller, QWidget *content) {
-    return PluginSystem::instance().createDialog(caller, content);
-}
-
 void EditorView::msgAboutQt(const QObject *caller, QWidget *parent,
                             const QString &title) {
     return PluginSystem::instance().msgAboutQt(caller, parent, title);

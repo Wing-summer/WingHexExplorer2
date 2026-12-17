@@ -29,10 +29,9 @@
 #include "utilities.h"
 
 FindDialog::FindDialog(const FindInfo &info, QWidget *parent)
-    : FramelessDialogBase(parent) {
+    : QDialog(parent) {
 
-    auto widget = new QWidget(this);
-    auto layout = new QVBoxLayout(widget);
+    auto layout = new QVBoxLayout(this);
 
     layout->addWidget(new QLabel(tr("Mode"), this));
     m_findMode = new QComboBox(this);
@@ -138,7 +137,6 @@ FindDialog::FindDialog(const FindInfo &info, QWidget *parent)
     layout->addSpacing(20);
     layout->addWidget(dbbox);
 
-    buildUpContent(widget);
     setWindowTitle(tr("Find"));
     setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Find));

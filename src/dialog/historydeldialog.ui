@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>HistoryDelDialog</class>
- <widget class="QWidget" name="HistoryDelDialog">
+ <widget class="QDialog" name="HistoryDelDialog">
   <property name="geometry">
    <rect>
     <x>0</x>

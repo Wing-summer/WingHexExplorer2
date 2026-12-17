@@ -18,13 +18,13 @@
 #ifndef LAYOUTDELDIALOG_H
 #define LAYOUTDELDIALOG_H
 
-#include "framelessdialogbase.h"
+#include <QDialog>
 
 namespace Ui {
 class LayoutDelDialog;
 }
 
-class LayoutDelDialog : public QWidget {
+class LayoutDelDialog : public QDialog {
     Q_OBJECT
 
 public:
@@ -35,12 +35,8 @@ public:
 public:
     QStringList getResult() const;
 
-public slots:
-    int exec();
-
 private:
     Ui::LayoutDelDialog *ui;
-    FramelessDialogBase *m_dialog;
 };
 
 #endif // LAYOUTDELDIALOG_H

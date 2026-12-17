@@ -20,7 +20,6 @@
 
 #include <QApplication>
 #include <QBuffer>
-#include <QCloseEvent>
 #include <QDataStream>
 #include <QMenu>
 #include <QMessageBox>
@@ -34,7 +33,7 @@
 
 SettingDialog::SettingDialog(const QIcon &icon, const QString &title,
                              QWidget *parent)
-    : QWidget(parent), ui(new Ui::SettingDialog) {
+    : QDialog(parent), ui(new Ui::SettingDialog) {
     ui->setupUi(this);
 
     connect(ui->listWidget, &QListWidget::currentItemChanged, this,
@@ -71,11 +70,8 @@ SettingDialog::SettingDialog(const QIcon &icon, const QString &title,
         page->restore();
     });
 
-    m_dialog = new FramelessDialogBase(parent);
-    m_dialog->installEventFilter(this);
-    m_dialog->buildUpContent(this);
-    m_dialog->setWindowIcon(icon);
-    m_dialog->setWindowTitle(title);
+    setWindowIcon(icon);
+    setWindowTitle(title);
 
     ui->btnRestore->setStyleSheet(
         QStringLiteral("QToolButton::down-arrow {width:10px; height:10px; "
@@ -125,7 +121,6 @@ SettingDialog::~SettingDialog() {
         QObject::disconnect(page, nullptr, this, nullptr);
     }
     delete ui;
-    m_dialog->deleteLater();
 }
 
 void SettingDialog::addPage(WingHex::SettingPage *page,
@@ -202,7 +197,7 @@ void SettingDialog::showConfig(int index) {
         ui->listWidget->setCurrentRow(index);
     }
     Utilities::moveToCenter(this);
-    m_dialog->exec();
+    exec();
 }
 
 void SettingDialog::showConfig(WingHex::SettingPage *page) {
@@ -226,7 +221,7 @@ void SettingDialog::showConfig(QAnyStringView id) {
 QByteArray SettingDialog::saveLayout() {
     QByteArray ret;
     QDataStream buffer(&ret, QDataStream::WriteOnly);
-    buffer << m_dialog->saveGeometry();
+    buffer << saveGeometry();
     buffer << ui->splitter->saveState();
     return ret;
 }
@@ -237,7 +232,7 @@ void SettingDialog::restoreLayout(const QByteArray &layout) {
     QByteArray ret;
     buffer >> ret;
     if (!ret.isEmpty()) {
-        m_dialog->restoreGeometry(ret);
+        restoreGeometry(ret);
     }
     buffer >> ret;
     if (!ret.isEmpty()) {
@@ -245,25 +240,19 @@ void SettingDialog::restoreLayout(const QByteArray &layout) {
     }
 }
 
-bool SettingDialog::eventFilter(QObject *, QEvent *event) {
-    if (event->type() == QEvent::Close) {
-        auto e = static_cast<QCloseEvent *>(event);
-        auto page = m_pages.at(ui->listWidget->currentRow());
-        if (page->containUnsavedChanges()) {
-            auto ret =
-                QMessageBox::question(this, tr("Unsaved changes"),
-                                      tr("Discard unsaved changes and close?"));
-            if (ret == QMessageBox::Yes) {
-                page->discard();
-            } else {
-                page->highlightUnsavedChange();
-                event->ignore();
-                return true;
-            }
+void SettingDialog::reject() {
+    auto *page = m_pages.value(ui->listWidget->currentRow());
+    if (page && page->containUnsavedChanges()) {
+        if (QMessageBox::question(this, tr("Unsaved changes"),
+                                  tr("Discard unsaved changes and close?")) !=
+            QMessageBox::Yes) {
+            page->highlightUnsavedChange();
+            return;
         }
-        Q_EMIT sigOnClosing();
+        page->discard();
     }
-    return false;
+    Q_EMIT sigOnClosing();
+    QDialog::reject();
 }
 
 void SettingDialog::onPageRestartRequired() {
@@ -274,7 +263,7 @@ void SettingDialog::toastTakeEffectReboot(WingHex::SettingPage *page) {
     const auto icon = page ? page->categoryIcon().pixmap(200, 200)
                            : ThemeManager::instance().standardPixmap(
                                  ThemeManager::StandardIcon::Settings);
-    showRestartNotice(m_dialog, icon);
+    showRestartNotice(this, icon);
 }
 
 void SettingDialog::showRestartNotice(QWidget *parent, const QPixmap &icon) {

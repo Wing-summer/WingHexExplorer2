@@ -42,6 +42,8 @@
     ],
     "widgets": {
       "include": [
+        "QDialog",
+        "QMainWindow",
         "QVBoxLayout",
         "QHBoxLayout",
         "QGridLayout"
@@ -52,7 +54,8 @@
     },
     "ui_tools": {
       "enabled": true,
-      "allowed_roots": []
+      "allowed_roots": [],
+      "root_classes": []
     },
     "discovery": {
       "enabled": true,
@@ -72,22 +75,9 @@
       "dependencies": "transitive"
     },
     "target_version": "6.9.0",
-    "host_windows": [
-      "QDialog",
-      "QMainWindow"
-    ],
-    "content_methods": [
-      "QWidget::layout",
-      "QWidget::setLayout"
-    ],
+    "host_windows": [],
     "content_accessors": {
-      "QMainWindow::centralWidget": "get",
-      "QMainWindow::setCentralWidget": "set",
-      "QMainWindow::takeCentralWidget": "take",
-      "QMainWindow::menuBar": "menu",
-      "QMainWindow::menuWidget": "menu_widget",
-      "QMainWindow::setMenuBar": "set_menu",
-      "QMainWindow::setMenuWidget": "set_menu"
+      "QMainWindow::takeCentralWidget": "take"
     }
   },
   "exclude": {

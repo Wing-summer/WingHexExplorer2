@@ -28,9 +28,8 @@
 #include "utilities.h"
 
 EncodingDialog::EncodingDialog(QStringConverter::Encoding enc, QWidget *parent)
-    : FramelessDialogBase(parent) {
-    auto widget = new QWidget(this);
-    auto layout = new QVBoxLayout(widget);
+    : QDialog(parent) {
+    auto layout = new QVBoxLayout(this);
 
     this->setFixedSize(500, 600);
     auto l = new QLabel(tr("Select text encoding"), this);
@@ -53,7 +52,6 @@ EncodingDialog::EncodingDialog(QStringConverter::Encoding enc, QWidget *parent)
     connect(s, &QShortcut::activated, this, &EncodingDialog::on_accept);
     layout->addWidget(dbbox);
 
-    buildUpContent(widget);
     this->setWindowIcon(ThemeManager::instance().standardIcon(
         ThemeManager::StandardIcon::Encoding));
     this->setWindowTitle(tr("Encoding"));

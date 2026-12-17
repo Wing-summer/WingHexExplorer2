@@ -51,11 +51,10 @@ inline static QString processBytesCount(qint64 bytescount) {
 }
 
 FileInfoDialog::FileInfoDialog(EditorView *editor, QWidget *parent)
-    : FramelessDialogBase(parent), m_editor(editor) {
+    : QDialog(parent), m_editor(editor) {
     Q_ASSERT(editor);
 
-    auto widget = new QWidget(this);
-    auto layout = new QVBoxLayout(widget);
+    auto layout = new QVBoxLayout(this);
 
     m_lblicon = new QLabel(this);
     m_lblicon->setFixedHeight(ICON_SIZE);
@@ -82,8 +81,6 @@ FileInfoDialog::FileInfoDialog(EditorView *editor, QWidget *parent)
     layout->addSpacing(10);
     layout->addWidget(m_tb);
     layout->addWidget(m_clnbtn);
-
-    buildUpContent(widget);
 
     reloadData();
 

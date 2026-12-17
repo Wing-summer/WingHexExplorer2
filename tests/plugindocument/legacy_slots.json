@@ -11,8 +11,6 @@
   "appAuthorPixmap(const QObject*)": "QPixmap",
   "standardPixmap(const QObject*,WingHex::StandardIcon)": "QPixmap",
   "standardIconData(const QObject*,WingHex::StandardIcon)": "QByteArray",
-  "createDialog(const QObject*,QWidget*)": "QDialog *",
-  "createMainWindow(const QObject*,QWidget*)": "QMainWindow *",
   "msgAboutQt(const QObject*,QWidget*,const QString&)": "void",
   "msgInformation(const QObject*,QWidget*,const QString&,const QString&,QMessageBox::StandardButtons,QMessageBox::StandardButton)": "QMessageBox::StandardButton",
   "msgQuestion(const QObject*,QWidget*,const QString&,const QString&,QMessageBox::StandardButtons,QMessageBox::StandardButton)": "QMessageBox::StandardButton",
