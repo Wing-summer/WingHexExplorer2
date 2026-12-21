@@ -68,18 +68,21 @@ int main(int argc, char **argv) {
     QSignalSpy invalid(&edit, &BinaryPatternEdit::sigOnInvalidPatternInput);
     QTest::keyClicks(&edit, QStringLiteral("4F (AB ?? ){1,3}"));
     QApplication::processEvents();
-    CHECK(edit.toPlainText() == QStringLiteral("4F (AB ?? ){1,3}"));
+    CHECK(edit.toPlainText() == QStringLiteral("4F (AB ?"
+                                               "?){1,3}"));
     CHECK(edit.document()->firstBlock().layout()->formats().size() >= 4);
     QTest::keyClicks(&edit, QStringLiteral("X"));
     CHECK(invalid.size() == 1);
     QApplication::clipboard()->setText(QStringLiteral("FA!00"));
     edit.paste();
     CHECK(invalid.size() == 2 &&
-          edit.toPlainText() == QStringLiteral("4F (AB ?? ){1,3}"));
+          edit.toPlainText() == QStringLiteral("4F (AB ?"
+                                               "?){1,3}"));
     QApplication::clipboard()->setText(QStringLiteral(" 4A"));
     edit.paste();
     edit.undo();
-    CHECK(edit.toPlainText() == QStringLiteral("4F (AB ?? ){1,3}"));
+    CHECK(edit.toPlainText() == QStringLiteral("4F (AB ?"
+                                               "?){1,3}"));
     edit.redo();
     CHECK(edit.toPlainText().endsWith(QStringLiteral(" 4A")));
     edit.markError(3, Qt::red);
@@ -87,6 +90,108 @@ int main(int argc, char **argv) {
     CHECK(edit.extraSelections().first().format.underlineColor() == Qt::red);
     edit.markError(-1, Qt::red);
     CHECK(edit.extraSelections().isEmpty());
+    for (const auto &example : QList<QPair<QString, QString>>{
+             {QStringLiteral("aa33{5}cc"), QStringLiteral("AA 33{5} CC")},
+             {QStringLiteral("4f??{3}4a"), QStringLiteral("4F ??{3} 4A")},
+             {QStringLiteral("(aa bb){1,3}cc"),
+              QStringLiteral("(AA BB){1,3} CC")},
+             {QStringLiteral("aa   bb"), QStringLiteral("AA BB")},
+             {QStringLiteral("a?b?"), QStringLiteral("A? B?")}}) {
+        edit.clear();
+        QApplication::clipboard()->setText(example.first);
+        edit.paste();
+        CHECK(edit.toPlainText() == example.second);
+        edit.undo();
+        CHECK(edit.toPlainText().isEmpty());
+        edit.redo();
+        CHECK(edit.toPlainText() == example.second);
+    }
+    edit.clear();
+    QTest::keyClicks(&edit, QStringLiteral("aa33{5}cc"));
+    CHECK(edit.toPlainText() == QStringLiteral("AA 33{5} CC"));
+    edit.undo();
+    edit.redo();
+    CHECK(edit.toPlainText() == QStringLiteral("AA 33{5} CC"));
+    edit.clear();
+    QTest::keyClicks(&edit, QStringLiteral("a"));
+    CHECK(edit.toPlainText() == QStringLiteral("A"));
+    QTest::keyClicks(&edit, QStringLiteral("a{1,"));
+    CHECK(edit.toPlainText() == QStringLiteral("AA{1,"));
+    QTest::keyClicks(&edit, QStringLiteral("3}bb"));
+    CHECK(edit.toPlainText() == QStringLiteral("AA{1,3} BB"));
+    auto cursor = edit.textCursor();
+    cursor.setPosition(8);
+    cursor.setPosition(10, QTextCursor::KeepAnchor);
+    edit.setTextCursor(cursor);
+    QTest::keyClicks(&edit, QStringLiteral("cc"));
+    CHECK(edit.toPlainText() == QStringLiteral("AA{1,3} CC"));
+    QTest::keyClick(&edit, Qt::Key_Backspace);
+    CHECK(edit.toPlainText() == QStringLiteral("AA{1,3} C"));
+    QTest::keyClicks(&edit, QStringLiteral("c"));
+    CHECK(edit.toPlainText() == QStringLiteral("AA{1,3} CC"));
+    cursor = edit.textCursor();
+    cursor.setPosition(1);
+    edit.setTextCursor(cursor);
+    QTest::keyClicks(&edit, QStringLiteral("c"));
+    CHECK(edit.toPlainText() == QStringLiteral("AC A{1,3} CC"));
+    edit.undo();
+    CHECK(edit.toPlainText() == QStringLiteral("AA{1,3} CC"));
+    edit.redo();
+    CHECK(edit.toPlainText() == QStringLiteral("AC A{1,3} CC"));
+    edit.clear();
+    QTest::keyClicks(&edit, QStringLiteral("ab cd"));
+    CHECK(edit.toPlainText() == QStringLiteral("AB CD"));
+    cursor = edit.textCursor();
+    cursor.setPosition(1);
+    edit.setTextCursor(cursor);
+    QTest::keyClicks(&edit, QStringLiteral("c"));
+    CHECK(edit.toPlainText() == QStringLiteral("AC BC D"));
+    edit.undo();
+    CHECK(edit.toPlainText() == QStringLiteral("AB CD"));
+    edit.redo();
+    CHECK(edit.toPlainText() == QStringLiteral("AC BC D"));
+    edit.clear();
+    QTest::keyClicks(&edit, QStringLiteral("ab cd"));
+    cursor = edit.textCursor();
+    cursor.setPosition(3);
+    cursor.setPosition(5, QTextCursor::KeepAnchor);
+    edit.setTextCursor(cursor);
+    QTest::keyClick(&edit, Qt::Key_Backspace);
+    CHECK(edit.toPlainText() == QStringLiteral("AB"));
+    edit.clear();
+    QTest::keyClicks(&edit, QStringLiteral("ab cd"));
+    cursor = edit.textCursor();
+    cursor.setPosition(2);
+    edit.setTextCursor(cursor);
+    QTest::keyClick(&edit, Qt::Key_Return);
+    CHECK(edit.toPlainText() == QStringLiteral("AB\nCD"));
+    edit.clear();
+    QApplication::clipboard()->setText(QStringLiteral("aa b\nccdd"));
+    edit.paste();
+    CHECK(edit.toPlainText() == QStringLiteral("AA B\nCC DD"));
+    edit.clear();
+    QTest::keyClicks(&edit, QStringLiteral("a b  cd "));
+    CHECK(edit.toPlainText() == QStringLiteral("AB CD"));
+    cursor = edit.textCursor();
+    cursor.setPosition(3);
+    edit.setTextCursor(cursor);
+    QTest::keyClick(&edit, Qt::Key_Backspace);
+    CHECK(edit.toPlainText() == QStringLiteral("AC D"));
+    edit.undo();
+    CHECK(edit.toPlainText() == QStringLiteral("AB CD"));
+    edit.clear();
+    QApplication::clipboard()->setText(QStringLiteral("aa33{2}cc"));
+    edit.paste();
+    BinaryPatternQuery original;
+    original.pattern = QStringLiteral("aa33{2}cc");
+    BinaryPatternQuery formatted;
+    formatted.pattern = edit.toPlainText();
+    const auto sample = QByteArray::fromHex("aa3333cc");
+    const auto originalMatches = scan(sample, original).matches;
+    const auto formattedMatches = scan(sample, formatted).matches;
+    CHECK(originalMatches.size() == 1 && formattedMatches.size() == 1);
+    CHECK(originalMatches.first().offset == formattedMatches.first().offset &&
+          originalMatches.first().length == formattedMatches.first().length);
     BinaryPatternQuery p;
     p.pattern = QStringLiteral("4F??{3}4A");
     auto data = QByteArray::fromHex("4f1122334a");

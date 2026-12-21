@@ -24,6 +24,7 @@
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QSyntaxHighlighter>
+#include <QTextCursor>
 
 class BinaryPatternEdit;
 
@@ -75,6 +76,19 @@ protected:
 private:
     void updateColor(QColor &current, const QColor &color);
     bool allowed(const QString &text);
+    void formatIncremental(int startPosition, int endPosition);
+    void keyPressAndFormat(QKeyEvent *event);
+
+    template <typename Edit>
+    inline void editAndFormat(Edit &&edit) {
+        auto cursor = textCursor();
+        const int start = cursor.selectionStart();
+        cursor.beginEditBlock();
+        edit();
+        const auto after = textCursor();
+        formatIncremental(start, after.selectionEnd());
+        cursor.endEditBlock();
+    }
 
 private:
     BinaryPatternHighlighter *m_highlighter;
