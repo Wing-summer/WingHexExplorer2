@@ -902,26 +902,27 @@ MainWindow::buildUpFindResultDock(ads::CDockManager *dock,
     m_findresult->setAsyncSortingEnabled(true);
     m_findresult->setColumnSortable(3, false);
     m_findresult->setColumnSortable(4, false);
+    m_findresult->setColumnSortRole(5, FindResultModel::SortValueRole);
     m_findresult->setColumnSortRole(2, FindResultModel::SortValueRole);
     m_findresult->setColumnSearchRole(3, FindResultModel::PlainTextRole);
     m_findresult->setColumnSearchRole(4, FindResultModel::PlainTextRole);
     m_findresult->setModel(m_findResultModel);
     m_findresult->horizontalHeader()->setSectionHidden(4, !fsds);
 
-    connect(
-        m_findresult, &QTableView::doubleClicked, this,
-        [this](const QModelIndex &index) {
-            auto editor = currentEditor();
-            auto e = editor->hexEditor();
-            auto fm = editor->findResult();
-            auto cursor = e->cursor();
-
-            cursor->moveTo(
-                fm.results.at(m_findresult->mapToSource(index).row()).offset);
-            if (cursor->selectionCount() <= 1 && index.column() >= 3) {
-                cursor->select(fm.lastFindData.second);
-            }
-        });
+    connect(m_findresult, &QTableView::doubleClicked, this,
+            [this](const QModelIndex &index) {
+                auto editor = currentEditor();
+                auto e = editor->hexEditor();
+                const auto &fm = editor->findResult();
+                const auto row = m_findresult->mapToSource(index).row();
+                if (row < 0 || row >= fm.results.size()) {
+                    return;
+                }
+                const auto &match = fm.results.at(row);
+                auto cursor = e->cursor();
+                cursor->moveTo(match.offset);
+                cursor->select(match.length);
+            });
 
     QTableViewExt::ColumnWidthPolicy contentWidth;
     const qreal numericLimits[] = {0.12, 0.10, 0.22};
@@ -1813,9 +1814,7 @@ void MainWindow::refreshScriptRunnerMenus() {
     if (!m_scriptRunnerGroup) {
         return;
     }
-    const auto buttons = m_scriptRunnerGroup->findChildren<QToolButton *>(
-        QString(), Qt::FindDirectChildrenOnly);
-    for (auto *button : buttons) {
+    for (auto *button : m_scriptRunnerGroup->buttons()) {
         m_scriptRunnerGroup->removeButton(button);
         if (auto *menu = button->menu()) {
             menu->deleteLater();
@@ -2537,16 +2536,11 @@ void MainWindow::on_findfile() {
     }
     auto hexeditor = editor->hexEditor();
 
-    static FindDialog::FindInfo info;
-    info.isSel = hexeditor->selectionCount() == 1;
-
-    FindDialog fd(info, this);
+    static FindDialog::State state;
+    FindDialog fd(state, hexeditor->selectionCount() > 0, this);
     if (fd.exec() && editor && editor->isDocumentOpen()) {
-        auto r = fd.getResult();
-        info.isStringFind = r.isStringFind;
-        info.encoding = r.encoding;
-        info.findValue = r.value;
-
+        state = fd.state();
+        const auto r = fd.query();
         connect(editor, &EditorView::sigOnSearchResultsInvalidated,
                 m_findResultModel, &FindResultModel::refresh,
                 Qt::UniqueConnection);
@@ -2580,6 +2574,11 @@ void MainWindow::on_findfile() {
                 break;
             }
 
+            const auto skipped = editor->findResult().skipped;
+            if (skipped) {
+                message += QStringLiteral("\n") +
+                           tr("Strings over 1 MiB skipped: %1").arg(skipped);
+            }
             Toast::toast(this,
                          theme.standardPixmap(ThemeManager::StandardIcon::Find),
                          message);
@@ -3192,9 +3191,13 @@ void MainWindow::on_exportfindresult() {
         fobj.insert(QStringLiteral("file"), fileUrl.url());
         fobj.insert(QStringLiteral("encoding"), findresitem.encoding);
 
-        auto d = findresitem.lastFindData;
-
-        fobj.insert(QStringLiteral("find"), d.first);
+        const auto &pattern = findresitem.pattern;
+        fobj.insert(QStringLiteral("mode"), Search::modeName(pattern));
+        fobj.insert(QStringLiteral("find"), Search::expression(pattern));
+        if (const auto num = std::get_if<NumericQuery>(&pattern)) {
+            fobj.insert(QStringLiteral("type"), int(num->type));
+            fobj.insert(QStringLiteral("bigEndian"), num->bigEndian);
+        }
         QJsonArray arr;
         for (int i = 0; i < c; i++) {
             auto data = findresitem.results.at(i);
@@ -3205,6 +3208,15 @@ void MainWindow::on_exportfindresult() {
             jobj.insert(QStringLiteral("range"), findresitem.generateRange(i));
             jobj.insert(QStringLiteral("decoding"),
                         findresitem.generateDecoding(i));
+            jobj.insert(QStringLiteral("length"), QString::number(data.length));
+            if (data.encodings) {
+                jobj.insert(QStringLiteral("encodings"),
+                            QJsonArray::fromStringList(
+                                Search::encodingNames(data.encodings)));
+            }
+            if (findresitem.numeric()) {
+                jobj.insert(QStringLiteral("number"), data.value);
+            }
             arr.append(jobj);
         }
         fobj.insert(QStringLiteral("data"), arr);

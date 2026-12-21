@@ -41,6 +41,11 @@ public:
     /// \return The number of buttons
     int buttonCount() const;
 
+    /// Get the buttons in the button group.
+    ///
+    /// \return The buttons
+    QList<QToolButton *> buttons() const;
+
     /// Add a button to the group.
     ///
     /// \param[in] button The button

@@ -20,6 +20,7 @@
 
 #include <QAbstractTableModel>
 
+#include "class/search.h"
 #include "utilities.h"
 
 class FindResultModel : public QAbstractTableModel {
@@ -27,6 +28,18 @@ class FindResultModel : public QAbstractTableModel {
 
 public:
     enum DataRole { SortValueRole = Qt::UserRole + 100, PlainTextRole };
+
+    enum Column {
+        Line,
+        Col,
+        Offset,
+        Value,
+        DecodedText,
+        Length,
+        Extra,
+        CompactColumnCount = Extra,
+        FullColumnCount
+    };
 
     struct FindInfo {
         QByteArray cheader;
@@ -64,8 +77,7 @@ public:
         }
     };
 
-    struct FindResult {
-        qsizetype offset = -1;
+    struct FindResult : WingHex::SearchMatch {
         qsizetype line = -1;
         qsizetype col = -1;
     };
@@ -73,14 +85,25 @@ public:
     struct FindData {
         QList<FindResult> results;
         QList<FindInfo> findData;
-        QPair<QString, qsizetype> lastFindData;
+        SearchPattern pattern = WingHex::BinaryPatternQuery{};
+        qsizetype skipped = 0;
+
+        inline bool hasEncodings() const {
+            return std::holds_alternative<WingHex::StringsQuery>(pattern) ||
+                   std::holds_alternative<WingHex::RegexQuery>(pattern);
+        }
+
+        inline bool numeric() const {
+            return std::holds_alternative<WingHex::NumericQuery>(pattern);
+        }
+
         QStringConverter::Encoding encoding =
             QStringConverter::Encoding::Latin1;
 
         inline void clear() {
             results.clear();
             findData.clear();
-            lastFindData = {};
+            skipped = 0;
         }
 
         inline QString generateRange(qsizetype idx) const {

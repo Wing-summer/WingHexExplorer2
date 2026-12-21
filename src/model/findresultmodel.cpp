@@ -46,7 +46,9 @@ int FindResultModel::rowCount(const QModelIndex &parent) const {
 
 int FindResultModel::columnCount(const QModelIndex &parent) const {
     Q_UNUSED(parent);
-    return 5;
+    return m_data && (m_data->hasEncodings() || m_data->numeric())
+               ? FullColumnCount
+               : CompactColumnCount;
 }
 
 QVariant FindResultModel::data(const QModelIndex &index, int role) const {
@@ -57,12 +59,14 @@ QVariant FindResultModel::data(const QModelIndex &index, int role) const {
     if (role == SortValueRole) {
         const auto &result = m_data->results.at(index.row());
         switch (index.column()) {
-        case 0:
+        case Line:
             return result.line;
-        case 1:
+        case Col:
             return result.col;
-        case 2:
+        case Offset:
             return result.offset;
+        case Length:
+            return result.length;
         default:
             return {};
         }
@@ -73,16 +77,16 @@ QVariant FindResultModel::data(const QModelIndex &index, int role) const {
     switch (role) {
     case Qt::DisplayRole: {
         auto row = index.row();
-        auto r = m_data->results.at(row);
+        const auto &r = m_data->results.at(row);
         switch (index.column()) {
-        case 0: // line
+        case Line:
             return r.line;
-        case 1: // col
+        case Col:
             return r.col;
-        case 2: // offset
+        case Offset:
             return QString(QStringLiteral("0x") +
                            QString::number(r.offset, 16).toUpper());
-        case 3: {
+        case Value: {
             // range
             auto data = m_data->findData.at(row);
             QString buffer =
@@ -102,31 +106,42 @@ QVariant FindResultModel::data(const QModelIndex &index, int role) const {
 
             return buffer;
         }
-        case 4: { // decoding
+        case DecodedText: {
+            if (r.encodings) {
+                return QStringLiteral("<b>%1</b>").arg(r.value.toHtmlEscaped());
+            }
             auto data = m_data->findData.at(row);
             QString buffer =
-                Utilities::decodingString(data.cheader, m_data->encoding) +
+                Utilities::decodingString(data.cheader, m_data->encoding)
+                    .toHtmlEscaped() +
                 QStringLiteral(" <b>");
             if (!data.hbuffer.isEmpty()) {
-                buffer += Utilities::decodingString(data.hbuffer);
+                buffer +=
+                    Utilities::decodingString(data.hbuffer).toHtmlEscaped();
                 if (!data.tbuffer.isEmpty()) {
                     buffer += QStringLiteral(" ... ");
                 }
             }
 
-            buffer += Utilities::decodingString(data.tbuffer) +
+            buffer += Utilities::decodingString(data.tbuffer).toHtmlEscaped() +
                       QStringLiteral("</b> ") +
-                      Utilities::decodingString(data.ctailer);
+                      Utilities::decodingString(data.ctailer).toHtmlEscaped();
 
             return buffer;
         }
+        case Length:
+            return r.length;
+        case Extra:
+            return m_data->numeric() ? r.value
+                                     : Search::encodingNames(r.encodings)
+                                           .join(QStringLiteral(", "));
         }
         return QVariant();
     }
     case Qt::TextAlignmentRole:
         switch (index.column()) {
-        case 3:
-        case 4:
+        case Value:
+        case DecodedText:
             return Qt::AlignLeft;
         default:
             return Qt::AlignCenter;
@@ -140,16 +155,21 @@ QVariant FindResultModel::headerData(int section, Qt::Orientation orientation,
     if (role == Qt::DisplayRole) {
         if (orientation == Qt::Horizontal) {
             switch (section) {
-            case 0:
+            case Line:
                 return tr("Line");
-            case 1:
+            case Col:
                 return tr("Column");
-            case 2:
+            case Offset:
                 return tr("Offset");
-            case 3:
+            case Value:
                 return tr("Value");
-            case 4:
+            case DecodedText:
                 return tr("Decoded text");
+            case Length:
+                return tr("Length");
+            case Extra:
+                return m_data && m_data->numeric() ? tr("Number")
+                                                   : tr("Encodings");
             }
         } else {
             return section + 1;
@@ -157,16 +177,22 @@ QVariant FindResultModel::headerData(int section, Qt::Orientation orientation,
     } else if (role == Qt::UserRole) {
         if (orientation == Qt::Horizontal) {
             switch (section) {
-            case 0:
+            case Line:
                 return QStringLiteral("line");
-            case 1:
+            case Col:
                 return QStringLiteral("col");
-            case 2:
+            case Offset:
                 return QStringLiteral("offset");
-            case 3:
+            case Value:
                 return QStringLiteral("value");
-            case 4:
+            case DecodedText:
                 return QStringLiteral("encoding");
+            case Length:
+                return QStringLiteral("length");
+            case Extra:
+                return m_data && m_data->numeric()
+                           ? QStringLiteral("number")
+                           : QStringLiteral("encodings");
             }
         }
     }
@@ -183,7 +209,8 @@ void FindResultModel::setEncoding(
         m_data->encoding = newEncoding;
         const int rows = rowCount(QModelIndex());
         if (rows > 0) {
-            Q_EMIT dataChanged(index(0, 4), index(rows - 1, 4));
+            Q_EMIT dataChanged(index(0, DecodedText),
+                               index(rows - 1, DecodedText));
         }
     }
 }
@@ -196,29 +223,39 @@ void FindResultModel::clear() {
     }
 }
 
-void FindResultModel::refresh() { Q_EMIT layoutChanged(); }
+void FindResultModel::refresh() {
+    beginResetModel();
+    endResetModel();
+}
 
 QString FindResultModel::copyContent(const QModelIndex &index) const {
-    if (index.isValid()) {
+    if (m_data && index.isValid() && index.row() < m_data->results.size()) {
         auto row = index.row();
         auto r = m_data->results.at(row);
         switch (index.column()) {
-        case 0: // line
+        case Line:
             return QString::number(r.line);
-        case 1: // col
+        case Col:
             return QString::number(r.col);
-        case 2: // offset
+        case Offset:
             return QStringLiteral("0x") +
                    QString::number(r.offset, 16).toUpper();
-        case 3: {
+        case Value: {
             // range
             auto data = m_data->findData.at(row);
             return data.generateRange();
         }
-        case 4: { // decoding
+        case DecodedText: {
+            if (r.encodings) {
+                return r.value;
+            }
             auto data = m_data->findData.at(row);
             return data.generateDecoding(m_data->encoding);
         }
+        case Length:
+            return QString::number(r.length);
+        case Extra:
+            return this->data(index, Qt::DisplayRole).toString();
         }
     }
     return {};

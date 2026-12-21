@@ -3071,6 +3071,14 @@ QHexView
     qproperty-borderColor: #bfc3c7;
 }
 
+BinaryPatternEdit
+{
+    qproperty-hexColor: #125692;
+    qproperty-wildcardColor: #9a4600;
+    qproperty-groupColor: #762da3;
+    qproperty-repeatColor: #006855;
+}
+
 Toast
 {
     qproperty-textcolor: black;

@@ -876,6 +876,33 @@ public:
                 REQUIRE(usage);
                 REQUIRE(a.readBytes(0, 3) == QByteArrayLiteral("abc"));
                 REQUIRE(a.findNext(0, QByteArrayLiteral("bc")) == 1);
+                BinaryPatternQuery pattern;
+                pattern.pattern = QStringLiteral("61 ??{1,3} 63");
+                const auto page = a.findPattern(pattern);
+                REQUIRE(page.error == SearchError::Success);
+                REQUIRE(page.matches.size() == 1);
+                REQUIRE(page.matches.first().length == 3);
+                SearchPage fromWorker;
+                std::thread worker(
+                    [&] { fromWorker = a.findPattern(pattern); });
+                worker.join();
+                REQUIRE(fromWorker.error == SearchError::Success);
+                REQUIRE(fromWorker.matches.size() == 1);
+                StringQuery text;
+                text.text = QStringLiteral("abc");
+                REQUIRE(a.findString(text).matches.size() == 1);
+                StringsQuery strings;
+                strings.minimumLength = 3;
+                REQUIRE(!a.findStrings(strings).matches.isEmpty());
+                RegexQuery regex;
+                regex.minimumLength = 3;
+                regex.pattern = QStringLiteral("bc");
+                regex.mode = RegexMode::Extract;
+                REQUIRE(a.findRegex(regex).matches.first().offset == 1);
+                NumericQuery number;
+                number.type = SearchNumber::UInt8;
+                number.minimum = QStringLiteral("97");
+                REQUIRE(a.findNumeric(number).matches.first().offset == 0);
                 REQUIRE(!b.use());
             }
             REQUIRE(a.readBytes(0, 3).isEmpty());

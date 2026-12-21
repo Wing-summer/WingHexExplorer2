@@ -485,6 +485,16 @@ public slots:
     QByteArray readBytes(const QObject *sender, qsizetype offset,
                          qsizetype count);
 
+    WingHex::SearchPage findStrings(const QObject *sender,
+                                    const WingHex::StringsQuery &query);
+    WingHex::SearchPage findString(const QObject *sender,
+                                   const WingHex::StringQuery &query);
+    WingHex::SearchPage findRegex(const QObject *sender,
+                                  const WingHex::RegexQuery &query);
+    WingHex::SearchPage findPattern(const QObject *sender,
+                                    const WingHex::BinaryPatternQuery &query);
+    WingHex::SearchPage findNumeric(const QObject *sender,
+                                    const WingHex::NumericQuery &query);
     qsizetype findNext(const QObject *sender, qsizetype begin,
                        const QByteArray &ba);
 

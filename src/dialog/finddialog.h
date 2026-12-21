@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -18,51 +18,83 @@
 #ifndef FINDDIALOG_H
 #define FINDDIALOG_H
 
-#include <QComboBox>
+#include <memory>
+
+#include <QButtonGroup>
+#include <QCheckBox>
 #include <QDialog>
-#include <QLineEdit>
-#include <QObject>
-#include <QRadioButton>
-#include <QTextEdit>
+#include <QGroupBox>
+#include <QList>
+#include <QSpinBox>
+#include <QWidget>
 
-#include "control/hexlineedit.h"
+#include "class/search.h"
 
-enum class SearchDirection { None, Foreword, Backword, Selection };
+namespace Ui {
+class FindDialog;
+}
 
 class FindDialog : public QDialog {
     Q_OBJECT
 public:
-    struct Result {
-        SearchDirection dir = SearchDirection::None;
-
-        // for searching info
-        bool isStringFind;
-        QStringConverter::Encoding encoding;
-        QString value;
-    };
-
-    struct FindInfo {
-        bool isStringFind;
-        bool isSel;
-
-        // for searching info
-        QStringConverter::Encoding encoding;
-        QString findValue;
+    struct State {
+        WingHex::StringsQuery strings;
+        WingHex::StringQuery string;
+        WingHex::RegexQuery regex;
+        WingHex::BinaryPatternQuery binary;
+        WingHex::NumericQuery numeric;
+        int tab = 0;
+        SearchScope scope = SearchScope::Entire;
     };
 
 public:
-    explicit FindDialog(const FindInfo &info, QWidget *parent = nullptr);
-    Result getResult() const;
+    explicit FindDialog(const State &state, bool hasSelection,
+                        QWidget *parent = nullptr);
+    virtual ~FindDialog() override;
+
+public:
+    State state() const;
+    SearchQuery query() const;
+    void accept() override;
 
 private:
-    void on_accept();
-    void on_reject();
+    struct Choice {
+        QCheckBox *box = nullptr;
+        int mask = 0;
+    };
+
+    struct Filters {
+        QList<Choice> encodings, categories;
+        QSpinBox *minimum = nullptr;
+        QCheckBox *terminated = nullptr;
+    };
 
 private:
-    HexLineEdit *m_lineeditor;
-    QComboBox *m_findMode;
+    void initialize(const State &initial, bool hasSelection);
+    void setupScopes(bool hasSelection, SearchScope scope);
+    void addScope(const QString &text, SearchScope scope);
+    void setupStringPage(const WingHex::StringQuery &initial);
+    void setupRegexPage(const WingHex::RegexQuery &initial);
+    void setupPatternPage(const WingHex::BinaryPatternQuery &initial);
+    void setupNumberPage(const WingHex::NumericQuery &initial);
+    Filters createStringFilters() const;
+    Filters createRegexFilters() const;
+    static int choiceMask(const QList<Choice> &choices);
+    static void setChoiceMask(const QList<Choice> &choices, int mask);
+    void applyFilters(const Filters &filters, int encodings, int categories,
+                      int minimum, bool terminated);
+    void setupConnections();
+    void watchFilters(const Filters &filters);
+    void focusPage();
+    bool validate();
+    bool currentInputIsEmpty() const;
+    void invalidInput();
+    void refreshTheme();
+    void refreshHintColor();
 
-    Result m_result;
+private:
+    std::unique_ptr<Ui::FindDialog> ui;
+    QButtonGroup *m_scopeGroup = nullptr;
+    Filters m_strings, m_regex;
 };
-
 #endif // FINDDIALOG_H

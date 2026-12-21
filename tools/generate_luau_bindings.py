@@ -17,6 +17,7 @@ from hexdoc_codegen import generate_hexdoc
 from luaulib_codegen import generate_builtins, public_module_names
 from plugin_protocol import generate as generate_plugin_protocol
 from qtluau_codegen.extensions import identifier, write
+from qtluau_codegen.function_naming import function_style, snake_case
 from qtluau_codegen.models import (
     JsonObject,
     object_field,
@@ -255,6 +256,32 @@ def separate_symbol_catalog(output: pathlib.Path, manifest: JsonObject) -> None:
     manifest["symbol_catalog"] = (catalog / text(manifest, "symbol_catalog")).relative_to(output).as_posix()
 
 
+def name_native_properties(config: JsonObject, output: pathlib.Path) -> None:
+    """Match SDK property keys to the snake_case names in Luau declarations.
+
+    WingLuauQt applies its naming pass to methods but registers properties
+    verbatim. Opt in per value type to preserve existing public SDK keys.
+    """
+    if function_style(config) != "snake_case":
+        return
+    property_key = re.compile(r'(\.addProperty\(")(\w+)(")')
+    for index, api in enumerate(object_list_field(config, "native_apis")):
+        types = object_field(api, "types")
+        for native in types:
+            rule = object_field(types, native)
+            if not rule.get("snake_case_properties"):
+                continue
+            namespace = identifier(text(rule, "namespace"))
+            name = identifier(text(rule, "name"))
+            path = output / "generated" / f"native_{index}_{namespace}_{name}.cpp"
+            source = path.read_text(encoding="utf-8")
+            rewritten = property_key.sub(
+                lambda m: m[1] + snake_case(m[2]) + m[3], source
+            )
+            if rewritten != source:
+                path.write_text(rewritten, encoding="utf-8")
+
+
 def main() -> int:
     """Generate from codegen configuration; command-line paths override defaults."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -286,6 +313,7 @@ def main() -> int:
         config["exclude"] = excluded
     forwarding: JsonObject = json.loads((project_path.parent / text(project, "forwarding")).read_text(encoding="utf-8"))
     def postprocess(manifest: JsonObject, staging: pathlib.Path) -> None:
+        name_native_properties(config, staging)
         emit_forwarders(manifest, forwarding, staging)
         generate_hexdoc(manifest, config, staging)
         separate_symbol_catalog(staging, manifest)

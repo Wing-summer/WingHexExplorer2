@@ -52,6 +52,7 @@
 #include <QStringList>
 #include <QUndoCommand>
 #include <QUrl>
+#include <QUuid>
 #include <QVarLengthArray>
 #include <QVector>
 #include <QWidget>
@@ -65,10 +66,10 @@
 #include "WingPlugin/wingplugincalls_p.h"
 
 #include "class/file/workspacemanager.h"
+#include "class/search.h"
 #include "class/settings/thememanager.h"
 #include "class/util/cryptographichash.h"
 #include "control/editor/editorviewcontext.h"
-#include "dialog/finddialog.h"
 #include "gotowidget.h"
 #include "model/findresultmodel.h"
 
@@ -281,7 +282,7 @@ public:
     void registerQMenu(QMenu *menu);
     void unregisterQMenu(QMenu *menu);
 
-    QFuture<FindError> findAsync(const FindDialog::Result &result);
+    QFuture<FindError> findAsync(const SearchQuery &result);
     bool isFindBusy() const;
     void getCheckSum(const QVector<int> &algorithmID);
 
@@ -335,6 +336,9 @@ private:
 
 private:
     bool checkErrAndReport(const QObject *sender, const char *func);
+    const QUuid m_searchIdentity = QUuid::createUuid();
+    WingHex::SearchPage search(const QObject *caller,
+                               const SearchPattern &query);
     bool checkThreadAff();
 
     static void applyWorkSpaceStyle(EditorView *view);
@@ -395,6 +399,16 @@ private slots:
     QByteArray readBytes(const QObject *caller, qsizetype offset,
                          qsizetype count);
 
+    WingHex::SearchPage findStrings(const QObject *caller,
+                                    const WingHex::StringsQuery &query);
+    WingHex::SearchPage findString(const QObject *caller,
+                                   const WingHex::StringQuery &query);
+    WingHex::SearchPage findRegex(const QObject *caller,
+                                  const WingHex::RegexQuery &query);
+    WingHex::SearchPage findPattern(const QObject *caller,
+                                    const WingHex::BinaryPatternQuery &query);
+    WingHex::SearchPage findNumeric(const QObject *caller,
+                                    const WingHex::NumericQuery &query);
     qsizetype findNext(const QObject *caller, qsizetype begin,
                        const QByteArray &ba);
     qsizetype findPrevious(const QObject *caller, qsizetype begin,

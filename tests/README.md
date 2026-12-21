@@ -15,6 +15,7 @@ Suites test production code in this repository; standalone tests need no full ap
 | [workspace](workspace/README.md) | 工作区二进制读写与 JSON 迁移 / Binary workspaces and JSON migration | Qt Test / CTest |
 | [diff](diff/README.md) | 二进制比较、读取会话、预算和宿主 UI / Binary diff, read sessions, budgets and host UI | CTest / Python |
 | [qhexview](qhexview/README.md) | 十六进制视图、选区、剪贴板与撤销 / Hex view, selections, clipboard, and undo | CTest |
+| [search](search/README.md) | 查找模式、分页与宿主接口 / Search modes, paging, and host APIs | CTest, host probe |
 | [luaulsp](luaulsp/README.md) | Luau 诊断、补全、类型与模块解析 / Luau diagnostics, completion, types, and module resolution | CTest |
 | [scriptintegration](scriptintegration/README.md) | MIME 与通用签名 / MIME and shared signatures | CTest |
 | [luauplugins](luauplugins/README.md) | Luau 插件包、源码／字节码、隔离及设备 IO / Plugin packages, source/bytecode, isolation, and device IO | CTest + host probe |

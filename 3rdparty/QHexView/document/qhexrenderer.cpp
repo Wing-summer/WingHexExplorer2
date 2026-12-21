@@ -41,6 +41,9 @@ namespace {
 constexpr qreal UNDERLINE_WIDTH = 1.0;
 constexpr qreal UNDERLINE_OUTLINE_WIDTH =
     UNDERLINE_WIDTH + CONTRASTING_COLOR_BORDER * 2;
+constexpr qreal MARKER_FRAME_WIDTH = 1.0;
+constexpr qreal MARKER_FRAME_OUTLINE_WIDTH =
+    MARKER_FRAME_WIDTH + CONTRASTING_COLOR_BORDER * 2;
 
 qreal underlinePosition(qreal height) { return qMax(1.0, height - 2.0); }
 
@@ -1447,7 +1450,14 @@ void QHexRenderer::drawTextRow(QPainter *painter, const TextLayout::Row &row) {
             painter->setPen(Qt::NoPen);
             painter->setBrush(markerBackground);
         } else {
-            painter->setPen(QPen(markerFormat.foreground, 1));
+            if (markerFormat.outline.isValid()) {
+                painter->setPen(
+                    QPen(markerFormat.outline, MARKER_FRAME_OUTLINE_WIDTH));
+                painter->setBrush(Qt::NoBrush);
+                painter->setRenderHint(QPainter::Antialiasing);
+                painter->drawRoundedRect(box, 1.5, 1.5);
+            }
+            painter->setPen(QPen(markerFormat.foreground, MARKER_FRAME_WIDTH));
             painter->setBrush(Qt::NoBrush);
         }
         painter->setRenderHint(QPainter::Antialiasing);

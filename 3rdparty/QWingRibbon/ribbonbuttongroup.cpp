@@ -38,6 +38,8 @@ int RibbonButtonGroup::buttonCount() const {
     return ui->horizontalLayout->count();
 }
 
+QList<QToolButton *> RibbonButtonGroup::buttons() const { return m_buttons; }
+
 void RibbonButtonGroup::addButton(QToolButton *button) {
     if (m_buttons.contains(button)) {
         return;

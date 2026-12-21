@@ -254,8 +254,6 @@ set(CONTROL_SOURCES
     src/control/gotowidget.cpp
     src/control/gotowidget.h
     src/control/gotowidget.ui
-    src/control/hexlineedit.cpp
-    src/control/hexlineedit.h
     src/control/huecolorpickerslider.cpp
     src/control/huecolorpickerslider.h
     src/control/idbtreeview.cpp
@@ -362,8 +360,13 @@ set(DIALOG_SOURCES
     src/dialog/encodingdialog.h
     src/dialog/fileinfodialog.cpp
     src/dialog/fileinfodialog.h
+    src/class/search.cpp
+    src/class/search.h
+    src/control/binarypatternedit.cpp
+    src/control/binarypatternedit.h
     src/dialog/finddialog.cpp
     src/dialog/finddialog.h
+    src/dialog/finddialog.ui
     src/dialog/historydeldialog.cpp
     src/dialog/historydeldialog.h
     src/dialog/historydeldialog.ui

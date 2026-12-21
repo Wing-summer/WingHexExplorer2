@@ -214,6 +214,7 @@
       "headers": [
         "WingPlugin/iwingplugin.h",
         "WingPlugin/wingcore.h",
+        "WingPlugin/searchtypes.h",
         "WingPlugin/iwingplugincalls.h",
         "WingPlugin/iwingpluginbasecalls.h"
       ],
@@ -227,6 +228,13 @@
         "WingHex::IWingPluginBaseCalls"
       ],
       "types": {
+        "WingHex::SearchMatch": { "namespace": "hex", "name": "SearchMatch" },
+        "WingHex::SearchPage": { "namespace": "hex", "name": "SearchPage", "snake_case_properties": true },
+        "WingHex::StringsQuery": { "namespace": "hex", "name": "StringsQuery", "snake_case_properties": true },
+        "WingHex::StringQuery": { "namespace": "hex", "name": "StringQuery" },
+        "WingHex::RegexQuery": { "namespace": "hex", "name": "RegexQuery", "snake_case_properties": true },
+        "WingHex::BinaryPatternQuery": { "namespace": "hex", "name": "BinaryPatternQuery" },
+        "WingHex::NumericQuery": { "namespace": "hex", "name": "NumericQuery", "snake_case_properties": true },
         "WingHex::HexPosition": {
           "namespace": "hex",
           "name": "HexPosition"
@@ -241,6 +249,12 @@
         }
       },
       "enum_types": {
+        "WingHex::SearchError": { "namespace": "hex", "name": "SearchError" },
+        "WingHex::SearchNumber": { "namespace": "hex", "name": "SearchNumber" },
+        "WingHex::SearchStride": { "namespace": "hex", "name": "SearchStride" },
+        "WingHex::RegexMode": { "namespace": "hex", "name": "RegexMode" },
+        "WingHex::SearchEncoding": { "namespace": "hex", "name": "SearchEncoding" },
+        "WingHex::SearchCharacter": { "namespace": "hex", "name": "SearchCharacter" },
         "WingHex::ErrFile": {
           "namespace": "hex",
           "name": "ErrFile"

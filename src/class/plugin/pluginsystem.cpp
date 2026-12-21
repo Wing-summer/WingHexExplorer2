@@ -1136,6 +1136,45 @@ QByteArray PluginSystem::readBytes(const QObject *sender, qsizetype offset,
     return {};
 }
 
+WingHex::SearchPage
+PluginSystem::findStrings(const QObject *sender,
+                          const WingHex::StringsQuery &query) {
+    auto plugin = checkPluginAndReport(sender, __func__);
+    auto editor = plugin ? pluginCurrentEditor(plugin) : nullptr;
+    return editor ? editor->findStrings(this, query) : WingHex::SearchPage{};
+}
+
+WingHex::SearchPage
+PluginSystem::findString(const QObject *sender,
+                         const WingHex::StringQuery &query) {
+    auto plugin = checkPluginAndReport(sender, __func__);
+    auto editor = plugin ? pluginCurrentEditor(plugin) : nullptr;
+    return editor ? editor->findString(this, query) : WingHex::SearchPage{};
+}
+
+WingHex::SearchPage PluginSystem::findRegex(const QObject *sender,
+                                            const WingHex::RegexQuery &query) {
+    auto plugin = checkPluginAndReport(sender, __func__);
+    auto editor = plugin ? pluginCurrentEditor(plugin) : nullptr;
+    return editor ? editor->findRegex(this, query) : WingHex::SearchPage{};
+}
+
+WingHex::SearchPage
+PluginSystem::findPattern(const QObject *sender,
+                          const WingHex::BinaryPatternQuery &query) {
+    auto plugin = checkPluginAndReport(sender, __func__);
+    auto editor = plugin ? pluginCurrentEditor(plugin) : nullptr;
+    return editor ? editor->findPattern(this, query) : WingHex::SearchPage{};
+}
+
+WingHex::SearchPage
+PluginSystem::findNumeric(const QObject *sender,
+                          const WingHex::NumericQuery &query) {
+    auto plugin = checkPluginAndReport(sender, __func__);
+    auto editor = plugin ? pluginCurrentEditor(plugin) : nullptr;
+    return editor ? editor->findNumeric(this, query) : WingHex::SearchPage{};
+}
+
 qsizetype PluginSystem::findNext(const QObject *sender, qsizetype begin,
                                  const QByteArray &ba) {
     auto plg = checkPluginAndReport(sender, __func__);

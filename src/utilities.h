@@ -490,8 +490,8 @@ public:
     }
 
     inline static bool isValidPluginId(const QString &id) {
-        constexpr auto MaxPluginIdLength = 36; // UUID length without braces.
-        return id.length() <= MaxPluginIdLength && isValidIdentifier(id);
+        constexpr auto maxPluginIdLength = 36; // UUID length without braces.
+        return id.length() <= maxPluginIdLength && isValidIdentifier(id);
     }
 
     inline static QString getUrlString(const QString &fileName) {

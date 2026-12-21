@@ -142,11 +142,6 @@ public:
         QList<qsizetype> &results,
         const std::function<bool()> &pred = [] { return true; });
 
-    void findAllBytesExt(
-        qsizetype begin, qsizetype end, const QString &pattern,
-        QList<qsizetype> &results,
-        const std::function<bool()> &pred = [] { return true; });
-
     bool isDocSaved() const;
     void setDocSaved();
 
@@ -220,9 +215,6 @@ public slots:
     qsizetype findNext(qsizetype begin, const QByteArray &ba);
     qsizetype findPrevious(qsizetype begin, const QByteArray &ba);
 
-    qsizetype findNextExt(qsizetype begin, const QString &pattern);
-    qsizetype findPreviousExt(qsizetype begin, const QString &pattern);
-
     bool insert(qsizetype offset, uchar b);
     bool insert(qsizetype offset, const QByteArray &data);
     bool replace(qsizetype offset, uchar b);
@@ -240,29 +232,6 @@ public slots:
     bool removeInternal(qsizetype offset, qsizetype len);
 
 private:
-    // PatternByte: represents a byte in the pattern, with nibble-level wildcard
-    // support
-    struct PatternByte {
-        quint8 value = 0; // fixed bits
-        quint8 mask =
-            0; // mask: which bits to match (1 = must match, 0 = wildcard)
-    };
-
-    // Parse pattern string (e.g., "00 ?? AB C? 88" or "00??ABC?88") into
-    // PatternByte list
-    bool parsePattern(const QString &pattern, QList<PatternByte> &out);
-
-    // Byte match using mask
-    inline bool matchByte(quint8 data, const PatternByte &pb) {
-        return (data & pb.mask) == (pb.value & pb.mask);
-    }
-
-    int hex2Int(const QChar &c);
-
-    qsizetype findNextExt(qsizetype begin, const QList<PatternByte> &patterns);
-    qsizetype findPreviousExt(qsizetype begin,
-                              const QList<PatternByte> &patterns);
-
     /*================================*/
     // modified by wingsummer
 

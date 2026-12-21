@@ -21,6 +21,7 @@
 #include <type_traits>
 #include <utility>
 
+#include <QComboBox>
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QKeySequence>

@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QEventLoop>
 #include <QFile>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeWidgetItemIterator>
@@ -259,8 +260,8 @@ class PluginDocumentHostProbe {
             {
                 auto clone = std::unique_ptr<EditorView>(view->clone());
                 REQUIRE(clone && clone->workSpaceName().isEmpty());
-                const auto cloneHandle = host.assginHandleForOpenPluginView(
-                    &plugin, clone.get(), false);
+                const auto cloneHandle =
+                    host.acquireDocumentHandle(&plugin, clone.get(), false);
                 const auto scriptClone = first.bind(clone.get(), false);
                 REQUIRE(cloneHandle == handle && scriptClone == one);
                 REQUIRE(host.handle2EditorView(&plugin, cloneHandle) == view);
@@ -275,7 +276,7 @@ class PluginDocumentHostProbe {
                     QueryPlugin cloneOnlyPlugin;
                     host.applyFunctionTables(&cloneOnlyPlugin);
                     host.applyFunctionTables(&cloneOnlyPlugin);
-                    const auto onlyClone = host.assginHandleForOpenPluginView(
+                    const auto onlyClone = host.acquireDocumentHandle(
                         &cloneOnlyPlugin, clone.get(), false);
                     REQUIRE(onlyClone >= 0);
                     REQUIRE(cloneOnlyPlugin.isFileOpened(onlyClone));
@@ -319,6 +320,10 @@ public:
         driverInfo.id = QStringLiteral("probedriver");
         host.m_loadedPlugins.append(&driver);
         host.m_pinfos.insert(&driver, driverInfo);
+        const auto removeDriver = qScopeGuard([&host, &driver] {
+            host.m_loadedPlugins.removeAll(&driver);
+            host.m_pinfos.remove(&driver);
+        });
         QTemporaryDir directory;
         REQUIRE(directory.isValid());
         const auto path = directory.filePath(QStringLiteral("中文 # %.bin"));
@@ -395,6 +400,25 @@ public:
             doc:use(function(d)
                 assert(d:read_bytes(0, 3) == "abc")
                 assert(d:find_next(0, "bc") == 1)
+                local p = hex.BinaryPatternQuery.new()
+                p.pattern = "6?{1,3}"
+                p.limit = 1
+                local page = d:find_pattern(p)
+                assert(page.error == 0 and #page.matches == 1)
+                assert(page.matches[1].offset == 0 and page.matches[1].length == 1)
+                p.cursor = page.next_cursor
+                assert(d:find_pattern(p).matches[1].offset == 1)
+                local s = hex.StringQuery.new()
+                s.text = "bc"
+                assert(d:find_string(s).matches[1].offset == 1)
+                local strings = hex.StringsQuery.new()
+                assert(d:find_strings(strings).matches[1].encodings == 3)
+                local re = hex.RegexQuery.new()
+                re.pattern = "abc"
+                assert(d:find_regex(re).matches[1].length == 8)
+                local n = hex.NumericQuery.new()
+                n.minimum = "0x64636261"
+                assert(d:find_numeric(n).matches[1].offset == 0)
                 assert(d:select(0, 2))
                 assert(d:selected_bytes(0) == "ab")
                 assert(d:set_locked_file(false))
@@ -694,8 +718,6 @@ public:
         REQUIRE(findView(path));
         machine.destoryMachine();
         REQUIRE(window.closeEditor(findView(path), true) == ErrFile::Success);
-        host.m_loadedPlugins.removeAll(&driver);
-        host.m_pinfos.remove(&driver);
         std::cout << "hexdoc host integration passed\n";
         return true;
     }

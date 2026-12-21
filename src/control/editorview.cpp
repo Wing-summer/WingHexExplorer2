@@ -368,8 +368,7 @@ void EditorView::getCheckSum(const QVector<int> &algorithmID) {
     }
 }
 
-QFuture<EditorView::FindError>
-EditorView::findAsync(const FindDialog::Result &query) {
+QFuture<EditorView::FindError> EditorView::findAsync(const SearchQuery &query) {
     if (m_findBusy) {
         return QtFuture::makeReadyValueFuture(FindError::Busy);
     }
@@ -384,61 +383,35 @@ EditorView::findAsync(const FindDialog::Result &query) {
         return QtFuture::makeReadyValueFuture(FindError::ReadFailed);
     }
     const auto session = captured.session;
-    QByteArray values;
-    QByteArray masks;
-    if (query.isStringFind) {
-        values = Utilities::encodingString(query.value, query.encoding);
-    } else {
-        auto pattern = query.value;
-        pattern.remove(QLatin1Char(' '));
-        if (pattern.size() % 2) {
+    QList<SearchRange> ranges;
+    const auto size = session->length();
+    const auto cursor = m_hex->cursor();
+    switch (query.scope) {
+    case SearchScope::Entire:
+        ranges.append(SearchRange{0, size});
+        break;
+    case SearchScope::Before:
+        ranges.append(SearchRange{0, m_hex->currentOffset()});
+        break;
+    case SearchScope::After:
+        ranges.append(SearchRange{m_hex->currentOffset(), size});
+        break;
+    case SearchScope::Selection: {
+        const auto count = cursor->selectionCount();
+        for (qsizetype i = 0; i < count; ++i) {
+            ranges.append(SearchRange{
+                cursor->selectionStart(i).offset(),
+                std::min(size, cursor->selectionEnd(i).offset() + 1)});
+        }
+        if (ranges.isEmpty()) {
             return QtFuture::makeReadyValueFuture(FindError::ReadFailed);
         }
-        for (qsizetype i = 0; i < pattern.size(); i += 2) {
-            int value = 0;
-            int mask = 0;
-            for (int nibble = 0; nibble < 2; ++nibble) {
-                const auto ch = pattern[i + nibble];
-                value <<= 4;
-                mask <<= 4;
-                if (ch == QLatin1Char('?')) {
-                    continue;
-                }
-                bool ok = false;
-                const auto number = QString(ch).toInt(&ok, 16);
-                if (!ok) {
-                    return QtFuture::makeReadyValueFuture(
-                        FindError::ReadFailed);
-                }
-                value |= number;
-                mask |= 15;
-            }
-            values.append(char(value));
-            masks.append(char(mask));
-        }
+        break;
     }
-    if (values.isEmpty()) {
-        return QtFuture::makeReadyValueFuture(FindError::ReadFailed);
-    }
-    qint64 begin = 0;
-    qint64 end = session->length();
-    switch (query.dir) {
-    case SearchDirection::Foreword:
-        end = m_hex->currentOffset();
-        break;
-    case SearchDirection::Backword:
-        begin = m_hex->currentOffset();
-        break;
-    case SearchDirection::Selection:
-        begin = m_hex->cursor()->selectionStart(0).offset();
-        end = std::min(session->length(),
-                       m_hex->cursor()->selectionEnd(0).offset() + 1);
-        break;
-    default:
-        break;
     }
     m_findBusy = true;
     m_findData.clear();
+    Q_EMIT sigOnSearchResultsInvalidated();
     disconnect(m_findChanged);
     m_findCancel = cancellation;
     m_findChanged =
@@ -456,12 +429,12 @@ EditorView::findAsync(const FindDialog::Result &query) {
         FindError status = FindError::ReadFailed;
     };
 
-    return QtConcurrent::run([session, begin, end, values, masks, query,
+    return QtConcurrent::run([session, ranges, query,
+                              identity = m_searchIdentity,
                               lineWidth]() -> SearchOutput {
                const auto found =
-                   session->findAll(begin, end, values, masks, !masks.isEmpty(),
-                                    QHEXVIEW_FIND_LIMIT);
-               if (found.error != QHexReadError::None) {
+                   Search::run(*session, query.pattern, identity, ranges);
+               if (found.error != SearchError::Success) {
                    return {};
                }
                auto opened = session->createDevice();
@@ -469,22 +442,27 @@ EditorView::findAsync(const FindDialog::Result &query) {
                    return {};
                }
                FindResultModel::FindData data;
-               data.encoding = query.encoding;
-               data.lastFindData = qMakePair(query.value, values.size());
-               for (const auto offset : found.offsets) {
-                   const auto context =
-                       readSearchContext(*opened.device, offset, values.size());
+               data.pattern = query.pattern;
+               data.skipped = found.skipped;
+               if (const auto text = std::get_if<StringQuery>(&query.pattern)) {
+                   data.encoding = QStringConverter::encodingForName(
+                                       text->encoding.toLatin1())
+                                       .value_or(QStringConverter::Utf8);
+               }
+               for (const auto &match : found.matches) {
+                   const auto context = readSearchContext(
+                       *opened.device, match.offset, match.length);
                    if (!context) {
                        return {};
                    }
-                   data.results.append(
-                       {offset, offset / lineWidth, offset % lineWidth});
+                   data.results.append(FindResultModel::FindResult{
+                       match, match.offset / lineWidth,
+                       match.offset % lineWidth});
                    data.findData.append(*context);
                }
-               const auto status = found.offsets.size() >= QHEXVIEW_FIND_LIMIT
-                                       ? FindError::MayOutOfRange
-                                       : FindError::Success;
-               return {std::move(data), status};
+               return {std::move(data), found.nextCursor.isEmpty()
+                                            ? FindError::Success
+                                            : FindError::MayOutOfRange};
            })
         .then(this, [this, expected, session](SearchOutput result) {
             m_findBusy = false;
@@ -1729,6 +1707,60 @@ QByteArray EditorView::readBytes(const QObject *caller, qsizetype offset,
     }
     QReadLocker locker(&m_rwlock);
     return m_hex->document()->read(offset, count);
+}
+
+WingHex::SearchPage
+EditorView::findStrings(const QObject *caller,
+                        const WingHex::StringsQuery &query) {
+    return search(caller, query);
+}
+
+WingHex::SearchPage EditorView::findString(const QObject *caller,
+                                           const WingHex::StringQuery &query) {
+    return search(caller, query);
+}
+
+WingHex::SearchPage EditorView::findRegex(const QObject *caller,
+                                          const WingHex::RegexQuery &query) {
+    return search(caller, query);
+}
+
+WingHex::SearchPage
+EditorView::findPattern(const QObject *caller,
+                        const WingHex::BinaryPatternQuery &query) {
+    return search(caller, query);
+}
+
+WingHex::SearchPage
+EditorView::findNumeric(const QObject *caller,
+                        const WingHex::NumericQuery &query) {
+    return search(caller, query);
+}
+
+WingHex::SearchPage EditorView::search(const QObject *caller,
+                                       const SearchPattern &query) {
+    if (caller != &PluginSystem::instance() &&
+        checkErrAndReport(caller, __func__)) {
+        return {};
+    }
+    QReadLocker locker(&m_rwlock);
+    const auto document = m_hex->document();
+    if (!document) {
+        return {};
+    }
+    const auto captured = document->buffer()->readSession(
+        std::numeric_limits<quint64>::max(), true);
+    if (!captured.session) {
+        SearchPage page;
+        page.error = SearchError::ReadFailed;
+        return page;
+    }
+    auto page = Search::run(*captured.session, query, m_searchIdentity);
+    if (document->buffer()->revision() != captured.session->revision()) {
+        page = {};
+        page.error = SearchError::SourceChanged;
+    }
+    return page;
 }
 
 qsizetype EditorView::findNext(const QObject *caller, qsizetype begin,

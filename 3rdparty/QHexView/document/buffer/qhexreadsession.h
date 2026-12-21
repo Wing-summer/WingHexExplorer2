@@ -62,12 +62,11 @@ public:
                          const QByteArray &masks = {}, bool overlap = false,
                          qsizetype limit = 1000) const;
     bool sourceUnchanged() const;
+    bool isCancelled() const;
     QHexReadDeviceResult createDevice() const;
 
 private:
     friend class QFileBuffer;
-
-    bool isCancelled() const;
 
     QHexReadSession(HexStorage::Root root, quint64 revision,
                     std::shared_ptr<QObject> ownerContext,

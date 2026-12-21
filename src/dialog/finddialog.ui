@@ -1,0 +1,600 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>FindDialog</class>
+ <widget class="QDialog" name="FindDialog">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>480</width>
+    <height>500</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Find</string>
+  </property>
+  <layout class="QVBoxLayout" name="mainLayout">
+   <item>
+    <layout class="QFormLayout" name="scopeLayout">
+     <property name="fieldGrowthPolicy">
+      <enum>QFormLayout::FieldGrowthPolicy::AllNonFixedFieldsGrow</enum>
+     </property>
+     <property name="rowWrapPolicy">
+      <enum>QFormLayout::RowWrapPolicy::WrapLongRows</enum>
+     </property>
+     <item row="0" column="0">
+      <widget class="QLabel" name="scopeLabel">
+       <property name="text">
+        <string>Search range</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="1">
+      <widget class="QWidget" name="scope">
+       <layout class="QHBoxLayout" name="scopeButtonsLayout">
+        <property name="spacing"><number>0</number></property>
+        <property name="leftMargin"><number>0</number></property>
+        <property name="topMargin"><number>0</number></property>
+        <property name="rightMargin"><number>0</number></property>
+        <property name="bottomMargin"><number>0</number></property>
+       </layout>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QTabWidget" name="tabs">
+     <property name="currentIndex">
+      <number>0</number>
+     </property>
+     <widget class="QWidget" name="stringsPage">
+      <attribute name="title">
+       <string>Strings</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="stringsPageLayout">
+       <item>
+        <widget class="QGroupBox" name="stringsPageEncodings">
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+           <horstretch>0</horstretch>
+           <verstretch>0</verstretch>
+          </sizepolicy>
+         </property>
+         <property name="title">
+          <string>Encodings</string>
+         </property>
+         <layout class="QGridLayout" name="stringsPageEncodingsLayout">
+          <item row="0" column="0">
+           <widget class="QCheckBox" name="stringsPageEncodingsAscii">
+            <property name="text">
+             <string notr="true">ASCII</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QCheckBox" name="stringsPageEncodingsUtf8">
+            <property name="text">
+             <string notr="true">UTF-8</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="2">
+           <widget class="QCheckBox" name="stringsPageEncodingsUtf16LE">
+            <property name="text">
+             <string notr="true">UTF-16LE</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="3">
+           <widget class="QCheckBox" name="stringsPageEncodingsUtf16BE">
+            <property name="text">
+             <string notr="true">UTF-16BE</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="stringsPageCharacters">
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+           <horstretch>0</horstretch>
+           <verstretch>0</verstretch>
+          </sizepolicy>
+         </property>
+         <property name="title">
+          <string>Characters</string>
+         </property>
+         <layout class="QGridLayout" name="stringsPageCharactersLayout">
+          <item row="0" column="0">
+           <widget class="QCheckBox" name="stringsPageCharactersUpper">
+            <property name="text">
+             <string>Uppercase</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QCheckBox" name="stringsPageCharactersLower">
+            <property name="text">
+             <string>Lowercase</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="2">
+           <widget class="QCheckBox" name="stringsPageCharactersOtherLetter">
+            <property name="text">
+             <string>Other letters</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="3">
+           <widget class="QCheckBox" name="stringsPageCharactersNumber">
+            <property name="text">
+             <string>Numbers</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QCheckBox" name="stringsPageCharactersSpace">
+            <property name="text">
+             <string>Whitespace</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QCheckBox" name="stringsPageCharactersPunctuation">
+            <property name="text">
+             <string>Punctuation</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="2">
+           <widget class="QCheckBox" name="stringsPageCharactersSymbol">
+            <property name="text">
+             <string>Symbols</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <layout class="QFormLayout" name="stringsPageMinimumLayout">
+         <property name="fieldGrowthPolicy">
+          <enum>QFormLayout::FieldGrowthPolicy::AllNonFixedFieldsGrow</enum>
+         </property>
+         <property name="rowWrapPolicy">
+          <enum>QFormLayout::RowWrapPolicy::WrapLongRows</enum>
+         </property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="stringsPageMinimumLabel">
+           <property name="text">
+            <string>Minimum length</string>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QSpinBox" name="stringsPageMinimum"/>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QCheckBox" name="stringsPageTerminated">
+         <property name="text">
+          <string>Require NUL termination</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="stringsPageSpacer">
+         <property name="orientation">
+          <enum>Qt::Orientation::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>40</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="textPage">
+      <attribute name="title">
+       <string>Text</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="textPageLayout">
+       <item>
+        <layout class="QFormLayout" name="textPageForm">
+         <property name="fieldGrowthPolicy">
+          <enum>QFormLayout::FieldGrowthPolicy::AllNonFixedFieldsGrow</enum>
+         </property>
+         <property name="rowWrapPolicy">
+          <enum>QFormLayout::RowWrapPolicy::WrapLongRows</enum>
+         </property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="textLabel">
+           <property name="text">
+            <string>Text</string>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QLineEdit" name="text"/>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="encodingLabel">
+           <property name="text">
+            <string>Encoding</string>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QComboBox" name="encoding"/>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QCheckBox" name="escapes">
+         <property name="text">
+          <string>Parse escape sequences</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="textPageSpacer">
+         <property name="orientation">
+          <enum>Qt::Orientation::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>40</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="regexPage">
+      <attribute name="title">
+       <string>Regex</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="regexPageLayout">
+       <item>
+        <layout class="QFormLayout" name="regexPageForm">
+         <property name="fieldGrowthPolicy">
+          <enum>QFormLayout::FieldGrowthPolicy::AllNonFixedFieldsGrow</enum>
+         </property>
+         <property name="rowWrapPolicy">
+          <enum>QFormLayout::RowWrapPolicy::WrapLongRows</enum>
+         </property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="expressionLabel">
+           <property name="text">
+            <string>Expression</string>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QLineEdit" name="expression"/>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="modeLabel">
+           <property name="text">
+            <string>Match mode</string>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QComboBox" name="mode"/>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="regexPageEncodings">
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+           <horstretch>0</horstretch>
+           <verstretch>0</verstretch>
+          </sizepolicy>
+         </property>
+         <property name="title">
+          <string>Encodings</string>
+         </property>
+         <layout class="QGridLayout" name="regexPageEncodingsLayout">
+          <item row="0" column="0">
+           <widget class="QCheckBox" name="regexPageEncodingsAscii">
+            <property name="text">
+             <string notr="true">ASCII</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QCheckBox" name="regexPageEncodingsUtf8">
+            <property name="text">
+             <string notr="true">UTF-8</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="2">
+           <widget class="QCheckBox" name="regexPageEncodingsUtf16LE">
+            <property name="text">
+             <string notr="true">UTF-16LE</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="3">
+           <widget class="QCheckBox" name="regexPageEncodingsUtf16BE">
+            <property name="text">
+             <string notr="true">UTF-16BE</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="regexPageCharacters">
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+           <horstretch>0</horstretch>
+           <verstretch>0</verstretch>
+          </sizepolicy>
+         </property>
+         <property name="title">
+          <string>Characters</string>
+         </property>
+         <layout class="QGridLayout" name="regexPageCharactersLayout">
+          <item row="0" column="0">
+           <widget class="QCheckBox" name="regexPageCharactersUpper">
+            <property name="text">
+             <string>Uppercase</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QCheckBox" name="regexPageCharactersLower">
+            <property name="text">
+             <string>Lowercase</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="2">
+           <widget class="QCheckBox" name="regexPageCharactersOtherLetter">
+            <property name="text">
+             <string>Other letters</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="3">
+           <widget class="QCheckBox" name="regexPageCharactersNumber">
+            <property name="text">
+             <string>Numbers</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QCheckBox" name="regexPageCharactersSpace">
+            <property name="text">
+             <string>Whitespace</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QCheckBox" name="regexPageCharactersPunctuation">
+            <property name="text">
+             <string>Punctuation</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="2">
+           <widget class="QCheckBox" name="regexPageCharactersSymbol">
+            <property name="text">
+             <string>Symbols</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <layout class="QFormLayout" name="regexPageMinimumLayout">
+         <property name="fieldGrowthPolicy">
+          <enum>QFormLayout::FieldGrowthPolicy::AllNonFixedFieldsGrow</enum>
+         </property>
+         <property name="rowWrapPolicy">
+          <enum>QFormLayout::RowWrapPolicy::WrapLongRows</enum>
+         </property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="regexPageMinimumLabel">
+           <property name="text">
+            <string>Minimum length</string>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QSpinBox" name="regexPageMinimum"/>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QCheckBox" name="regexPageTerminated">
+         <property name="text">
+          <string>Require NUL termination</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="regexPageSpacer">
+         <property name="orientation">
+          <enum>Qt::Orientation::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>40</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="patternPage">
+      <attribute name="title">
+       <string>Pattern</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="patternPageLayout" stretch="0,1">
+       <item>
+        <widget class="QLabel" name="patternHelp">
+         <property name="text">
+          <string>Use ?? for any byte, A? or ?A for a nibble wildcard, and {n} or {m,n} to repeat a byte or group. Example: 4F (AB CD){1,3} ?? 4A</string>
+         </property>
+         <property name="textFormat">
+          <enum>Qt::TextFormat::PlainText</enum>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="BinaryPatternEdit" name="pattern"/>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="numberPage">
+      <attribute name="title">
+       <string>Number</string>
+      </attribute>
+      <layout class="QFormLayout" name="numberPageLayout">
+       <property name="fieldGrowthPolicy">
+        <enum>QFormLayout::FieldGrowthPolicy::AllNonFixedFieldsGrow</enum>
+       </property>
+       <property name="rowWrapPolicy">
+        <enum>QFormLayout::RowWrapPolicy::WrapLongRows</enum>
+       </property>
+       <item row="0" column="0">
+        <widget class="QLabel" name="typeLabel">
+         <property name="text">
+          <string>Type</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QComboBox" name="type"/>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="minimumLabel">
+         <property name="text">
+          <string>Value or minimum</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QLineEdit" name="minimum"/>
+       </item>
+       <item row="2" column="0">
+        <widget class="QLabel" name="maximumLabel">
+         <property name="text">
+          <string>Maximum</string>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="1">
+        <widget class="QLineEdit" name="maximum"/>
+       </item>
+       <item row="3" column="0">
+        <widget class="QLabel" name="orderLabel">
+         <property name="text">
+          <string>Byte order</string>
+         </property>
+        </widget>
+       </item>
+       <item row="3" column="1">
+        <widget class="QComboBox" name="order"/>
+       </item>
+       <item row="4" column="0">
+        <widget class="QLabel" name="strideLabel">
+         <property name="text">
+          <string>Scan</string>
+         </property>
+        </widget>
+       </item>
+       <item row="4" column="1">
+        <widget class="QComboBox" name="stride"/>
+       </item>
+       <item row="5" column="0">
+        <widget class="QLabel" name="stepLabel">
+         <property name="text">
+          <string>Step (bytes)</string>
+         </property>
+        </widget>
+       </item>
+       <item row="5" column="1">
+        <widget class="QSpinBox" name="step"/>
+       </item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="hint">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <property name="text">
+      <string notr="true"/>
+     </property>
+     <property name="textFormat">
+      <enum>Qt::TextFormat::PlainText</enum>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QDialogButtonBox" name="buttons">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::StandardButton::Cancel|QDialogButtonBox::StandardButton::Ok</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>BinaryPatternEdit</class>
+   <extends>QPlainTextEdit</extends>
+   <header>control/binarypatternedit.h</header>
+  </customwidget>
+ </customwidgets>
+ <tabstops>
+  <tabstop>scope</tabstop>
+  <tabstop>tabs</tabstop>
+  <tabstop>stringsPageMinimum</tabstop>
+  <tabstop>stringsPageTerminated</tabstop>
+  <tabstop>text</tabstop>
+  <tabstop>encoding</tabstop>
+  <tabstop>escapes</tabstop>
+  <tabstop>expression</tabstop>
+  <tabstop>mode</tabstop>
+  <tabstop>regexPageMinimum</tabstop>
+  <tabstop>regexPageTerminated</tabstop>
+  <tabstop>pattern</tabstop>
+  <tabstop>type</tabstop>
+  <tabstop>minimum</tabstop>
+  <tabstop>maximum</tabstop>
+  <tabstop>order</tabstop>
+  <tabstop>stride</tabstop>
+  <tabstop>step</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

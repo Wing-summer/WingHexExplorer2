@@ -39,6 +39,7 @@
 #include "class/file/recentfilemanager.h"
 #include "class/settings/settingmanager.h"
 #include "class/settings/thememanager.h"
+#include "control/binarypatternedit.h"
 #include "control/editorview.h"
 #include "control/qtableviewext.h"
 #include "control/searchbar.h"
@@ -255,9 +256,9 @@ static int verifyOperationStatus() {
     pool->start([gate] { gate->acquire(); });
     QTimer::singleShot(0, &window, [&window] {
         auto *find = window.findChild<FindDialog *>();
-        auto *input = find->findChild<HexLineEdit *>();
+        auto *input = find->findChild<BinaryPatternEdit *>();
         auto *buttons = find->findChild<QDialogButtonBox *>();
-        input->setHexText(QStringLiteral("61"));
+        input->setPlainText(QStringLiteral("61"));
         buttons->button(QDialogButtonBox::Ok)->click();
     });
     CHECK(QMetaObject::invokeMethod(&window, "on_findfile"));

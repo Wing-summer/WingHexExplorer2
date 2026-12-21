@@ -1167,6 +1167,49 @@ private slots:
         }
     }
 
+    void invalidByteFrameUsesContrastOutline() {
+        for (const auto base : {QColor(Qt::white), QColor(Qt::black)}) {
+            QHexView view;
+            auto doc = document();
+            QVERIFY(doc->replace(0, QByteArray::fromHex("ff")));
+            view.setDocument(doc);
+            view.renderer()->setStringEncoding(QStringConverter::Utf8);
+            view.setViewMode(QHexView::ViewMode::Text);
+            view.setBytesColor(base);
+            view.setBytesBackground(base);
+            view.setFontSize(18);
+            view.resize(500, 160);
+            view.show();
+            QCoreApplication::processEvents();
+            view.cursor()->moveTo(qsizetype(0));
+            view.renderer()->enableCursor(false);
+            const auto origin = view.inputMethodQuery(Qt::ImCursorRectangle)
+                                    .toRectF()
+                                    .translated(-view.viewport()->pos());
+            const auto image = view.viewport()->grab().toImage();
+            const auto scale = image.devicePixelRatio();
+            const auto unit = origin.width() / 2;
+            const auto height = origin.height();
+            const auto gap = unit * 0.16 + 0.5;
+            const auto left = origin.left() + gap;
+            const auto top = origin.top() + height * 0.18;
+            const auto bottom = origin.bottom() - height * 0.18;
+            bool outlined = false;
+            for (int y = qCeil((top + 3) * scale);
+                 y <= qFloor((bottom - 3) * scale) && !outlined; ++y) {
+                for (int x = qFloor(left * scale) - 1;
+                     x <= qCeil(left * scale) + 1; ++x) {
+                    const auto pixel = image.pixelColor(x, y);
+                    if (qAbs(pixel.lightness() - base.lightness()) > 30) {
+                        outlined = true;
+                        break;
+                    }
+                }
+            }
+            QVERIFY(outlined);
+        }
+    }
+
     void asciiByteHitAndSelection() {
         QHexView view;
         view.setBytesColor(Qt::black);

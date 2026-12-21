@@ -189,6 +189,14 @@
     </message>
 </context>
 <context>
+    <name>BinaryPatternEdit</name>
+    <message>
+        <location filename="../../src/control/binarypatternedit.cpp" line="+82"/>
+        <source>Binary pattern</source>
+        <translation>二进制模式</translation>
+    </message>
+</context>
+<context>
     <name>BookMarksModel</name>
     <message>
         <location filename="../../src/model/bookmarksmodel.cpp" line="+58"/>
@@ -1043,7 +1051,7 @@
         <translation>校验和</translation>
     </message>
     <message>
-        <location line="+329"/>
+        <location line="+307"/>
         <source>Untitled</source>
         <translation>未命名</translation>
     </message>
@@ -1182,55 +1190,243 @@
 <context>
     <name>FindDialog</name>
     <message>
-        <location filename="../../src/dialog/finddialog.cpp" line="+36"/>
-        <source>Mode</source>
-        <translation>模式</translation>
+        <location filename="../../src/dialog/finddialog.ui" line="+56"/>
+        <location line="+241"/>
+        <source>Encodings</source>
+        <translation>编码</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Hexadecimal</source>
-        <translation>十六进制</translation>
+        <location line="-198"/>
+        <location line="+241"/>
+        <source>Characters</source>
+        <translation>字符类别</translation>
     </message>
     <message>
-        <location line="+7"/>
-        <source>Content</source>
-        <translation>内容</translation>
+        <location line="-235"/>
+        <location line="+241"/>
+        <source>Uppercase</source>
+        <translation>大写字母</translation>
     </message>
     <message>
-        <location line="+33"/>
-        <source>None</source>
-        <translation>全局搜索</translation>
+        <location line="-234"/>
+        <location line="+241"/>
+        <source>Lowercase</source>
+        <translation>小写字母</translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="-234"/>
+        <location line="+241"/>
+        <source>Other letters</source>
+        <translation>其他字母</translation>
+    </message>
+    <message>
+        <location line="-234"/>
+        <location line="+241"/>
+        <source>Numbers</source>
+        <translation>数字</translation>
+    </message>
+    <message>
+        <location line="-234"/>
+        <location line="+241"/>
+        <source>Whitespace</source>
+        <translation>空白字符</translation>
+    </message>
+    <message>
+        <location line="-234"/>
+        <location line="+241"/>
+        <source>Punctuation</source>
+        <translation>标点符号</translation>
+    </message>
+    <message>
+        <location line="-234"/>
+        <location line="+241"/>
+        <source>Symbols</source>
+        <translation>其他符号</translation>
+    </message>
+    <message>
+        <location line="-211"/>
+        <location line="+241"/>
+        <source>Require NUL termination</source>
+        <translation>要求以 NUL 结尾</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.cpp" line="+145"/>
         <source>Before cursor</source>
         <translation>光标前搜索</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+1"/>
         <source>After cursor</source>
         <translation>光标后搜索</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="-2"/>
+        <source>Entire file</source>
+        <translation>整个文件</translation>
+    </message>
+    <message>
+        <location line="+4"/>
         <source>Selection</source>
         <translation>选区</translation>
     </message>
     <message>
-        <location line="+28"/>
-        <source>Find</source>
-        <translation>查找</translation>
+        <location filename="../../src/dialog/finddialog.ui" line="-390"/>
+        <source>Search range</source>
+        <translation>查找范围</translation>
     </message>
     <message>
-        <location line="+15"/>
-        <source>Invalid input sequence</source>
-        <translation>非法输入序列</translation>
+        <location line="+16"/>
+        <source>Strings</source>
+        <translation>字符串提取</translation>
+    </message>
+    <message>
+        <location line="+154"/>
+        <location line="+14"/>
+        <source>Text</source>
+        <translation>文本</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Encoding</source>
+        <translation>编码</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Parse escape sequences</source>
+        <translation>解析转义序列</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.cpp" line="+18"/>
+        <source>Use \xHH for raw bytes and \uHHHH for Unicode characters</source>
+        <translation>用 \xHH 表示原始字节，用 \uHHHH 表示 Unicode 字符</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.ui" line="+35"/>
+        <source>Expression</source>
+        <translation>表达式</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.cpp" line="+5"/>
+        <source>Contains</source>
+        <translation>包含匹配</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Full match</source>
+        <translation>完整匹配</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Extract matches</source>
+        <translation>提取匹配</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.ui" line="+10"/>
+        <source>Match mode</source>
+        <translation>匹配模式</translation>
+    </message>
+    <message>
+        <location line="+166"/>
+        <source>Use ?? for any byte, A? or ?A for a nibble wildcard, and {n} or {m,n} to repeat a byte or group. Example: 4F (AB CD){1,3} ?? 4A</source>
+        <translation>用 ?? 匹配任意字节，用 A? 或 ?A 匹配半字节。用 {n} 或 {m,n} 重复字节或分组。例如 4F (AB CD){1,3} ?? 4A</translation>
+    </message>
+    <message>
+        <location line="-280"/>
+        <location line="+241"/>
+        <source>Minimum length</source>
+        <translation>最小长度</translation>
+    </message>
+    <message>
+        <location line="-151"/>
+        <source>Regex</source>
+        <translation>正则</translation>
+    </message>
+    <message>
+        <location line="+184"/>
+        <source>Pattern</source>
+        <translation>字节模式</translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <source>Number</source>
+        <translation>数值</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Type</source>
+        <translation>类型</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.cpp" line="+22"/>
+        <source>Leave empty for an exact match</source>
+        <translation>留空表示精确匹配</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.ui" line="+10"/>
+        <source>Value or minimum</source>
+        <translation>数值或最小值</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Maximum</source>
+        <translation>最大值</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.cpp" line="+1"/>
+        <source>Little endian</source>
+        <translation>小端</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Big endian</source>
+        <translation>大端</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.ui" line="+10"/>
+        <source>Byte order</source>
+        <translation>字节序</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.cpp" line="+2"/>
+        <source>Every byte</source>
+        <translation>逐字节</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Align to type width</source>
+        <translation>按类型宽度对齐</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Custom step</source>
+        <translation>自定义步长</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.ui" line="+10"/>
+        <source>Scan</source>
+        <translation>扫描方式</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Step (bytes)</source>
+        <translation>步长（字节）</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.cpp" line="+155"/>
+        <source>Only hexadecimal digits, ?, spaces, parentheses, braces and commas are allowed</source>
+        <translation>仅允许十六进制数字、?、空白字符、圆括号、花括号和逗号</translation>
+    </message>
+    <message>
+        <location filename="../../src/dialog/finddialog.ui" line="-510"/>
+        <location filename="../../src/dialog/finddialog.cpp" line="-243"/>
+        <source>Find</source>
+        <translation>查找</translation>
     </message>
 </context>
 <context>
     <name>FindResultModel</name>
     <message>
-        <location filename="../../src/model/findresultmodel.cpp" line="+144"/>
+        <location filename="../../src/model/findresultmodel.cpp" line="+159"/>
         <source>Line</source>
         <translation>行</translation>
     </message>
@@ -1253,6 +1449,21 @@
         <location line="+2"/>
         <source>Decoded text</source>
         <translation>解码文本</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Length</source>
+        <translation>长度</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Number</source>
+        <translation>数值</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Encodings</source>
+        <translation>编码</translation>
     </message>
 </context>
 <context>
@@ -1370,39 +1581,6 @@
         <location line="+3"/>
         <source>Close</source>
         <translation>关闭</translation>
-    </message>
-</context>
-<context>
-    <name>HexLineEdit</name>
-    <message>
-        <location filename="../../src/control/hexlineedit.cpp" line="+165"/>
-        <source>Undo</source>
-        <translation>撤销</translation>
-    </message>
-    <message>
-        <location line="+7"/>
-        <source>Redo</source>
-        <translation>恢复</translation>
-    </message>
-    <message>
-        <location line="+11"/>
-        <source>Copy</source>
-        <translation>复制</translation>
-    </message>
-    <message>
-        <location line="+6"/>
-        <source>Cut</source>
-        <translation>剪切</translation>
-    </message>
-    <message>
-        <location line="+6"/>
-        <source>Paste</source>
-        <translation>粘贴</translation>
-    </message>
-    <message>
-        <location line="+6"/>
-        <source>Select all</source>
-        <translation>全选</translation>
     </message>
 </context>
 <context>
@@ -1728,34 +1906,34 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../../src/dialog/mainwindow.cpp" line="+4981"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="+4993"/>
         <source>Luau plugin definition loading failed. See the Qt log for details.</source>
         <translation>Luau 插件定义加载失败，请查看 Qt 日志了解详情。</translation>
     </message>
     <message>
-        <location line="-4386"/>
+        <location line="-4398"/>
         <source>File</source>
         <translation>文件</translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+1092"/>
+        <location line="+1093"/>
         <source>View</source>
         <translation>视图</translation>
     </message>
     <message>
-        <location line="-1076"/>
+        <location line="-1077"/>
         <source>About</source>
         <translation>关于</translation>
     </message>
     <message>
         <location filename="../../src/dialog/mainwindow.ui" line="+14"/>
-        <location filename="../../src/dialog/mainwindow.cpp" line="+3393"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="+3405"/>
         <source>WingHexExplorer</source>
         <translation>羽云十六进制浏览器2</translation>
     </message>
     <message>
-        <location filename="../../src/dialog/mainwindow.cpp" line="-3781"/>
+        <location filename="../../src/dialog/mainwindow.cpp" line="-3793"/>
         <source>Position</source>
         <translation>位置</translation>
     </message>
@@ -1776,24 +1954,24 @@
     </message>
     <message>
         <location line="+5"/>
-        <location line="+1089"/>
-        <location line="+154"/>
+        <location line="+1090"/>
+        <location line="+152"/>
         <source>Plugin</source>
         <translation>插件</translation>
     </message>
     <message>
-        <location line="-1239"/>
+        <location line="-1238"/>
         <source>Settings</source>
         <translation>设置</translation>
     </message>
     <message>
         <location line="+202"/>
-        <location line="+1096"/>
+        <location line="+1095"/>
         <source>Log</source>
         <translation>日志</translation>
     </message>
     <message>
-        <location line="-1018"/>
+        <location line="-1017"/>
         <source>Export search results</source>
         <translation>导出搜索结果</translation>
     </message>
@@ -1805,30 +1983,30 @@
     <message>
         <location line="-66"/>
         <location line="+4"/>
-        <location line="+104"/>
+        <location line="+105"/>
         <source>Search results</source>
         <translation>搜索结果</translation>
     </message>
     <message>
-        <location line="-142"/>
+        <location line="-143"/>
         <location line="+84"/>
-        <location line="+81"/>
+        <location line="+82"/>
         <location line="+84"/>
         <location line="+436"/>
         <source>Copy</source>
         <translation>复制</translation>
     </message>
     <message>
-        <location line="-592"/>
-        <location line="+84"/>
+        <location line="-593"/>
+        <location line="+85"/>
         <location line="+82"/>
-        <location line="+1421"/>
+        <location line="+1419"/>
         <location line="+293"/>
         <source>Copy to clipboard</source>
         <translation>数据已拷贝到粘贴板</translation>
     </message>
     <message>
-        <location line="-1777"/>
+        <location line="-1775"/>
         <source>Little-endian</source>
         <translation>小端</translation>
     </message>
@@ -1863,20 +2041,20 @@
     <message>
         <location line="-395"/>
         <location line="+386"/>
-        <location line="+1325"/>
+        <location line="+1323"/>
         <source>Bookmark</source>
         <translation>书签</translation>
     </message>
     <message>
-        <location line="-2007"/>
-        <location line="+425"/>
-        <location line="+3272"/>
+        <location line="-2006"/>
+        <location line="+426"/>
+        <location line="+3283"/>
         <location line="+35"/>
         <source>Decoded text</source>
         <translation>解码文本</translation>
     </message>
     <message>
-        <location line="-3282"/>
+        <location line="-3293"/>
         <source>Script console</source>
         <translation>脚本控制台</translation>
     </message>
@@ -1939,13 +2117,13 @@
     </message>
     <message>
         <location line="+12"/>
-        <location line="+387"/>
+        <location line="+385"/>
         <location line="+17"/>
         <source>General</source>
         <translation>基本</translation>
     </message>
     <message>
-        <location line="-401"/>
+        <location line="-399"/>
         <source>Undo</source>
         <translation>撤销</translation>
     </message>
@@ -1990,8 +2168,8 @@
         <translation>跳转</translation>
     </message>
     <message>
-        <location line="-665"/>
-        <location line="+868"/>
+        <location line="-666"/>
+        <location line="+869"/>
         <source>Encoding</source>
         <translation>编码</translation>
     </message>
@@ -2023,12 +2201,12 @@
     </message>
     <message>
         <location line="+4"/>
-        <location line="+1261"/>
+        <location line="+1259"/>
         <source>Fill</source>
         <translation>填充</translation>
     </message>
     <message>
-        <location line="-1257"/>
+        <location line="-1255"/>
         <source>Fill with zeros</source>
         <translation>填充零</translation>
     </message>
@@ -2067,17 +2245,17 @@
         <translation>缩放</translation>
     </message>
     <message>
-        <location line="+3207"/>
+        <location line="+3218"/>
         <source>Restoring layout...</source>
         <translation>恢复 Dock 布局</translation>
     </message>
     <message>
-        <location line="-4259"/>
+        <location line="-4271"/>
         <source>Startup complete</source>
         <translation>启动完毕</translation>
     </message>
     <message>
-        <location line="+847"/>
+        <location line="+848"/>
         <source>No extensions</source>
         <translation>无扩展</translation>
     </message>
@@ -2088,12 +2266,12 @@
         <translation>导出结果</translation>
     </message>
     <message>
-        <location line="+3189"/>
+        <location line="+3200"/>
         <source>There is nothing to save</source>
         <translation>没有保存的数据</translation>
     </message>
     <message>
-        <location line="-3006"/>
+        <location line="-3017"/>
         <source>Open device</source>
         <translation>打开设备</translation>
     </message>
@@ -2133,40 +2311,40 @@
         <translation>文件状态</translation>
     </message>
     <message>
-        <location line="-1395"/>
-        <location line="+1399"/>
+        <location line="-1396"/>
+        <location line="+1400"/>
         <source>Saved</source>
         <translation>是否保存</translation>
     </message>
     <message>
-        <location line="+2283"/>
+        <location line="+2294"/>
         <source>Read-only</source>
         <translation>只读</translation>
     </message>
     <message>
-        <location line="-3663"/>
-        <location line="+1389"/>
+        <location line="-3675"/>
+        <location line="+1390"/>
         <source>Editing lock</source>
         <translation>编辑锁定</translation>
     </message>
     <message>
-        <location line="+1470"/>
+        <location line="+1468"/>
         <source>Could not lock editing</source>
         <translation>锁定编辑失败</translation>
     </message>
     <message>
-        <location line="-2848"/>
-        <location line="+1382"/>
+        <location line="-2847"/>
+        <location line="+1383"/>
         <source>File resizing</source>
         <translation>文件大小调整</translation>
     </message>
     <message>
-        <location line="-1179"/>
+        <location line="-1180"/>
         <source>The script engine failed to start and will be automatically disabled.</source>
         <translation>脚本引擎启动失败，将自动禁用该功能。</translation>
     </message>
     <message>
-        <location line="+525"/>
+        <location line="+526"/>
         <source>Unsigned hexadecimal</source>
         <translation>无符号 Hex</translation>
     </message>
@@ -2181,7 +2359,7 @@
         <translation>后台脚本输出</translation>
     </message>
     <message>
-        <location line="+1803"/>
+        <location line="+1801"/>
         <source>Could not lock the file size</source>
         <translation>锁定文件大小失败</translation>
     </message>
@@ -2191,12 +2369,12 @@
         <translation>无法解锁文件大小</translation>
     </message>
     <message>
-        <location line="+547"/>
+        <location line="+560"/>
         <source>%1 Close anyway?</source>
         <translation>%1 仍要关闭吗？</translation>
     </message>
     <message>
-        <location line="-2020"/>
+        <location line="-2031"/>
         <source>Window</source>
         <translation>窗体</translation>
     </message>
@@ -2221,7 +2399,7 @@
         <translation>设置基址</translation>
     </message>
     <message>
-        <location line="+984"/>
+        <location line="+982"/>
         <source>Base address</source>
         <translation>基址</translation>
     </message>
@@ -2241,7 +2419,7 @@
         <translation>非法基址输入</translation>
     </message>
     <message>
-        <location line="-995"/>
+        <location line="-993"/>
         <source>Show address column</source>
         <translation>显示地址列</translation>
     </message>
@@ -2287,21 +2465,21 @@
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1487"/>
+        <location line="+1498"/>
         <location line="+7"/>
         <source>Save layout</source>
         <translation>保存布局</translation>
     </message>
     <message>
-        <location line="-2468"/>
-        <location line="+1106"/>
-        <location line="+1454"/>
+        <location line="-2480"/>
+        <location line="+1105"/>
+        <location line="+1467"/>
         <source>Export logs</source>
         <translation>导出日志</translation>
     </message>
     <message>
-        <location line="-2557"/>
-        <location line="+1105"/>
+        <location line="-2569"/>
+        <location line="+1104"/>
         <source>Clear logs</source>
         <translation>清空日志</translation>
     </message>
@@ -2311,7 +2489,7 @@
         <translation>监视 Qt</translation>
     </message>
     <message>
-        <location line="-122"/>
+        <location line="-120"/>
         <source>Script editor</source>
         <translation>脚本编辑器</translation>
     </message>
@@ -2321,7 +2499,7 @@
         <translation>脚本</translation>
     </message>
     <message>
-        <location line="+84"/>
+        <location line="+82"/>
         <source>Plugin settings</source>
         <translation>插件设置</translation>
     </message>
@@ -2351,7 +2529,7 @@
         <translation>网页 Wiki</translation>
     </message>
     <message>
-        <location line="-528"/>
+        <location line="-526"/>
         <source>Console script object</source>
         <translation>控制台脚本对象</translation>
     </message>
@@ -2361,7 +2539,7 @@
         <translation>撤销堆栈</translation>
     </message>
     <message>
-        <location line="+520"/>
+        <location line="+518"/>
         <source>About Qt</source>
         <translation>关于 QT</translation>
     </message>
@@ -2383,7 +2561,7 @@
     <message>
         <location line="+285"/>
         <location line="+93"/>
-        <location line="+1173"/>
+        <location line="+1186"/>
         <location line="+95"/>
         <location line="+362"/>
         <location line="+400"/>
@@ -2418,7 +2596,7 @@
         <translation>未知错误</translation>
     </message>
     <message>
-        <location line="-3561"/>
+        <location line="-3572"/>
         <source>Custom header</source>
         <translation>自定义表头</translation>
     </message>
@@ -2433,7 +2611,7 @@
         <translation>删除布局</translation>
     </message>
     <message>
-        <location line="+433"/>
+        <location line="+431"/>
         <source>Workspace files (*.wingpro)</source>
         <translation>项目文件 (*.wingpro)</translation>
     </message>
@@ -2450,13 +2628,13 @@
     <message>
         <location line="+140"/>
         <location line="+775"/>
-        <location line="+1238"/>
+        <location line="+1251"/>
         <location line="+665"/>
         <source>Please select the file save location</source>
         <translation>请选择保存文件路径</translation>
     </message>
     <message>
-        <location line="-2591"/>
+        <location line="-2604"/>
         <location line="+293"/>
         <source>Paste failed. Please check permissions or content length</source>
         <translation>粘贴失败，请注意权限或者内容长度</translation>
@@ -2467,30 +2645,30 @@
         <translation>克隆已到上限，无法继续操作！</translation>
     </message>
     <message>
-        <location line="+44"/>
-        <location line="+84"/>
+        <location line="+39"/>
+        <location line="+89"/>
         <source>A search is already running</source>
         <translation>查找任务繁忙，请勿重复查找</translation>
     </message>
     <message>
-        <location line="-75"/>
+        <location line="-80"/>
         <source>The search volume has reached its limit. Results may be incomplete. We recommend searching by segment</source>
         <translation>搜索数量已到达上限，结果可能不全，建议请按区段搜索</translation>
     </message>
     <message>
-        <location line="-857"/>
-        <location line="+1013"/>
+        <location line="-850"/>
+        <location line="+1011"/>
         <source>Bytes per line</source>
         <translation>十六进制行宽</translation>
     </message>
     <message>
         <location line="-528"/>
-        <location line="+1223"/>
+        <location line="+1236"/>
         <source>Choose files to open</source>
         <translation>请选择要打开的文件</translation>
     </message>
     <message>
-        <location line="-1221"/>
+        <location line="-1234"/>
         <source>Open files</source>
         <translation>打开文件</translation>
     </message>
@@ -2512,18 +2690,23 @@
     <message>
         <location line="+78"/>
         <location line="+810"/>
-        <location line="+183"/>
+        <location line="+196"/>
         <location line="+1054"/>
         <source>Choose an export location</source>
         <translation>请选择导出位置</translation>
     </message>
     <message>
-        <location line="-1685"/>
+        <location line="-1850"/>
+        <source>Strings over 1 MiB skipped: %1</source>
+        <translation>已跳过 %1 条超过 1 MiB 的字符串</translation>
+    </message>
+    <message>
+        <location line="+152"/>
         <source>Select an item:</source>
         <translation>请选择</translation>
     </message>
     <message>
-        <location line="+543"/>
+        <location line="+556"/>
         <source>Save failed for duplicated layout identifier</source>
         <translation>保存失败，重复的布局标识符</translation>
     </message>
@@ -2642,24 +2825,24 @@
         <translation>警告</translation>
     </message>
     <message>
-        <location line="-3292"/>
-        <location line="+1858"/>
-        <location line="+1801"/>
+        <location line="-3304"/>
+        <location line="+1857"/>
+        <location line="+1814"/>
         <source>Opening...</source>
         <translation>打开文件中...</translation>
     </message>
     <message>
-        <location line="-1777"/>
+        <location line="-1790"/>
         <source>Reloading...</source>
         <translation>重载文件中...</translation>
     </message>
     <message>
-        <location line="+1985"/>
+        <location line="+1998"/>
         <source>Saving...</source>
         <translation>保存中...</translation>
     </message>
     <message>
-        <location line="-1927"/>
+        <location line="-1940"/>
         <source>Please save the newly created file first</source>
         <translation>请首先保存新建的文件</translation>
     </message>
@@ -2680,7 +2863,7 @@
         <translation>转化为工作区成功</translation>
     </message>
     <message>
-        <location line="+2749"/>
+        <location line="+2762"/>
         <source>No file path was selected.</source>
         <translation>未选择文件路径。</translation>
     </message>
@@ -2713,7 +2896,7 @@
         <translation>导出中...</translation>
     </message>
     <message>
-        <location line="-2055"/>
+        <location line="-2068"/>
         <source>Please select the export file path</source>
         <translation>请选择导出文件路径</translation>
     </message>
@@ -2723,12 +2906,12 @@
         <translation>导出成功！</translation>
     </message>
     <message>
-        <location line="+840"/>
+        <location line="+853"/>
         <source>Export failed</source>
         <translation>导出失败</translation>
     </message>
     <message>
-        <location line="-811"/>
+        <location line="-824"/>
         <source>Saving selection...</source>
         <translation>保存选中字节中...</translation>
     </message>
@@ -2766,7 +2949,7 @@
         <translation>查找中...</translation>
     </message>
     <message>
-        <location line="-1997"/>
+        <location line="-1996"/>
         <source>Initializing interface</source>
         <translation>初始化界面</translation>
     </message>
@@ -2831,7 +3014,7 @@
         <translation>启动即将完成</translation>
     </message>
     <message>
-        <location line="+848"/>
+        <location line="+849"/>
         <source>Open a file for editing</source>
         <translation>打开文件进行编辑</translation>
     </message>
@@ -2871,7 +3054,7 @@
         <translation>访问</translation>
     </message>
     <message>
-        <location line="+207"/>
+        <location line="+205"/>
         <source>Application</source>
         <translation>应用设置</translation>
     </message>
@@ -2897,17 +3080,17 @@
     </message>
     <message>
         <location line="+22"/>
-        <location line="+2675"/>
+        <location line="+2688"/>
         <source>Choose a save location</source>
         <translation>请选择保存位置</translation>
     </message>
     <message>
-        <location line="-2572"/>
+        <location line="-2585"/>
         <source>Deletion failed</source>
         <translation>删除失败</translation>
     </message>
     <message>
-        <location line="+56"/>
+        <location line="+51"/>
         <source>Search complete</source>
         <translation>查找结果完毕</translation>
     </message>
@@ -2922,7 +3105,7 @@
         <translation>无法读取搜索源。</translation>
     </message>
     <message>
-        <location line="+94"/>
+        <location line="+99"/>
         <source>Calculating checksums...</source>
         <translation>正在计算校验和...</translation>
     </message>
@@ -3014,17 +3197,17 @@
         <translation>没有可导出的搜索结果</translation>
     </message>
     <message>
-        <location line="+41"/>
+        <location line="+54"/>
         <source>Search results exported successfully</source>
         <translation>导出搜索结果成功</translation>
     </message>
     <message>
-        <location line="-1089"/>
+        <location line="-1102"/>
         <source>[%1|%2] The editor view widget has an unexpected creator</source>
         <translation>[%1|%2] 编辑器视图控件的创建者与预期不符</translation>
     </message>
     <message>
-        <location line="+1740"/>
+        <location line="+1753"/>
         <source>The copy limit has been reached</source>
         <translation>已达到复制大小限制</translation>
     </message>
@@ -3109,17 +3292,17 @@ Details: %1</source>
 详细信息：%1</translation>
     </message>
     <message>
-        <location line="-1332"/>
+        <location line="-1345"/>
         <source>Checking for updates...</source>
         <translation>检查更新中......</translation>
     </message>
     <message>
-        <location line="+1878"/>
+        <location line="+1891"/>
         <source>Could not open the following file. Check that it exists and that you have permission to read it:</source>
         <translation>打开文件出现错误（由于权限不足），如下为打开错误的文件：</translation>
     </message>
     <message>
-        <location line="-2550"/>
+        <location line="-2561"/>
         <source>Compare</source>
         <translation>比较</translation>
     </message>
@@ -3607,7 +3790,7 @@ Details: %1</source>
 <context>
     <name>PluginSystem</name>
     <message>
-        <location filename="../../src/class/plugin/pluginsystem.cpp" line="+3119"/>
+        <location filename="../../src/class/plugin/pluginsystem.cpp" line="+3158"/>
         <source>Program shutdown canceled:</source>
         <translation>程序关闭被取消：</translation>
     </message>
@@ -5992,6 +6175,119 @@ Active tasks: %3</source>
         <location line="+3"/>
         <source>About Qt</source>
         <translation>关于 QT</translation>
+    </message>
+</context>
+<context>
+    <name>Search</name>
+    <message>
+        <location filename="../../src/class/search.cpp" line="+70"/>
+        <source>Groups are nested too deeply</source>
+        <translation>分组嵌套过深</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Expected a closing parenthesis</source>
+        <translation>缺少右圆括号</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Expected a hexadecimal digit or ?</source>
+        <translation>应输入十六进制数字或 ?</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Invalid repetition range</source>
+        <translation>重复范围无效</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>A match cannot exceed 65536 bytes</source>
+        <translation>单次匹配不能超过 65536 字节</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>The pattern must consume at least one byte</source>
+        <translation>模式必须至少匹配一个字节</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Empty group</source>
+        <translation>分组不能为空</translation>
+    </message>
+    <message>
+        <location line="+40"/>
+        <source>Repetition count exceeds 65536</source>
+        <translation>重复次数超过 65536</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Expected a repetition count</source>
+        <translation>缺少重复次数</translation>
+    </message>
+    <message>
+        <location line="+129"/>
+        <source>Unknown encoding</source>
+        <translation>未知编码</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Incomplete escape</source>
+        <translation>转义序列不完整</translation>
+    </message>
+    <message>
+        <location line="+32"/>
+        <source>Invalid hexadecimal escape</source>
+        <translation>十六进制转义无效</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Unknown escape sequence</source>
+        <translation>未知转义序列</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Text cannot be represented in this encoding</source>
+        <translation>所选编码无法表示该文本</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Enter text to find</source>
+        <translation>请输入要查找的文本</translation>
+    </message>
+    <message>
+        <location line="+141"/>
+        <source>Pattern is too complex</source>
+        <translation>模式过于复杂</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Invalid number, range or step</source>
+        <translation>数值、范围或步长无效</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Select encodings and characters and check the minimum length</source>
+        <translation>请选择编码和字符类别，并检查最小长度</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Enter a regular expression</source>
+        <translation>请输入正则表达式</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Invalid regular expression</source>
+        <translation>正则表达式无效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Invalid regular expression at position %1</source>
+        <translation>正则表达式在位置 %1 处有误</translation>
+    </message>
+    <message>
+        <location line="+403"/>
+        <source>Invalid search range or page size</source>
+        <translation>查找范围或每页结果数无效</translation>
     </message>
 </context>
 <context>

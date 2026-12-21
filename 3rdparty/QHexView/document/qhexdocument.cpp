@@ -435,33 +435,6 @@ void QHexDocument::findAllBytes(qsizetype begin, qsizetype end,
     }
 }
 
-void QHexDocument::findAllBytesExt(qsizetype begin, qsizetype end,
-                                   const QString &pattern,
-                                   QList<qsizetype> &results,
-                                   const std::function<bool()> &pred) {
-    results.clear();
-    if (end < 0) {
-        end = m_buffer->length();
-    }
-
-    if (pattern.isEmpty() || end > m_buffer->length() || begin >= end) {
-        return;
-    }
-    qsizetype pos = begin;
-    qsizetype n = pattern.size();
-    while (pos + n <= end && pred()) {
-        qsizetype f = findNextExt(pos, pattern);
-        if (f < 0 || f + n > end) {
-            break;
-        }
-        results.append(f);
-        pos = f + 1;
-        if (results.size() >= QHEXVIEW_FIND_LIMIT) {
-            break;
-        }
-    }
-}
-
 bool QHexDocument::insert(qsizetype offset, uchar b) {
     if (m_keepsize || m_readonly || m_islocked ||
         (offset < m_buffer->length() && m_metadata->hasMetadata())) {
@@ -547,97 +520,6 @@ bool QHexDocument::removeInternal(qsizetype offset, qsizetype len) {
         return true;
     }
     return false;
-}
-
-bool QHexDocument::parsePattern(const QString &pattern,
-                                QList<PatternByte> &out) {
-    out.clear();
-    QString p = pattern;
-    p.remove(' ');
-    if (p.size() % 2 != 0) {
-        return false;
-    }
-    for (int i = 0; i < p.size(); i += 2) {
-        QChar hi = p[i], lo = p[i + 1];
-        PatternByte pb;
-        // high nibble
-        if (hi != '?') {
-            int v = hex2Int(hi);
-            if (v < 0) {
-                return false;
-            }
-            pb.value |= quint8(v << 4);
-            pb.mask |= 0xF0;
-        }
-        // low nibble
-        if (lo != '?') {
-            int v = hex2Int(lo);
-            if (v < 0) {
-                return false;
-            }
-            pb.value |= quint8(v);
-            pb.mask |= 0x0F;
-        }
-        out.append(pb);
-    }
-    return true;
-}
-
-int QHexDocument::hex2Int(const QChar &c) {
-    ushort u = c.unicode();
-    if (u >= '0' && u <= '9') {
-        return u - '0';
-    } else if (u >= 'A' && u <= 'F') {
-        return 10 + (u - 'A');
-    } else if (u >= 'a' && u <= 'f') {
-        return 10 + (u - 'a');
-    } else {
-        return -1;
-    }
-}
-
-qsizetype QHexDocument::findNextExt(qsizetype begin,
-                                    const QList<PatternByte> &patterns) {
-    if (patterns.isEmpty() || begin < 0 ||
-        begin + patterns.size() > m_buffer->length()) {
-        return -1;
-    }
-    qsizetype n = patterns.size();
-    for (qsizetype pos = begin; pos + n <= m_buffer->length(); ++pos) {
-        bool ok = true;
-        for (qsizetype i = 0; i < n; ++i) {
-            if (!matchByte(m_buffer->at(pos + i), patterns[i])) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) {
-            return pos;
-        }
-    }
-    return -1;
-}
-
-qsizetype QHexDocument::findPreviousExt(qsizetype begin,
-                                        const QList<PatternByte> &patterns) {
-    if (patterns.isEmpty() || begin < 0) {
-        return -1;
-    }
-    qsizetype n = patterns.size();
-    qsizetype maxStart = qMin(begin, m_buffer->length() - n);
-    for (qsizetype pos = maxStart; pos >= 0; --pos) {
-        bool ok = true;
-        for (qsizetype i = 0; i < n; ++i) {
-            if (!matchByte(m_buffer->at(pos + i), patterns[i])) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) {
-            return pos;
-        }
-    }
-    return -1;
 }
 
 /*======================*/
@@ -907,23 +789,6 @@ qsizetype QHexDocument::findPrevious(qsizetype begin, const QByteArray &ba) {
         return -1;
     }
     return m_buffer->lastIndexOf(ba, begin);
-}
-
-qsizetype QHexDocument::findNextExt(qsizetype begin, const QString &pattern) {
-    QList<PatternByte> patterns;
-    if (!parsePattern(pattern, patterns)) {
-        return -1;
-    }
-    return findNextExt(begin, patterns);
-}
-
-qsizetype QHexDocument::findPreviousExt(qsizetype begin,
-                                        const QString &pattern) {
-    QList<PatternByte> patterns;
-    if (!parsePattern(pattern, patterns)) {
-        return -1;
-    }
-    return findPreviousExt(begin, patterns);
 }
 
 QFileBuffer *QHexDocument::buffer() const { return m_buffer; }
