@@ -1,5 +1,5 @@
 /*==============================================================================
-** Copyright (C) 2024-2027 WingSummer
+** Copyright (C) 2026-2029 WingSummer
 **
 ** This program is free software: you can redistribute it and/or modify it under
 ** the terms of the GNU Affero General Public License as published by the Free
@@ -189,7 +189,7 @@ void FramelessHelper::install(QWidget *window) {
     if (auto *progress = qobject_cast<QProgressDialog *>(window)) {
         // QProgressDialog positions its controls itself, ignoring
         // contentsRect().
-        for (auto *label :
+        for (auto &&label :
              progress->findChildren<QLabel *>(Qt::FindDirectChildrenOnly)) {
             if (label != bar) {
                 label->setContentsMargins(label->contentsMargins() + inset);
@@ -207,7 +207,7 @@ void FramelessHelper::install(QWidget *window) {
         // Designer forms without a layout use coordinates relative to the
         // window.
         if (type == Qt::Dialog && !window->layout()) {
-            for (auto *child :
+            for (auto &&child :
                  window->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
                 if (child != bar && !child->isWindow()) {
                     child->move(child->x(), child->y() + inset.top());
