@@ -1814,7 +1814,7 @@ void MainWindow::refreshScriptRunnerMenus() {
     if (!m_scriptRunnerGroup) {
         return;
     }
-    for (auto *button : m_scriptRunnerGroup->buttons()) {
+    for (auto &&button : m_scriptRunnerGroup->buttons()) {
         m_scriptRunnerGroup->removeButton(button);
         if (auto *menu = button->menu()) {
             menu->deleteLater();
@@ -3484,7 +3484,7 @@ void MainWindow::on_wiki() {
     if (LanguageManager::instance().defaultLocale().territory() ==
         QLocale::China) {
         QDesktopServices::openUrl(QUrl(QStringLiteral(
-            "https://winghexexplorer2-10p3s478.maozi.io/docs/")));
+            "https://wing-summer.github.io/WingHexExplorer2Wiki/docs/")));
     } else {
         QDesktopServices::openUrl(QUrl(QStringLiteral(
             "https://wing-summer.github.io/WingHexExplorer2Wiki/en/docs/")));
@@ -3509,7 +3509,7 @@ void MainWindow::checkForUpdates(bool manual) {
     const bool preferGitee = QLocale::system().territory() == QLocale::China;
     ExecAsync<WingUpdater::CheckResult>(
         [preferGitee] { return WingUpdater::checkForUpdate(preferGitee); },
-        [this](const auto &result) {
+        [this](const WingUpdater::CheckResult &result) {
             const auto mode =
                 std::exchange(m_updateCheckMode, UpdateCheckMode::Idle);
             const auto manual = mode == UpdateCheckMode::Manual;
