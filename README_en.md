@@ -12,7 +12,6 @@
 - [Donate](#donate)
 - [Related Repository](#related-repository)
 - [WIKI](#wiki)
-- [Plugins](#plugins)
 
 ---
 
@@ -92,8 +91,6 @@ First of all, I would like to express my sincere tanks for your enthusiastic hel
 5. Regardless of the packaging format, its open source agreement and free attributes must be stated, and it is not allowed to hide and charge for it. Although I don't mind charging, the download server still needs money to maintain, but I hate charging by taking advantage of the information gap.
 6. Regardless of the purpose, if you do not obtain the authorization of me, you may not modify any network links pointed to and the ABOUT contents in the program, such as sponsorship and content about the software.
 7. You may not insert any plug-in containing commercial promotion in the installation program.
-
-If you are a Windows user, you can download in the release page, or compile other versions by yourself; For Linuxers, you can try to download the RUN file or help yourself; If you are using Arch-based Linux, you can install the `winghexexplorer2` AUR package, or install `winghexexplorer2-git` to try the latest contents, but it is best not to use the nightly builds for daily use, although it is generally stable at present.
 
 ### Issue
 
